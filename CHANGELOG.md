@@ -44,8 +44,9 @@ cards by a note field.
 
 ### Good to know
 
-- The first start with RWKV after updating takes a little longer: RWKV
-  builds its memory again for the new models, once.
+- The first start with RWKV after updating takes longer, up to a few
+  minutes on a large collection: RWKV builds its memory again for the new
+  models, once.
 - For the same choices as on the computer, update the computer's FSRS-7
   build to 118 too: older builds don't have the new options.
 
