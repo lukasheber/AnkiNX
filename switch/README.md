@@ -1,6 +1,6 @@
 # Anki for Nintendo Switch: native port
 
-Phase 2 output: Anki's Rust backend (`rslib`, Anki 26.09.3) cross-compiled for
+Phase 2 output: Anki's Rust backend (`rslib`, Anki 26.09.4) cross-compiled for
 Horizon OS as a C static library, `dist/libanki_switch_core.a`, with
 `dist/anki_switch_core.h`.
 
@@ -20,6 +20,63 @@ Sources live on `C:\ankiswitch`; `tools/sync.sh` mirrors them to `~/ankiswitch`
 
 Link the frontend with: `-lanki_switch_core -lnx -lm` (see
 `dist/native-static-libs.txt`), using `-specs=switch.specs`.
+
+### Build times, and updating Anki
+
+On this machine WSL has 3.8 GB of RAM, so cargo runs with `-j 2`. Compiling
+Anki's `rslib` (the `anki` crate) in release mode then takes about 40 minutes,
+and nearly every build time problem comes down to compiling it more than
+needed. A build that changes only our code is incremental: a few minutes.
+
+There are two separate build trees, and each compiles `rslib` once from
+scratch after an Anki update:
+
+- `~/ankiswitch/target`: the Switch (`build_core.sh`);
+- `~/ankiswitch/target-host`: the PC (`test_core_host.sh`, `build_core_host.sh`,
+  the `examples/` probes).
+
+Each one compiles `rslib` from scratch again when:
+
+| Cause | How to avoid it |
+| --- | --- |
+| A new Anki release | Expected: once per tree. |
+| The lockfile changes between builds (the PC build and the Switch build once resolved tokio differently, and each rebuilt Anki after the other) | Every script runs `tools/pin_vendored.sh`, so both trees use the same `Cargo.lock`. Keep it that way. |
+| The libc fork (`switch/patches/libc.patch`) changes | `build_core.sh` then rebuilds the Switch's std and everything above it on purpose (see the comment there). Fix every libc gap in one go before building. |
+| A compile error late in a release build | Run `build_core.sh --check` first (below). |
+| Every build, until 0.12.2: Anki's `anki_io` registered the files `anki_proto` generates as inputs, and prost rewrites them on each run, so cargo always saw them as changed | Fixed in `patches/anki.patch` (files in the build script's `OUT_DIR` are no longer inputs). If `anki`/`anki_proto` recompile with nothing changed, run the build with `CARGO_TERM_VERBOSE=true`: cargo prints each `Dirty` crate and the file that made it so. |
+| Every build, until 0.12.2: rslib's build script watches `out/buildhash`, which only Anki's own build writes; a missing watched file always counts as changed (`Dirty anki: the file .../out/buildhash is missing`) | `tools/sync.sh` writes it (the release's commit), only when its content changes |
+
+The app has a counterpart: until 0.12.2 the version was a global compile
+definition, so a version bump recompiled borealis, litehtml, QuickJS and the
+app (about two hours). Now only `settings.cpp` and `update.cpp` get it
+(`app/CMakeLists.txt`).
+
+When updating Anki to a new release:
+
+1. Put the release's source, unmodified, in `source_code/anki-<version>`
+   (`git archive` of the tag), run `tools/fetch_ftl.sh <version>`, and change
+   the version in `anki_switch_core/Cargo.toml`, `build_core.sh`,
+   `tools/sync.sh` (with the commit for `out/buildhash`) and `fetch_ftl.sh`.
+   Check that `patches/anki.patch` still applies. Bring the dependency
+   versions Anki changed into our `Cargo.lock` (`cargo update -p <crate>
+   --precise <version>`).
+2. `bash switch/build_core.sh --check`: type-checks the Switch build without
+   generating code. New dependencies that use something our libc fork lacks
+   show up here. After changing `patches/libc.patch`, run
+   `switch/tools/vendor.sh apply libc`: the build uses `vendor/`, not the
+   patch.
+3. `bash switch/test_core_host.sh` (PC tree, about an hour after an update).
+4. `bash switch/build_core.sh` and `bash app/build.sh` (Switch tree, about an
+   hour after an update).
+
+Running steps 3 and 4 at the same time doesn't help: the two builds compete
+for the same 3.8 GB. Giving WSL more memory in `%UserProfile%\.wslconfig`
+(`memory=6GB`, then `wsl --shutdown`) would allow `JOBS=4`.
+
+When scripting a build from Windows, check that the output files are fresh,
+not just the exit status, and from Git Bash run `wsl` with
+`MSYS_NO_PATHCONV=1`: without it Git Bash rewrites `/mnt/c/...` paths, and
+nothing runs.
 
 ## Layout
 
@@ -184,7 +241,7 @@ Horizon exposes no OS certificate store to homebrew. switch-curl and
 switch-mbedtls remain installed for the frontend if it needs them.
 
 **Translations.** `tools/fetch_ftl.sh` fetches `ftl/core-repo` and `ftl/qt-repo`
-at the commits pinned by the Anki 26.09.3 tag; source archives ship them empty.
+at the commits pinned by the Anki 26.09.4 tag; source archives ship them empty.
 
 ## JSON API for the frontend (Phase 3)
 

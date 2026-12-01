@@ -8,6 +8,27 @@ features are still arriving). The version lives in `VERSION`: the `.nro`
 How to release: update `VERSION` and the crate version, add a section here,
 build, then commit and tag (`git tag v0.2.0`).
 
+## 0.12.2 (2026-12-01)
+
+A security update: AnkiNX now builds on Anki 26.09.4.
+
+### Changed
+
+- **Safer syncing.** AnkiWeb sync and downloads no longer trust the
+  compromised eMudhra intermediate certificates, and the certificate checks
+  include the latest fixes, as in Anki 26.09.4.
+
+### Good to know
+
+- Anki 26.09.4's other fixes concern the computer's editor and are not
+  part of AnkiNX.
+- **Using the FSRS-7 edition (`AnkiNX-fsrs7.nro`)?** Keep **0.13.0-fsrs7**.
+
+### How to update
+
+In AnkiNX, open **Settings › About › Updates**, or copy `AnkiNX.nro` to
+`/switch/` on the SD card, replacing the previous one.
+
 ## 0.12.1 (2026-11-26)
 
 AnkiNX in Simplified Chinese, and a hiragana keyboard for typed readings.

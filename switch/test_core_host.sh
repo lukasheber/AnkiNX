@@ -11,6 +11,7 @@ bash "$ANKISWITCH_SRC/tools/sync.sh"
 CRATE="$ANKISWITCH_WORK/switch/anki_switch_core"
 LOCK="$ANKISWITCH_SRC/switch/anki_switch_core/Cargo.lock"
 [[ -f "$LOCK" ]] && cp "$LOCK" "$CRATE/Cargo.lock"
+bash "$ANKISWITCH_SRC/tools/pin_vendored.sh" "$CRATE"  # same lockfile as the Switch build
 export PROTOC=/usr/bin/protoc
 export CARGO_TARGET_DIR="$ANKISWITCH_WORK/target-host"
 export DESCRIPTORS_BIN="$CARGO_TARGET_DIR/anki_descriptors.bin"

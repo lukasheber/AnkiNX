@@ -35,8 +35,8 @@ own switch "${SWITCH_OWN[@]}"
 # (switch/patches/anki.patch) are applied to the work tree's copy. A patched
 # file is only rewritten when its content changes, so cargo doesn't rebuild
 # Anki after every sync.
-ANKI_SRC="$ANKISWITCH_SRC/source_code/anki-26.09.3"
-ANKI_WORK="$ANKISWITCH_WORK/source_code/anki-26.09.3"
+ANKI_SRC="$ANKISWITCH_SRC/source_code/anki-26.09.4"
+ANKI_WORK="$ANKISWITCH_WORK/source_code/anki-26.09.4"
 ANKI_PATCH="$ANKISWITCH_SRC/switch/patches/anki.patch"
 mapfile -t patched < <(sed -n 's|^+++ b/||p' "$ANKI_PATCH")
 rsync -a --delete --exclude .git/ --exclude node_modules/ --exclude out/ --exclude target/ \
@@ -51,6 +51,12 @@ for file in "${patched[@]}"; do
     cmp -s "$stage/$file" "$ANKI_WORK/$file" || cp "$stage/$file" "$ANKI_WORK/$file"
 done
 rm -rf "$stage"
+# rslib's build script watches ../out/buildhash (Anki's own build writes it).
+# A missing watched file counts as changed, so without it every build rebuilt
+# the anki crate (~45 min). Write it once, with the commit of the 26.09.4 tag.
+mkdir -p "$ANKI_WORK/out"
+[[ "$(cat "$ANKI_WORK/out/buildhash" 2>/dev/null)" == c06370ff ]] \
+    || printf '%s' c06370ff > "$ANKI_WORK/out/buildhash"
 
 if [[ -d "$ANKISWITCH_SRC/app" ]]; then
     mapfile -t skip < <(excludes "${APP_OWN[@]}")

@@ -1,6 +1,6 @@
 [package]
 name = "anki_switch_core"
-version = "0.12.1" # = ../../VERSION (build_core.sh checks)
+version = "0.12.2" # = ../../VERSION (build_core.sh checks)
 edition = "2021"
 license = "AGPL-3.0-or-later"
 publish = false
@@ -12,7 +12,7 @@ crate-type = ["staticlib", "rlib"]
 
 [dependencies]
 # Path mirrors the Windows tree; tools/sync.sh reproduces it under ~/ankiswitch.
-anki = { path = "../../source_code/anki-26.09.3/rslib", features = ["rustls"] }
+anki = { path = "../../source_code/anki-26.09.4/rslib", features = ["rustls"] }
 # Horizon has no OS certificate store reachable from homebrew: also bundle the
 # Mozilla root set so AnkiWeb TLS verification works (unified into rslib's reqwest).
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots"] }
@@ -21,7 +21,7 @@ libsqlite3-sys = "0.34"
 # Reading the media database for media sync progress; Anki's own version.
 rusqlite = "0.36"
 # For the JSON API (src/api.rs); versions are resolved from Anki's lockfile.
-anki_proto = { path = "../../source_code/anki-26.09.3/rslib/proto" }
+anki_proto = { path = "../../source_code/anki-26.09.4/rslib/proto" }
 chrono = "0.4"
 futures = "0.3"
 # Writing .colpkg backups (src/api.rs write_backup); same versions as Anki.

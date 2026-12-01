@@ -2,12 +2,15 @@
 # Phase 2: cross-compile Anki's Rust backend into a static library for the
 # Nintendo Switch (aarch64, Horizon OS, devkitA64 newlib + libnx).
 #
-# Usage: bash switch/build_core.sh [--debug]
+# Usage: bash switch/build_core.sh [--debug | --check]
 # Output: switch/dist/libanki_switch_core.a + include/anki_switch_core.h
 set -euo pipefail
 source "$(dirname "$0")/../tools/env.sh"
 
 PROFILE=release; [[ "${1:-}" == "--debug" ]] && PROFILE=dev
+# --check: type-check for the Switch without generating code (minutes, not an
+# hour): catches API breaks after an Anki update before the long release build.
+CHECK=0; [[ "${1:-}" == "--check" ]] && CHECK=1
 TARGET_NAME=aarch64-nintendo-switch-newlib
 TARGET="$ANKISWITCH_WORK/switch/targets/$TARGET_NAME.json"
 CRATE="$ANKISWITCH_WORK/switch/anki_switch_core"
@@ -23,29 +26,9 @@ LOCK="$ANKISWITCH_SRC/switch/anki_switch_core/Cargo.lock"
 if [[ -f "$LOCK" ]]; then
     cp "$LOCK" "$CRATE/Cargo.lock"
 else
-    cp "$ANKISWITCH_WORK/source_code/anki-26.09.3/Cargo.lock" "$CRATE/Cargo.lock"
+    cp "$ANKISWITCH_WORK/source_code/anki-26.09.4/Cargo.lock" "$CRATE/Cargo.lock"
 fi
-# Move every crates.io copy of a vendored crate to the vendored version, so the
-# [patch] applies (cargo otherwise parks it under [[patch.unused]]). Idempotent.
-registry_versions() { # name -> versions of that crate sourced from crates.io
-    awk -v n="$1" 'BEGIN { RS = ""; FS = "\n" }
-        $0 ~ "\nname = \"" n "\"\n" && /source = "registry/ {
-            for (i = 1; i <= NF; i++) if ($i ~ /^version = /) { gsub(/version = |"/, "", $i); print $i } }' \
-        "$CRATE/Cargo.lock"
-}
-semver_series() { # 0.3.3 -> 0.3, 1.53.3 -> 1
-    local IFS=.; set -- $1
-    [[ $1 == 0 ]] && echo "0.$2" || echo "$1"
-}
-for dir in "$ANKISWITCH_WORK"/switch/vendor/*/; do
-    name=$(sed -n 's/^name = "\(.*\)"/\1/p' "$dir/Cargo.toml" | head -1)
-    ver=$(sed -n 's/^version = "\(.*\)"/\1/p' "$dir/Cargo.toml" | head -1)
-    for old in $(registry_versions "$name"); do
-        [[ $(semver_series "$old") == $(semver_series "$ver") ]] || continue
-        echo "pinning $name $old -> $ver (vendored)"
-        (cd "$CRATE" && cargo +"$RUST_NIGHTLY" update -q -p "$name@$old" --precise "$ver")
-    done
-done
+bash "$ANKISWITCH_SRC/tools/pin_vendored.sh" "$CRATE"
 
 # C code built by crates (bundled SQLite, zstd, ring) uses devkitA64.
 T_ENV=${TARGET_NAME//-/_}
@@ -93,6 +76,10 @@ fi
 cd "$CRATE"
 if cargo +"$RUST_NIGHTLY" tree -q --target "$TARGET" -Zjson-target-spec -i mio 2>&1 | grep -q 'patch.*not used'; then
     echo "error: a [patch] in anki_switch_core/Cargo.toml is not being used" >&2; exit 1
+fi
+if [[ $CHECK == 1 ]]; then
+    cargo +"$RUST_NIGHTLY" check -j "${JOBS:-2}" -Zbuild-std=std,panic_abort -Zjson-target-spec --target "$TARGET"
+    echo "check ok"; exit 0
 fi
 cargo +"$RUST_NIGHTLY" rustc --profile "$PROFILE" -j "${JOBS:-2}" \
     -Zbuild-std=std,panic_abort -Zjson-target-spec --target "$TARGET" \

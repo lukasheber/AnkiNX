@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Fetch Anki's translation submodules (ftl/core-repo, ftl/qt-repo) at the exact
 # commits pinned by the Anki release, since source archives ship them empty.
-# Usage: bash tools/fetch_ftl.sh [anki-tag]   (default: 26.09.3)
+# Usage: bash tools/fetch_ftl.sh [anki-tag]   (default: 26.09.4)
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
-TAG=${1:-26.09.3}
+TAG=${1:-26.09.4}
 ANKI="$ANKISWITCH_SRC/source_code/anki-$TAG"
 
 for sub in ftl/core-repo ftl/qt-repo; do
