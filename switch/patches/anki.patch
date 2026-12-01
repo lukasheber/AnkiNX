@@ -41,3 +41,20 @@
  
                  // update usn
                  meta.last_sync_usn = last_usn;
+--- a/rslib/io/src/lib.rs
++++ b/rslib/io/src/lib.rs
+@@ -383,7 +383,13 @@
+     };
+ 
+     match std::env::var("CARGO_PKG_NAME") {
+-        Ok(pkg) if pkg == "anki_proto" || pkg == "anki_i18n" => {
++        // Not for files in the build script's own OUT_DIR: prost rewrites
++        // those on every run, so as inputs they made every build rerun the
++        // script and recompile the anki crate (AnkiNX).
++        Ok(pkg)
++            if (pkg == "anki_proto" || pkg == "anki_i18n")
++                && !std::env::var_os("OUT_DIR").is_some_and(|out| path.starts_with(out)) =>
++        {
+             // at comptime for the proto/i18n crates, register implicit output as input
+             println!("cargo:rerun-if-changed={}", path.to_str().unwrap());
+         }

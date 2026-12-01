@@ -1,7 +1,7 @@
 # Anki for Nintendo Switch: native port
 
 Phase 2 output: Anki's Rust backend (`rslib`; on this branch the FSRS-7 fork of
-Anki 26.09.4, see `tools/env.sh`) cross-compiled for
+Anki 26.11b1, build 118, see `tools/env.sh`) cross-compiled for
 Horizon OS as a C static library, `dist/libanki_switch_core.a`, with
 `dist/anki_switch_core.h`.
 
@@ -21,6 +21,60 @@ Sources live on `C:\ankiswitch`; `tools/sync.sh` mirrors them to `~/ankiswitch`
 
 Link the frontend with: `-lanki_switch_core -lnx -lm` (see
 `dist/native-static-libs.txt`), using `-specs=switch.specs`.
+
+### Build times, and updating Anki
+
+On this machine WSL has 3.8 GB of RAM, so cargo runs with `-j 2`. Compiling
+Anki's `rslib` (the `anki` crate) in release mode then takes about 40 minutes,
+and nearly every build time problem comes down to compiling it more than
+needed. A build that changes only our code is incremental: a few minutes.
+
+There are two separate build trees, and each compiles `rslib` once from
+scratch after an Anki update:
+
+- `~/ankiswitch/target`: the Switch (`build_core.sh`);
+- `~/ankiswitch/target-host`: the PC (`test_core_host.sh`, `build_core_host.sh`,
+  the `examples/` probes).
+
+Each one compiles `rslib` from scratch again when:
+
+| Cause | How to avoid it |
+| --- | --- |
+| `tools/env.sh` points at a new Anki commit | Expected: once per tree. |
+| The lockfile changes between builds (the 0.13.0-fsrs7 update lost 40 minutes when the PC build and the Switch build resolved tokio differently) | Every script runs `tools/pin_vendored.sh`, so both trees use the same `Cargo.lock`. Keep it that way. |
+| The libc fork (`switch/patches/libc.patch`) changes | `build_core.sh` then rebuilds the Switch's std and everything above it on purpose (see the comment there). Fix every libc gap in one go before building. |
+| A compile error late in a release build | Run `build_core.sh --check` first (below). |
+| Every build, until 0.13.0-fsrs7: Anki's `anki_io` registered the files `anki_proto` generates as inputs, and prost rewrites them on each run, so cargo always saw them as changed | Fixed in `patches/anki.patch` (files in the build script's `OUT_DIR` are no longer inputs). If `anki`/`anki_proto` recompile with nothing changed, run the build with `CARGO_TERM_VERBOSE=true`: cargo prints each `Dirty` crate and the file that made it so. |
+| Every build, until 0.13.0-fsrs7: rslib's build script watches `out/buildhash`, which only Anki's own build writes; a missing watched file always counts as changed (`Dirty anki: the file .../out/buildhash is missing`) | `tools/sync.sh` writes it (the first 8 characters of `ANKI_COMMIT`), only when its content changes |
+
+The app has a counterpart: until 0.13.0-fsrs7 the version was a global
+compile definition, so a version bump recompiled borealis, litehtml, QuickJS
+and the app (about two hours). Now only `settings.cpp` and `update.cpp` get it
+(`app/CMakeLists.txt`).
+
+When updating Anki (or the FSRS-7 fork's build):
+
+1. Point `tools/env.sh` at the new commit and run `tools/fetch_anki.sh`, then
+   rebase `patches/anki*.patch` onto it. If our `Cargo.lock` is dropped to
+   start from Anki's, the scripts rebuild it and pin the vendored crates.
+2. `bash switch/build_core.sh --check`: type-checks the Switch build without
+   generating code. New dependencies that use something our libc fork lacks
+   (build 118's `zip` 9.4 needed `O_NOFOLLOW`) show up here. After changing
+   `patches/libc.patch`, run `switch/tools/vendor.sh apply libc`: the build
+   uses `vendor/`, not the patch.
+3. `bash switch/test_core_host.sh` (PC tree, about an hour after an update),
+   then the probes in the same tree.
+4. `bash switch/build_core.sh` and `bash app/build.sh` (Switch tree, about an
+   hour after an update).
+
+Running steps 3 and 4 at the same time doesn't help: the two builds compete
+for the same 3.8 GB. Giving WSL more memory in `%UserProfile%\.wslconfig`
+(`memory=6GB`, then `wsl --shutdown`) would allow `JOBS=4`.
+
+When scripting a build from Windows, check that the output files are fresh,
+not just the exit status, and from Git Bash run `wsl` with
+`MSYS_NO_PATHCONV=1`: without it Git Bash rewrites `/mnt/c/...` paths, and
+nothing runs.
 
 ## Layout
 
@@ -144,8 +198,8 @@ computer needs these renamed back as well as moved. The tests in
 `tools/sync.sh` (`ANKI_PATCHES` in `tools/env.sh`).
 
 `anki-rwkv.patch` is [kuma3-anki-core](https://github.com/Pedrubik2000/kuma3-anki-core)'s
-RWKV layer (its `rwkv` branch, a8cf880: RWKV without the desktop's Python,
-as AnkiDroid/Kuma runs it) merged with the pinned FSRS-7 fork, plus making
+RWKV layer (its `rwkv` branch, d4f47c2, which merges build 118: RWKV without
+the desktop's Python, as AnkiDroid/Kuma runs it), plus making
 the FSRS-7 repair callable (AnkiNX opens collections without Anki's backend,
 which runs it). To update it: merge the new commits in a clone of
 kuma3-anki-core, then `git diff <ANKI_COMMIT> HEAD -- rslib proto ftl/core

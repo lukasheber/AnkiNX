@@ -36,6 +36,9 @@ class DeckOptionsActivity : public brls::Activity
     // The desktop's Scheduler section, then its RWKV and FSRS sections.
     void fillScheduler(const anki::json& options);
     void fillRwkv();
+    // RWKV-Instant's rows in Daily Limits (the minimum of reviews and its
+    // two options), as the desktop has them since build 118.
+    void fillRwkvLimits();
     void fillFsrs(const anki::json& options);
     // The preset selector and its menu (the desktop's Save menu actions).
     void showPresets(const anki::json& options);
@@ -83,8 +86,8 @@ class DeckOptionsActivity : public brls::Activity
     // A choice among `options` (backend values), shown as `names`.
     void choice(const std::string& title, const std::string& key, const std::vector<std::string>& options,
                 const std::vector<std::string>& names);
-    // A choice among the backend's `choices[key]` (numbers, with the
-    // desktop's words), which can change with other values.
+    // A choice among the backend's `choices[key]` (numbers or names, with
+    // the desktop's words), which can change with other values.
     void orderChoice(const std::string& key);
     void showOrderChoices();
     // A collection-wide number sent as `arg`; `percent`: shown and typed as %.
@@ -124,7 +127,7 @@ class DeckOptionsActivity : public brls::Activity
     brls::Label* sharedNote = nullptr;
     // Display Order's choices: key -> (cell, the choices' values).
     anki::json orderChoicesJson;
-    std::map<std::string, std::pair<brls::SelectorCell*, std::vector<int>>> orderChoices;
+    std::map<std::string, std::pair<brls::SelectorCell*, std::vector<anki::json>>> orderChoices;
     // Easy Days: the weekdays (Monday first), the collection-wide numbers
     // (arg -> cell, percent), the preview and the warnings.
     std::vector<brls::SelectorCell*> easyDayCells;

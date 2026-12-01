@@ -226,7 +226,7 @@ bash app/build.sh                   # the app -> app/dist/AnkiNX.nro
 ```
 
 On this branch (`experimental/fsrs7`) the backend is built from the unofficial
-FSRS-7 fork of Anki 26.09.4 ([JSchoreels/anki](https://github.com/JSchoreels/anki)),
+FSRS-7 fork of Anki 26.11b1 ([JSchoreels/anki](https://github.com/JSchoreels/anki)),
 pinned in `tools/env.sh`; `bash tools/fetch_anki.sh` puts it, unmodified, in
 `source_code/anki-fsrs7` (see [docs/fsrs7-plan.md](docs/fsrs7-plan.md)).
 `tools/sync.sh` applies the patches in `switch/patches/` (`anki-rwkv.patch`:
@@ -281,6 +281,7 @@ must also offer its source code.
 | Patched crate: stacker | MIT OR Apache-2.0 |
 | Typst (maths layout), MiTeX (LaTeX to Typst; `switch/anki_switch_core/assets/mitex`) | Apache-2.0 |
 | New Computer Modern fonts (`switch/anki_switch_core/assets/fonts`) | GUST Font License (maths); GPL-3.0+ with font exception (text) |
+| RWKV model weights from JSchoreels/anki build 118, unmodified (`app/resources/rwkv`) | No licence granted upstream; see `WEIGHTS-NOTICE.md` and the folder's README |
 
 The Switch system fonts used by the desktop preview are Nintendo's and are not
 part of this repository; `tools/fetch_frontend_deps.sh` copies them from

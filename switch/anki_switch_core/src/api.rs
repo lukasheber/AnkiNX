@@ -110,6 +110,8 @@ struct Typing {
     expected: String,
     /// False for {{type:nc:...}}: compare ignoring combining characters.
     combining: bool,
+    /// {{type:ci:...}} (Anki 26.11): compare ignoring case.
+    ignore_case: bool,
     font: String,
     size: u32,
 }
@@ -156,16 +158,19 @@ fn prepare_type_answer(
     let Some((_, _, inner)) = find_type_pattern(question) else {
         return Ok((question.to_string(), None));
     };
-    let mut field = inner;
+    // As the desktop's typeAnsQuestionFilter: field names can't contain a
+    // colon, so what comes before the last one is modifiers, in any order.
+    let (modifiers, field) = inner.rsplit_once(':').unwrap_or(("", inner));
     let mut cloze = false;
     let mut combining = true;
-    if let Some(rest) = field.strip_prefix("cloze:") {
-        cloze = true;
-        field = rest;
-    }
-    if let Some(rest) = field.strip_prefix("nc:") {
-        combining = false;
-        field = rest;
+    let mut ignore_case = false;
+    for modifier in modifiers.split(':') {
+        match modifier {
+            "cloze" => cloze = true,
+            "nc" => combining = false,
+            "ci" => ignore_case = true,
+            _ => {}
+        }
     }
     let note = col.storage.get_note(card.note_id())?.or_not_found(card.note_id())?;
     let notetype = col.get_notetype(note.notetype_id)?.or_not_found(note.notetype_id)?;
@@ -204,7 +209,7 @@ fn prepare_type_answer(
     );
     Ok((
         replace_type_patterns(question, &box_html),
-        Some(Typing { expected, combining, font, size }),
+        Some(Typing { expected, combining, ignore_case, font, size }),
     ))
 }
 
@@ -233,6 +238,7 @@ fn compare_type_answer(col: &mut Collection, answer: &str, typing: Option<&Typin
             expected: typing.expected.clone(),
             provided: typed.to_string(),
             combining: typing.combining,
+            ignore_case: typing.ignore_case,
         })?
         .val;
     let mut block = format!(
@@ -1449,7 +1455,7 @@ impl State {
             // The desktop's own wording, translated as there.
             "labels": labels,
             // Display order's choices (values and the desktop's words).
-            "choices": crate::display_order::choices(&inner, info.fsrs, &self.tr),
+            "choices": crate::display_order::choices(&inner, info.fsrs, &info.field_names, &self.tr),
             // Easy Days: the review fuzz ranges, by default and as saved.
             "fuzz_preview": crate::easy_days::fuzz_preview(&info),
         });
@@ -3093,6 +3099,7 @@ fn deck_option_labels(tr: &I18n) -> Value {
         "rwkv_curve_subtitle": s(tr.deck_config_rwkv_curve_subtitle()),
         "rwkv_curve_description": s(tr.deck_config_rwkv_curve_description()),
         "rwkv_minimum_reviews_per_day": s(tr.deck_config_rwkv_review_minimum_reviews_per_day()),
+        "rwkv_new_cards_ignore_minimum": s(tr.deck_config_rwkv_review_new_cards_ignore_minimum_reviews()),
         "rwkv_respect_subdeck_minimums": s(tr.deck_config_rwkv_review_respect_subdeck_minimums()),
         "rwkv_apply_respect_subdeck_minimums_to_children": s(tr.deck_config_rwkv_apply_respect_subdeck_minimums_to_children()),
         "rwkv_same_day_repeats": "Same-Day Repeats",
@@ -3159,6 +3166,8 @@ fn basic_option_values(c: &DeckConfigInner) -> Value {
     json!({
         "new_per_day": c.new_per_day,
         "reviews_per_day": c.reviews_per_day,
+        // (the fork's: suspended cards fill new-card slots)
+        "include_suspended": c.include_suspended_cards_in_learnable_pool,
         "learn_steps": steps_text(&c.learn_steps),
         "graduating_interval_good": c.graduating_interval_good,
         "graduating_interval_easy": c.graduating_interval_easy,
@@ -3203,6 +3212,7 @@ fn scheduler_option_values(c: &DeckConfigInner) -> Value {
         "due_dates": crate::scheduler_choice::due_date_scheduler(c),
         // RWKV options, as the desktop's RWKV section has them.
         "rwkv_minimum_reviews_per_day": c.rwkv_review_minimum_reviews_per_day,
+        "rwkv_new_cards_ignore_minimum": c.rwkv_review_new_cards_ignore_minimum_reviews,
         "rwkv_min_intervening_reviews": c.rwkv_review_min_intervening_reviews,
         "rwkv_min_elapsed_secs": c.rwkv_review_min_elapsed_secs,
         "rwkv_enforce_grade_order": c.rwkv_review_enforce_grade_order,
@@ -3381,6 +3391,8 @@ fn set_deck_option(c: &mut DeckConfigInner, key: &str, value: &Value) -> std::re
             c.rwkv_review_min_elapsed_secs = value.as_u64().filter(|n| *n <= 86_400).ok_or_else(bad)? as u32
         }
         "rwkv_enforce_grade_order" => c.rwkv_review_enforce_grade_order = flag()?,
+        "rwkv_new_cards_ignore_minimum" => c.rwkv_review_new_cards_ignore_minimum_reviews = flag()?,
+        "include_suspended" => c.include_suspended_cards_in_learnable_pool = flag()?,
         "rwkv_precompute_next_card" => c.rwkv_review_precompute_next_card = flag()?,
         "rwkv_candidate_refresh" => c.rwkv_review_candidate_refresh_enabled = flag()?,
         "rwkv_refresh_interval" => {

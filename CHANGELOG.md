@@ -8,6 +8,52 @@ features are still arriving). The version lives in `VERSION`: the `.nro`
 How to release: update `VERSION` and the crate version, add a section here,
 build, then commit and tag (`git tag v0.2.0`).
 
+## 0.13.0-fsrs7 (2026-12-01, experimental)
+
+The FSRS-7 edition catches up with the computer's FSRS-7 build 118 (Anki
+26.11b1): new RWKV models, suspended cards as new cards, and gathering new
+cards by a note field.
+
+### Added
+
+- **New RWKV models.** RWKV-Curve and RWKV-Instant use build 118's models,
+  for both the Small and the Tiny size, the same models the computer uses.
+- **Suspended cards as new cards.** **Deck options › Daily Limits ›
+  Include suspended cards in the learnable pool** lets suspended cards fill
+  new-card slots. Answering one unsuspends it; cards you studied before keep
+  their scheduling. **Suspended card order** chooses whether they come before
+  new cards, after them, or mixed in.
+- **Gather new cards by a note field.** **Deck options › Display Order ›
+  New card gather order** offers **Note field (ascending)** and **Note field
+  (descending)**, with a choice of field (the note type's sort field by
+  default).
+- **New cards before the minimum reviews.** With RWKV-Instant, **Deck
+  options › Daily Limits › New cards ignore minimum reviews** introduces new
+  cards before reviews pulled forward only to reach **Minimum reviews per
+  day**.
+- **Typing answers that ignore case.** Cards using `{{type:ci:Field}}`
+  accept an answer whatever its capitals, as on the computer.
+
+### Changed
+
+- **RWKV-Instant's daily options moved to Daily Limits.** **Minimum reviews
+  per day** and **Also honor subdeck minimums** now sit with the other daily
+  limits, as on the computer.
+- **Finer easy days.** **Deck options › Easy Days** sets each weekday in 25%
+  steps, from Minimum (0%) to Normal (100%).
+
+### Good to know
+
+- The first start with RWKV after updating takes a little longer: RWKV
+  builds its memory again for the new models, once.
+- For the same choices as on the computer, update the computer's FSRS-7
+  build to 118 too: older builds don't have the new options.
+
+### How to update
+
+In AnkiNX, open **Settings › About › Updates**, or copy `AnkiNX-fsrs7.nro`
+to `/switch/` on the SD card, replacing the previous one.
+
 ## 0.12.1-fsrs7 (2026-11-26, experimental)
 
 The FSRS-7 edition follows the regular 0.12.1: Simplified Chinese and a

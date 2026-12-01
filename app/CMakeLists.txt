@@ -16,7 +16,10 @@ string(REPLACE "." ";" ANKINX_VERSION_PARTS ${ANKINX_VERSION})
 list(GET ANKINX_VERSION_PARTS 0 VERSION_MAJOR)
 list(GET ANKINX_VERSION_PARTS 1 VERSION_MINOR)
 list(GET ANKINX_VERSION_PARTS 2 VERSION_ALTER)
-add_definitions(-DANKINX_VERSION="${ANKINX_VERSION}")
+# Only on the files that show it: as a global definition, every version bump
+# recompiled all of borealis, litehtml, QuickJS and the app (hours with -j2).
+set_source_files_properties(src/activity/settings.cpp src/util/update.cpp
+    PROPERTIES COMPILE_DEFINITIONS "ANKINX_VERSION=\"${ANKINX_VERSION}\"")
 set(PROJECT_AUTHOR "Lucas H")
 set(PROJECT_TITLEID "0100414E4B490000")
 set(PROJECT_ICON ${CMAKE_CURRENT_SOURCE_DIR}/resources/icon/icon.jpg)

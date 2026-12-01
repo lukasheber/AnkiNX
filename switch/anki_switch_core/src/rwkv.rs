@@ -50,8 +50,9 @@ impl ModelSize {
 
     fn models(self) -> (&'static str, &'static str) {
         match self {
-            ModelSize::Tiny => ("sm106", "sm101"),
-            ModelSize::Small => ("sm92", "sm98"),
+            // the desktop's since build 118 (RWKV_SIZE_MODELS)
+            ModelSize::Tiny => ("sm130th", "sm130io"),
+            ModelSize::Small => ("sm118", "sm113"),
         }
     }
 }
@@ -59,9 +60,10 @@ impl ModelSize {
 /// The desktop loads the f32 weights (RWKV_MODEL_FILES): the same here, so
 /// the predictions are the desktop's.
 const WEIGHTS: &str = "weights.f32.bin";
-/// The desktop's default state precision, "cards_int4_notes_int8"
-/// (qt/aqt/rwkv_precision.py): kuma3's "int4".
-const STATE_PRECISION: &str = "int4";
+/// The desktop's default state precision since build 118 (qt/aqt/rwkv_precision.py):
+/// low-rank card and note states, int6 factors for Small and int8 for Tiny,
+/// 71-85% smaller than int8 rows.
+const STATE_PRECISION: &str = "compact_lowrank";
 
 /// First guess at the memory a start needs, checked against what is free:
 /// a fixed part (models, history read) and a part per card (card and note
@@ -255,7 +257,7 @@ pub fn start(
         col,
         RwkvPrepareOfflineRequest {
             model_path: two_head.to_string_lossy().into(),
-            // (the desktop's: int4 card states, int8 note states;
+            // (the desktop's low-rank states;
             // ANKINX_RWKV_STATE_PRECISION, e.g. "f32", for comparisons on a PC)
             state_precision: std::env::var("ANKINX_RWKV_STATE_PRECISION").unwrap_or_else(|_| STATE_PRECISION.into()),
             // the leak-free input rules of the fork's current models

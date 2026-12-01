@@ -14,15 +14,15 @@ export LIBSQLITE3_FLAGS="-DSQLITE_OMIT_WAL -DSQLITE_MAX_MMAP_SIZE=0 -DSQLITE_TEM
 # The Anki source the core is built from, kept unmodified in source_code/$ANKI_DIR
 # (tools/fetch_anki.sh puts it there; tools/sync.sh applies ANKI_PATCHES below
 # to the work tree's copy). experimental/fsrs7: the unofficial FSRS-7 + RWKV fork of
-# Anki 26.09.4. Cargo paths can't use variables: switch/anki_switch_core/Cargo.toml
+# Anki 26.11b1. Cargo paths can't use variables: switch/anki_switch_core/Cargo.toml
 # names the same directory.
 export ANKI_DIR=anki-fsrs7
 export ANKI_REPO=https://github.com/JSchoreels/anki.git
-export ANKI_COMMIT=4ae68fa860f989bd30a67faec4f98cdd455ad9d4  # 26.09.4+fsrs7, after build 115
+export ANKI_COMMIT=595ad7fb6b17ee86dc7c9a412b9aa4486220ec63  # 26.11b1+fsrs7.build.118
 # Our changes to it (switch/patches/), applied in this order by tools/sync.sh:
-# anki-rwkv.patch is kuma3-anki-core's RWKV layer (its `rwkv` branch,
-# a8cf880) merged with this pin, see docs/fsrs7-plan.md; anki.patch is the
-# media sync fix.
+# anki-rwkv.patch is kuma3-anki-core's RWKV layer (its `rwkv` branch at
+# d4f47c2, which merges build 118) with AnkiNX's fixes on top (kuma3 branch
+# ankinx-merge-118), see docs/fsrs7-plan.md; anki.patch is the media sync fix.
 ANKI_PATCHES=(anki-rwkv.patch anki.patch)
 # Project lives on the Windows drive; builds happen on the Linux filesystem (much faster).
 export ANKISWITCH_SRC=/mnt/c/ankiswitch

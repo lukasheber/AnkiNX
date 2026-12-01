@@ -1,8 +1,9 @@
 //! The desktop deck options' Display order section
 //! (ts/routes/deck-options/DisplayOrder.svelte, choices.ts and
 //! display-order-settings.ts of the fork): the new card gather and sort
-//! orders, where new cards and learning cards go among reviews, and the
-//! review sort order.
+//! orders (with the fork's gathering by a note field), where new cards and
+//! learning cards go among reviews, and the review sort order; and Daily
+//! Limits' order of suspended cards in new-card slots (DailyLimits.svelte).
 //!
 //! Values are the protobuf enums' numbers. The intraday learning/review
 //! order is the fork's own: kept in the preset's extra JSON under
@@ -15,6 +16,7 @@ use anki_proto::deck_config::deck_config::config::NewCardGatherPriority as Gathe
 use anki_proto::deck_config::deck_config::config::NewCardSortOrder as Sort;
 use anki_proto::deck_config::deck_config::config::ReviewCardOrder as ReviewOrder;
 use anki_proto::deck_config::deck_config::config::ReviewMix;
+use anki_proto::deck_config::deck_config::config::SuspendedCardOrder as SuspendedOrder;
 use serde_json::json;
 use serde_json::Map;
 use serde_json::Value;
@@ -24,23 +26,27 @@ const INTRADAY_MIX_KEY: &str = "intraday_learning_mix";
 const LEGACY_PRIORITY_KEY: &str = "intraday_learning_before_reviews";
 
 /// The keys of `deck_options`' values this section uses, in the desktop's order.
-pub const KEYS: [&str; 6] = [
+pub const KEYS: [&str; 8] = [
     "new_gather_order",
+    "new_gather_field",
     "new_sort_order",
     "new_mix",
     "interday_learning_mix",
     "intraday_learning_mix",
     "review_order",
+    "suspended_order",
 ];
 
 pub fn values(c: &DeckConfigInner) -> Value {
     json!({
         "new_gather_order": c.new_card_gather_priority,
+        "new_gather_field": c.new_card_gather_field,
         "new_sort_order": c.new_card_sort_order,
         "new_mix": c.new_mix,
         "interday_learning_mix": c.interday_learning_mix,
         "intraday_learning_mix": intraday_learning_mix(c) as i32,
         "review_order": c.review_order,
+        "suspended_order": c.suspended_card_order,
     })
 }
 
@@ -106,8 +112,18 @@ pub fn set(c: &mut DeckConfigInner, key: &str, value: &Value) -> Option<Result<(
     if !is_key(key) {
         return None;
     }
-    let number = value.as_i64().and_then(|v| i32::try_from(v).ok());
     let bad = || Err(format!("invalid value for {key}: {value}"));
+    // The field to gather by: a name, or "" for each note type's sort field.
+    if key == "new_gather_field" {
+        return Some(match value.as_str() {
+            Some(name) => {
+                c.new_card_gather_field = name.trim().to_string();
+                Ok(())
+            }
+            None => bad(),
+        });
+    }
+    let number = value.as_i64().and_then(|v| i32::try_from(v).ok());
     let Some(n) = number else { return Some(bad()) };
     let mix = ReviewMix::try_from(n).ok();
     Some(match key {
@@ -140,6 +156,10 @@ pub fn set(c: &mut DeckConfigInner, key: &str, value: &Value) -> Option<Result<(
             c.review_order = n;
             Ok(())
         }
+        "suspended_order" if SuspendedOrder::try_from(n).is_ok() => {
+            c.suspended_card_order = n;
+            Ok(())
+        }
         _ => bad(),
     })
 }
@@ -148,16 +168,25 @@ fn choice(value: i32, label: impl AsRef<str>) -> Value {
     json!({ "value": value, "label": crate::api::without_bidi_isolates(label.as_ref()) })
 }
 
+/// Whether new cards are gathered by a note field (the screen then shows the
+/// field instead of the sort order, as the desktop).
+pub fn gathers_by_field(gather: i32) -> bool {
+    gather == Gather::NoteFieldAscending as i32 || gather == Gather::NoteFieldDescending as i32
+}
+
 /// Each key's choices (`value`, `label`), in the desktop's order and words:
 /// the sort orders the gather order allows; the review orders FSRS has
-/// (`fsrs`: the collection's switch). A saved value no choice has is added,
-/// so the screen shows what is saved.
-pub fn choices(c: &DeckConfigInner, fsrs: bool, tr: &I18n) -> Value {
+/// (`fsrs`: the collection's switch); the collection's field names
+/// (`fields`) to gather by. A saved value no choice has is added, so the
+/// screen shows what is saved.
+pub fn choices(c: &DeckConfigInner, fsrs: bool, fields: &[String], tr: &I18n) -> Value {
     let gather = vec![
         choice(Gather::Deck as i32, tr.deck_config_new_gather_priority_deck()),
         choice(Gather::DeckThenRandomNotes as i32, tr.deck_config_new_gather_priority_deck_then_random_notes()),
         choice(Gather::LowestPosition as i32, tr.deck_config_new_gather_priority_position_lowest_first()),
         choice(Gather::HighestPosition as i32, tr.deck_config_new_gather_priority_position_highest_first()),
+        choice(Gather::NoteFieldAscending as i32, tr.deck_config_note_field_ascending()),
+        choice(Gather::NoteFieldDescending as i32, tr.deck_config_note_field_descending()),
         choice(
             Gather::AscendingRetrievability as i32,
             tr.deck_config_new_gather_priority_ascending_retrievability(),
@@ -221,13 +250,34 @@ pub fn choices(c: &DeckConfigInner, fsrs: bool, tr: &I18n) -> Value {
         };
         review.push(choice(c.review_order, label));
     }
+    // As DisplayOrder.svelte: each note type's sort field, then the names
+    // (the saved one too), each once.
+    let mut field = vec![json!({
+        "value": "",
+        "label": crate::api::without_bidi_isolates(&tr.deck_config_note_type_sort_field()),
+    })];
+    let mut names: Vec<&str> = fields.iter().map(String::as_str).collect();
+    names.push(&c.new_card_gather_field);
+    let mut seen = std::collections::HashSet::new();
+    for name in names {
+        if !name.is_empty() && seen.insert(name) {
+            field.push(json!({ "value": name, "label": name }));
+        }
+    }
+    let suspended = vec![
+        choice(SuspendedOrder::SuspendedBeforeNew as i32, tr.deck_config_suspended_before_new()),
+        choice(SuspendedOrder::NewBeforeSuspended as i32, tr.deck_config_new_before_suspended()),
+        choice(SuspendedOrder::Mixed as i32, tr.deck_config_suspended_order_mixed()),
+    ];
     json!({
         "new_gather_order": gather,
+        "new_gather_field": field,
         "new_sort_order": sort,
         "new_mix": mix.clone(),
         "interday_learning_mix": mix.clone(),
         "intraday_learning_mix": mix,
         "review_order": review,
+        "suspended_order": suspended,
     })
 }
 
@@ -237,11 +287,14 @@ pub fn labels(tr: &I18n) -> Value {
     json!({
         "display_order": s(tr.deck_config_ordering_title()),
         "new_gather_order": s(tr.deck_config_new_gather_priority()),
+        "new_gather_field": s(tr.deck_config_note_field()),
         "new_sort_order": s(tr.deck_config_new_card_sort_order()),
         "new_mix": s(tr.deck_config_new_review_priority()),
         "interday_learning_mix": s(tr.deck_config_interday_step_priority()),
         "intraday_learning_mix": s(tr.deck_config_intraday_step_priority()),
         "review_order": s(tr.deck_config_review_sort_order()),
+        "include_suspended": s(tr.deck_config_include_suspended_cards_in_learnable_pool()),
+        "suspended_order": s(tr.deck_config_suspended_card_order()),
     })
 }
 
@@ -302,19 +355,40 @@ mod tests {
     }
 
     #[test]
+    fn gather_field_and_suspended_order() {
+        let tr = I18n::template_only();
+        let mut c = config();
+        set(&mut c, "new_gather_field", &json!(" Frequency ")).unwrap().unwrap();
+        assert_eq!(c.new_card_gather_field, "Frequency");
+        assert!(set(&mut c, "new_gather_field", &json!(3)).unwrap().is_err());
+        set(&mut c, "new_gather_order", &Value::from(Gather::NoteFieldDescending as i32)).unwrap().unwrap();
+        assert!(gathers_by_field(c.new_card_gather_priority));
+        set(&mut c, "suspended_order", &Value::from(SuspendedOrder::NewBeforeSuspended as i32)).unwrap().unwrap();
+        assert!(set(&mut c, "suspended_order", &Value::from(9)).unwrap().is_err());
+        let all = choices(&c, false, &["Front".into(), "Frequency".into()], &tr);
+        let fields: Vec<&str> =
+            all["new_gather_field"].as_array().unwrap().iter().map(|v| v["value"].as_str().unwrap()).collect();
+        assert_eq!(fields, vec!["", "Front", "Frequency"], "the sort field first, the saved name once");
+        c.new_card_gather_field = "Gone".into();
+        let all = choices(&c, false, &["Front".into()], &tr);
+        assert_eq!(all["new_gather_field"].as_array().unwrap().last().unwrap()["value"], "Gone", "a saved name stays");
+        assert_eq!(values(&c)["suspended_order"], SuspendedOrder::NewBeforeSuspended as i32);
+    }
+
+    #[test]
     fn choices_follow_gather_order_and_fsrs() {
         let tr = I18n::template_only();
         let mut c = config();
         c.new_card_gather_priority = Gather::RandomCards as i32;
-        let all = choices(&c, false, &tr);
+        let all = choices(&c, false, &[], &tr);
         let sorts: Vec<i64> = all["new_sort_order"].as_array().unwrap().iter().map(|v| v["value"].as_i64().unwrap()).collect();
         assert_eq!(sorts, vec![0, 1]);
         let reviews = |all: &Value| -> Vec<i64> {
             all["review_order"].as_array().unwrap().iter().map(|v| v["value"].as_i64().unwrap()).collect()
         };
         assert_eq!(reviews(&all), vec![0, 1, 2, 3, 4, 5, 6, 12, 8, 9, 10]);
-        assert_eq!(reviews(&choices(&c, true, &tr)), vec![0, 1, 2, 3, 4, 6, 5, 7, 11, 12, 8, 9, 10]);
+        assert_eq!(reviews(&choices(&c, true, &[], &tr)), vec![0, 1, 2, 3, 4, 6, 5, 7, 11, 12, 8, 9, 10]);
         c.review_order = 11;
-        assert_eq!(*reviews(&choices(&c, false, &tr)).last().unwrap(), 11, "the saved one stays");
+        assert_eq!(*reviews(&choices(&c, false, &[], &tr)).last().unwrap(), 11, "the saved one stays");
     }
 }

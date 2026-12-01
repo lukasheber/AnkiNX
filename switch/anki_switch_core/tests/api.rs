@@ -140,7 +140,12 @@ fn study_flow() {
     let options = ok("deck_options", json!({ "deck_id": verbs }));
     assert_eq!(options["values"]["intraday_learning_mix"], 0);
     assert_eq!(options["values"]["easy_days"], json!([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]));
-    assert_eq!(options["choices"]["new_gather_order"].as_array().unwrap().len(), 8);
+    // (with the fork's two note field orders, and the field names to gather by)
+    assert_eq!(options["choices"]["new_gather_order"].as_array().unwrap().len(), 10);
+    assert_eq!(options["choices"]["new_gather_field"][0]["value"], "");
+    assert!(options["choices"]["new_gather_field"].as_array().unwrap().iter().any(|f| f["value"] == "Front"));
+    assert_eq!(options["choices"]["suspended_order"].as_array().unwrap().len(), 3);
+    assert_eq!((options["values"]["include_suspended"].clone(), options["values"]["rwkv_new_cards_ignore_minimum"].clone()), (json!(false), json!(false)));
     assert_eq!(options["fuzz_preview"][0], json!({ "interval": "3d", "default": "2-4d", "current": "2-4d" }));
     assert_eq!(options["labels"]["display_order"], "Display Order");
     ok(
@@ -148,7 +153,9 @@ fn study_flow() {
         json!({
             "deck_id": verbs,
             "values": { "new_gather_order": 4, "intraday_learning_mix": 2, "review_order": 12,
-                        "easy_days": [1, 1, 1, 1, 1, 0.5, 0] },
+                        "easy_days": [1, 1, 1, 0.75, 0.25, 0.5, 0],
+                        "new_gather_field": "Front", "include_suspended": true, "suspended_order": 2,
+                        "rwkv_new_cards_ignore_minimum": true },
             "load_balancer": !options["load_balancer"].as_bool().unwrap(),
             "review_fuzz_base": 2.0,
         }),
@@ -157,7 +164,9 @@ fn study_flow() {
     let values = &changed["values"];
     assert_eq!((values["new_gather_order"].clone(), values["new_sort_order"].clone()), (json!(4), json!(0)));
     assert_eq!((values["intraday_learning_mix"].clone(), values["review_order"].clone()), (json!(2), json!(12)));
-    assert_eq!(values["easy_days"], json!([1.0, 1.0, 1.0, 1.0, 1.0, 0.5, 0.0]));
+    assert_eq!(values["easy_days"], json!([1.0, 1.0, 1.0, 0.75, 0.25, 0.5, 0.0]));
+    assert_eq!((values["new_gather_field"].clone(), values["include_suspended"].clone()), (json!("Front"), json!(true)));
+    assert_eq!((values["suspended_order"].clone(), values["rwkv_new_cards_ignore_minimum"].clone()), (json!(2), json!(true)));
     assert_ne!(changed["load_balancer"], options["load_balancer"]);
     assert_eq!(changed["review_fuzz_base"], 2.0);
     assert_eq!(changed["fuzz_preview"][0]["current"], "1-5d");
@@ -167,6 +176,7 @@ fn study_flow() {
     assert_eq!(ok("undo", json!({}))["undone"], true);
     let restored = ok("deck_options", json!({ "deck_id": verbs }));
     assert_eq!(restored["values"]["intraday_learning_mix"], 0);
+    assert_eq!(restored["values"]["include_suspended"], false);
     assert_eq!(restored["load_balancer"], options["load_balancer"]);
 
     // Presets, as the desktop's selector and Save menu: add, rename, clone,
@@ -498,6 +508,19 @@ fn study_flow() {
         note.set_field(0, "to speak").unwrap();
         note.set_field(1, "hablar").unwrap();
         col.add_note(&mut note, deck.id).unwrap();
+        // {{type:ci:Back}} (Anki 26.11): compared ignoring case.
+        let mut ci = (*notetype).clone();
+        ci.id = anki::notetype::NotetypeId(0);
+        ci.name = "Typing ignoring case".into();
+        ci.templates[0].config.q_format = "{{Front}}
+
+{{type:ci:Back}}".into();
+        col.add_notetype(&mut ci, false).unwrap();
+        let deck = col.get_or_create_normal_deck("Typing ci").unwrap();
+        let mut note = ci.new_note();
+        note.set_field(0, "to eat").unwrap();
+        note.set_field(1, "comer").unwrap();
+        col.add_note(&mut note, deck.id).unwrap();
         // Maths, as MathJax delimiters in a field.
         let basic = col.get_notetype_by_name("Basic").unwrap().unwrap();
         let deck = col.get_or_create_normal_deck("Maths").unwrap();
@@ -554,6 +577,11 @@ fn study_flow() {
     assert!(wrong["answer"].as_str().unwrap().contains("typeBad"), "{wrong}");
     ok("answer", json!({ "ease": 3 }));
     assert!(card["occlusions"].is_null());
+    ok("select_deck", json!({ "deck_id": deck_id(&decks, "Typing ci") }));
+    assert_eq!(ok("next_card", json!({}))["type_answer"], true);
+    let right = ok("type_answer", json!({ "typed": "COMER" }));
+    assert!(right["answer"].as_str().unwrap().contains("typeGood"), "{right}");
+    ok("answer", json!({ "ease": 3 }));
 
     // Maths: rendered to cached SVGs, referenced by absolute path.
     ok("select_deck", json!({ "deck_id": deck_id(&decks, "Maths") }));

@@ -54,6 +54,12 @@ for file in "${patched[@]}"; do
     cmp -s "$stage/$file" "$ANKI_WORK/$file" || cp "$stage/$file" "$ANKI_WORK/$file"
 done
 rm -rf "$stage"
+# rslib's build script watches ../out/buildhash (Anki's own build writes it).
+# A missing watched file counts as changed, so without it every build rebuilt
+# the anki crate (~45 min). Write it once, with the commit we build from.
+mkdir -p "$ANKI_WORK/out"
+[[ "$(cat "$ANKI_WORK/out/buildhash" 2>/dev/null)" == "${ANKI_COMMIT:0:8}" ]] \
+    || printf '%s' "${ANKI_COMMIT:0:8}" > "$ANKI_WORK/out/buildhash"
 
 if [[ -d "$ANKISWITCH_SRC/app" ]]; then
     mapfile -t skip < <(excludes "${APP_OWN[@]}")

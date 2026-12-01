@@ -165,10 +165,11 @@ void DeckOptionsActivity::load()
 
 void DeckOptionsActivity::fill(const anki::json& options)
 {
-    values = options["values"];
-    fsrs   = options.value("fsrs", false);
-    labels = options["labels"];
-    built  = true;
+    values           = options["values"];
+    fsrs             = options.value("fsrs", false);
+    labels           = options["labels"];
+    orderChoicesJson = options["choices"];
+    built            = true;
 
     // The deck's preset, chosen among all as with the desktop's selector,
     // and its menu (add, clone, rename, remove, save to all subdecks). A
@@ -196,6 +197,9 @@ void DeckOptionsActivity::fill(const anki::json& options)
     list->addView(header(t("daily_limits")));
     number(t("new_per_day"), "new_per_day", false);
     number(t("reviews_per_day"), "reviews_per_day", false);
+    fillRwkvLimits();
+    toggle(label("include_suspended", "Include suspended cards in the learnable pool"), "include_suspended");
+    orderChoice("suspended_order");
 
     list->addView(header(t("new_cards")));
     steps(t("learn_steps"), "learn_steps");
@@ -462,33 +466,6 @@ void DeckOptionsActivity::fillRwkv()
     size_t from = list->getChildren().size();
     subheading(titled("RWKV-Instant", label("rwkv_instant_subtitle", "")));
     note(label("rwkv_instant_description", ""));
-    number(label("rwkv_minimum_reviews_per_day", "Minimum reviews per day"), "rwkv_minimum_reviews_per_day", false);
-    respectSubdeckCell = new brls::BooleanCell();
-    respectSubdeckCell->init(label("rwkv_respect_subdeck_minimums", "Also honor subdeck minimums"), false, [this](bool on) {
-        apply({ { "deck", { { "rwkv_respect_subdeck_minimums", on } } } });
-    });
-    list->addView(respectSubdeckCell);
-    // The desktop applies the switch to the subdecks when saving; here,
-    // where each change saves at once, it is an action: asked, then done,
-    // and only for a deck that has subdecks.
-    applySubdecksCell = new brls::DetailCell();
-    applySubdecksCell->setText(t("rwkv_apply_subdecks"));
-    applySubdecksCell->registerClickAction([this](brls::View*) {
-        bool on      = deck.value("rwkv_respect_subdeck_minimums", false);
-        auto* dialog = new brls::Dialog(t(on ? "rwkv_apply_subdecks_on" : "rwkv_apply_subdecks_off"));
-        dialog->addButton("hints/cancel"_i18n, [] {});
-        dialog->addButton(t("rwkv_apply_subdecks_confirm"), [this, on, token = alive] {
-            if (!*token)
-                return;
-            apply({ { "deck",
-                      { { "rwkv_respect_subdeck_minimums", on },
-                        { "rwkv_apply_respect_subdeck_minimums_to_children", true } } } },
-                  t("rwkv_apply_subdecks_done"));
-        });
-        dialog->open();
-        return true;
-    });
-    list->addView(applySubdecksCell);
     subheading(label("rwkv_same_day_repeats", "Same-Day Repeats"));
     number(label("rwkv_min_intervening_reviews", "Reviews between repeats"), "rwkv_min_intervening_reviews", false);
     number(label("rwkv_min_elapsed_secs", "Seconds between repeats"), "rwkv_min_elapsed_secs", false);
@@ -527,6 +504,43 @@ void DeckOptionsActivity::fillRwkv()
     number(label("rwkv_refresh_interval", "Update the RWKV queue every"), "rwkv_refresh_interval", false);
     collect(from, instantRows);
     collect(start, rwkvRows);
+}
+
+// Daily Limits' RWKV-Instant rows (shown with RWKV-Instant only), where the
+// desktop has them since build 118: the minimum of reviews, new cards before
+// the reviews it pulls forward, and the subdecks' minimums.
+void DeckOptionsActivity::fillRwkvLimits()
+{
+    size_t from = list->getChildren().size();
+    number(label("rwkv_minimum_reviews_per_day", "Minimum reviews per day"), "rwkv_minimum_reviews_per_day", false);
+    toggle(label("rwkv_new_cards_ignore_minimum", "New cards ignore minimum reviews"), "rwkv_new_cards_ignore_minimum");
+    respectSubdeckCell = new brls::BooleanCell();
+    respectSubdeckCell->init(label("rwkv_respect_subdeck_minimums", "Also honor subdeck minimums"), false, [this](bool on) {
+        apply({ { "deck", { { "rwkv_respect_subdeck_minimums", on } } } });
+    });
+    list->addView(respectSubdeckCell);
+    // The desktop applies the switch to the subdecks when saving; here,
+    // where each change saves at once, it is an action: asked, then done,
+    // and only for a deck that has subdecks.
+    applySubdecksCell = new brls::DetailCell();
+    applySubdecksCell->setText(t("rwkv_apply_subdecks"));
+    applySubdecksCell->registerClickAction([this](brls::View*) {
+        bool on      = deck.value("rwkv_respect_subdeck_minimums", false);
+        auto* dialog = new brls::Dialog(t(on ? "rwkv_apply_subdecks_on" : "rwkv_apply_subdecks_off"));
+        dialog->addButton("hints/cancel"_i18n, [] {});
+        dialog->addButton(t("rwkv_apply_subdecks_confirm"), [this, on, token = alive] {
+            if (!*token)
+                return;
+            apply({ { "deck",
+                      { { "rwkv_respect_subdeck_minimums", on },
+                        { "rwkv_apply_respect_subdeck_minimums_to_children", true } } } },
+                  t("rwkv_apply_subdecks_done"));
+        });
+        dialog->open();
+        return true;
+    });
+    list->addView(applySubdecksCell);
+    collect(from, instantRows);
 }
 
 // The desktop's FSRS section: parameters (optimized on the console), the
@@ -688,10 +702,9 @@ void DeckOptionsActivity::presetActions()
 // allows, the review orders FSRS has).
 void DeckOptionsActivity::fillDisplayOrder(const anki::json& options)
 {
-    orderChoicesJson = options["choices"];
     list->addView(header(label("display_order", "Display Order")));
-    for (const char* key : { "new_gather_order", "new_sort_order", "new_mix", "interday_learning_mix",
-                             "intraday_learning_mix", "review_order" })
+    for (const char* key : { "new_gather_order", "new_gather_field", "new_sort_order", "new_mix",
+                             "interday_learning_mix", "intraday_learning_mix", "review_order" })
         orderChoice(key);
 }
 
@@ -699,8 +712,8 @@ void DeckOptionsActivity::orderChoice(const std::string& key)
 {
     auto* cell = new brls::SelectorCell();
     cell->init(label(key, key), { "" }, 0, [this, key](int index) {
-        const std::vector<int>& options = orderChoices[key].second;
-        if (index >= 0 && index < (int)options.size() && options[index] != values.value(key, -1))
+        const std::vector<anki::json>& options = orderChoices[key].second;
+        if (index >= 0 && index < (int)options.size() && options[index] != values[key])
             apply({ { "values", { { key, options[index] } } } });
     });
     orderChoices[key] = { cell, {} };
@@ -709,7 +722,9 @@ void DeckOptionsActivity::orderChoice(const std::string& key)
 }
 
 // Each choice row's entries and the saved one (the entries can change: the
-// sort orders follow the gather order).
+// sort orders follow the gather order). As the desktop: gathering by a note
+// field shows the field instead of the sort order, and the suspended card
+// order shows only while suspended cards fill new-card slots.
 void DeckOptionsActivity::showOrderChoices()
 {
     for (auto& [key, row] : orderChoices)
@@ -720,8 +735,8 @@ void DeckOptionsActivity::showOrderChoices()
         if (orderChoicesJson.is_object() && orderChoicesJson[key].is_array())
             for (const auto& entry : orderChoicesJson[key])
             {
-                int value = entry.value("value", 0);
-                if (value == values.value(key, 0))
+                anki::json value = entry.contains("value") ? entry["value"] : anki::json(0);
+                if (value == values[key])
                     selected = (int)names.size();
                 row.second.push_back(value);
                 names.push_back(entry.value("label", ""));
@@ -731,11 +746,21 @@ void DeckOptionsActivity::showOrderChoices()
         row.first->setData(names);
         row.first->setSelection(selected, true);
     }
+    int gather   = values.value("new_gather_order", 0);
+    bool byField = gather == 8 || gather == 9;  // NOTE_FIELD_ASCENDING, NOTE_FIELD_DESCENDING
+    auto visible = [this](const char* key, bool on) {
+        auto row = orderChoices.find(key);
+        if (row != orderChoices.end())
+            row->second.first->setVisibility(on ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
+    };
+    visible("new_gather_field", byField);
+    visible("new_sort_order", !byField);
+    visible("suspended_order", values.value("include_suspended", false));
 }
 
 // The desktop's Easy Days (EasyDays.svelte): the load balancer and review
 // fuzz switches (collection-wide), each weekday's reviews (the desktop's
-// slider: Minimum, Reduced, Normal), the fuzz numbers and their preview,
+// slider: 0 to 100% in 25% steps), the fuzz numbers and their preview,
 // and the desktop's two warnings.
 void DeckOptionsActivity::fillEasyDays(const anki::json& options)
 {
@@ -744,9 +769,10 @@ void DeckOptionsActivity::fillEasyDays(const anki::json& options)
                      options.value("load_balancer", false));
     collectionToggle(label("review_fuzz_enabled", "Enable review fuzz"), "review_fuzz_enabled",
                      options.value("review_fuzz_enabled", true));
-    std::vector<std::string> levels = { "Minimum", "Reduced", "Normal" };
+    std::vector<std::string> named = { "Minimum", "Reduced", "Normal" };
     if (labels.is_object() && labels["easy_days_levels"].is_array() && labels["easy_days_levels"].size() == 3)
-        levels = labels["easy_days_levels"].get<std::vector<std::string>>();
+        named = labels["easy_days_levels"].get<std::vector<std::string>>();
+    std::vector<std::string> levels = { named[0] + " (0%)", "25%", named[1] + " (50%)", "75%", named[2] + " (100%)" };
     const char* weekdays[] = { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" };
     for (int day = 0; day < 7; day++)
     {
@@ -754,13 +780,13 @@ void DeckOptionsActivity::fillEasyDays(const anki::json& options)
         if (labels.is_object() && labels["easy_days_weekdays"].is_array() && labels["easy_days_weekdays"].size() == 7)
             name = labels["easy_days_weekdays"][day].get<std::string>();
         auto* cell = new brls::SelectorCell();
-        cell->init(name, levels, 2, [this, day](int index) {
-            if (index < 0 || index > 2 || !values["easy_days"].is_array() || values["easy_days"].size() != 7)
+        cell->init(name, levels, 4, [this, day](int index) {
+            if (index < 0 || index > 4 || !values["easy_days"].is_array() || values["easy_days"].size() != 7)
                 return;
             anki::json days = values["easy_days"];
-            if (days[day].get<double>() == index / 2.0)
+            if (days[day].get<double>() == index / 4.0)
                 return;
-            days[day] = index / 2.0;
+            days[day] = index / 4.0;
             apply({ { "values", { { "easy_days", days } } } });
         });
         easyDayCells.push_back(cell);
@@ -819,8 +845,8 @@ void DeckOptionsActivity::showEasyDays(const anki::json& options)
         {
             double share = values["easy_days"][day].get<double>();
             normalDay    = normalDay || share == 1.0;
-            // (the nearest level: other values come only from older versions)
-            easyDayCells[day]->setSelection((int)std::lround(std::fmin(std::fmax(share, 0.0), 1.0) * 2), true);
+            // (the nearest step: other values come only from add-ons)
+            easyDayCells[day]->setSelection((int)std::lround(std::fmin(std::fmax(share, 0.0), 1.0) * 4), true);
         }
     collectionValues = options;
     for (auto& [arg, row] : collectionNumbers)

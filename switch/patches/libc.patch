@@ -149,7 +149,7 @@ diff -ruN a/src/unix/mod.rs b/src/unix/mod.rs
 diff -ruN a/src/unix/newlib/libnx/mod.rs b/src/unix/newlib/libnx/mod.rs
 --- a/src/unix/newlib/libnx/mod.rs
 +++ b/src/unix/newlib/libnx/mod.rs
-@@ -0,0 +1,288 @@
+@@ -0,0 +1,291 @@
 +//! AArch64 Nintendo Switch (Horizon OS) definitions: devkitA64 newlib + libnx.
 +//!
 +//! libnx provides a FreeBSD-derived BSD socket API (`sa_len` sockaddrs, FreeBSD
@@ -247,6 +247,9 @@ diff -ruN a/src/unix/newlib/libnx/mod.rs b/src/unix/newlib/libnx/mod.rs
 +    }
 +}
 +// `stat` and `dirent` come from the parent newlib module (same layout as libnx).
++
++// newlib's open() flag the parent module leaves out (zip 9 opens with it).
++pub const O_NOFOLLOW: c_int = 0x100000;
 +
 +pub const SIGEV_NONE: c_int = 1;
 +pub const SIGEV_SIGNAL: c_int = 2;

@@ -96,7 +96,16 @@ already at or above the fork's versions.
 - Measure on the console: full replay time, memory per 10k cards, the time
   added to building a queue and to each answer. Decide defaults from that.
 
-#### How it is done (2026-11-20)
+#### How it is done (2026-11-20; updated for build 118 on 2026-11-30)
+
+Since build 118 (2026-11-30): kuma3's `rwkv` branch merges build 118 itself
+(d4f47c2), so our commits are cherry-picked on it (kuma3 branch
+`ankinx-merge-118`, patch `git diff 595ad7fb6 HEAD -- ...`). Dropped: the
+reset-lookup guard (the fork's #31 fix replaces it) and the merge fix (now
+upstream). Models: Small sm118 + sm113, Tiny sm130th + sm130io; states
+`compact_lowrank`, the desktop's default. The history below is the first
+merge's.
+
 
 - **Source**: kuma3's `rwkv` branch (a8cf880) merged with our fork pin, carried
   as `switch/patches/anki-rwkv.patch` (applied before `anki.patch`, see
