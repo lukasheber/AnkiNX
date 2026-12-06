@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/banner.png" alt="The deck list, a card being reviewed and a deck overview" width="848">
+  <img src="docs/banner.png" alt="The deck list over the Memory Forest, a card being reviewed and a deck overview in the dark theme" width="848">
 </p>
 
 <p align="center">
@@ -75,7 +75,7 @@ computer and the other way round.
   <tr>
     <td colspan="2" valign="top">
       <h3>🌲 Memory Forest (optional)</h3>
-      A pixel-art forest behind your deck list that grows as you study: a tree for each day you learn new cards, ponds for the days you were away, animals for milestones, live weather for your city and a study heatmap. A port of the Memory Forest add-on by Barak Levy.
+      A pixel-art forest behind your deck list that grows as you study: a tree for each day you learn new cards, ponds for the days you were away, animals for milestones, live weather for your city, a study heatmap and a look back at your year each December. A port of the Memory Forest add-on by Barak Levy.
     </td>
   </tr>
 </table>
@@ -85,27 +85,35 @@ computer and the other way round.
 <table>
   <tr>
     <td width="50%"><img src="docs/screenshots/decks.png" alt="Deck list"></td>
-    <td width="50%"><img src="docs/screenshots/overview.png" alt="Deck overview in the dark theme"></td>
+    <td width="50%"><img src="docs/screenshots/forest.png" alt="The deck list over the Memory Forest"></td>
   </tr>
   <tr>
     <td align="center"><sub><b>Deck list</b>: today's counts at a glance</sub></td>
-    <td align="center"><sub><b>Deck overview</b>: in the dark theme</sub></td>
+    <td align="center"><sub><b>Memory Forest</b>: grows behind your decks as you study</sub></td>
   </tr>
   <tr>
     <td><img src="docs/screenshots/image_answer.png" alt="A card with an image and the four answer buttons"></td>
-    <td><img src="docs/screenshots/maths.png" alt="Maths typeset from LaTeX"></td>
+    <td><img src="docs/screenshots/overview.png" alt="Deck overview in the dark theme"></td>
   </tr>
   <tr>
     <td align="center"><sub><b>Reviewing</b>: answer with ZL, L, R or ZR</sub></td>
-    <td align="center"><sub><b>Maths</b>: typeset from LaTeX, as in Anki</sub></td>
+    <td align="center"><sub><b>Deck overview</b>: in the dark theme</sub></td>
   </tr>
   <tr>
+    <td><img src="docs/screenshots/maths.png" alt="Maths typeset from LaTeX"></td>
     <td><img src="docs/screenshots/rtl.png" alt="Persian and Arabic text, right to left"></td>
-    <td><img src="docs/screenshots/occlusion_answer.png" alt="An Image Occlusion card"></td>
   </tr>
   <tr>
+    <td align="center"><sub><b>Maths</b>: typeset from LaTeX, as in Anki</sub></td>
     <td align="center"><sub><b>Right-to-left scripts</b>: Persian, Arabic and Hebrew</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/occlusion_answer.png" alt="An Image Occlusion card"></td>
+    <td><img src="docs/screenshots/recap.png" alt="The year recap: a year of study days as a heatmap"></td>
+  </tr>
+  <tr>
     <td align="center"><sub><b>Image Occlusion</b>: masks you can toggle with X</sub></td>
+    <td align="center"><sub><b>Your year in the forest</b>: a look back each December</sub></td>
   </tr>
 </table>
 
