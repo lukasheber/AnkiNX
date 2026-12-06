@@ -8,7 +8,7 @@ features are still arriving). The version lives in `VERSION`: the `.nro`
 How to release: update `VERSION` and the crate version, add a section here,
 build, then commit and tag (`git tag v0.2.0`).
 
-## Unreleased
+## 0.12.3 (2026-12-06)
 
 The forest catches up with Memory Forest 1.8.
 
@@ -30,6 +30,16 @@ The forest catches up with Memory Forest 1.8.
   where all the trees came from, a forest's first week makes its newest
   tree easy to find, preview reviews in filtered decks no longer plant
   trees, and ponds stay rarer in a long history, as in the add-on.
+
+### Good to know
+
+- **Using the FSRS-7 edition (`AnkiNX-fsrs7.nro`)?** The same changes are
+  in **0.13.1-fsrs7**.
+
+### How to update
+
+In AnkiNX, open **Settings › About › Updates**, or copy `AnkiNX.nro` to
+`/switch/` on the SD card, replacing the previous one.
 
 ## 0.12.2 (2026-12-01)
 
