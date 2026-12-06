@@ -132,6 +132,19 @@ int main(int argc, char** argv)
         std::printf("%-14s %8.0f %8.0f %9.1f %9.1f %9s %7.1f\n", name.c_str(), load, build, total / frames, worst,
                     busy ? "yes" : "no", forest.memoryUsed() / 1048576.0);
         writePng(out + "/" + name + ".png", forest.pixels(), forest.width(), forest.height(), 3);
+        // a forest with the year's recap (forest_dump's page, its i18n added): its words and its heatmap
+        if (data.find("\"recap\":{") != std::string::npos)
+        {
+            std::printf("%s recap: %s\n", name.c_str(), forest.query("recap", "{}").c_str());
+            std::string layout = forest.query("heatmap", "{\"recap\":true}");
+            std::printf("%s recap heatmap: %.300s\n", name.c_str(), layout.c_str());
+            std::vector<uint8_t> px;
+            int w = 0, h = 0;
+            if (forest.canvasPixels("heatmap", px, w, h) && w > 0)
+                writePng(out + "/" + name + "-recap.png", px.data(), w, h, 3);
+            else
+                std::printf("%s recap heatmap: none (%s)\n", name.c_str(), forest.error().c_str());
+        }
     }
     return failed ? 1 : 0;
 }

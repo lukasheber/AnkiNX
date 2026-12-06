@@ -8,6 +8,29 @@ features are still arriving). The version lives in `VERSION`: the `.nro`
 How to release: update `VERSION` and the crate version, add a section here,
 build, then commit and tag (`git tag v0.2.0`).
 
+## Unreleased
+
+The forest catches up with Memory Forest 1.8.
+
+### Added
+
+- **Your year in the forest.** From December 1 to January 15, the deck list
+  offers a look back at your year: your forest, the days you studied with
+  the year's heatmap filling in, your best streak, month and day, the decks
+  you learned to their last card, the animals that came, a word for your
+  rhythm, and a summary. Open it later with **Y** on the full-screen forest.
+- **Customize Nature.** **Settings › Background › Nature** now has the
+  add-on's options for each level: turn the crows on leeches, tall grass
+  and tumbleweeds on or off, and choose after how many days the asteroid
+  strikes, a fire breaks out and goes out, or the grass grows.
+
+### Changed
+
+- **The forest follows Memory Forest 1.8.** A new install's first day says
+  where all the trees came from, a forest's first week makes its newest
+  tree easy to find, preview reviews in filtered decks no longer plant
+  trees, and ponds stay rarer in a long history, as in the add-on.
+
 ## 0.12.2 (2026-12-01)
 
 A security update: AnkiNX now builds on Anki 26.09.4.

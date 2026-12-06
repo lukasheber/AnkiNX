@@ -1,6 +1,7 @@
 #pragma once
 
 #include <borealis.hpp>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -16,7 +17,9 @@
 class ForestHeatmap
 {
   public:
-    ForestHeatmap();
+    // `year`: the year's recap's heatmap (the data's recap.calendar, By year,
+    // runner.js recapHeatmap), drawn whole, no day chosen and no tooltip.
+    explicit ForestHeatmap(bool year = false);
     ~ForestHeatmap();
 
     // The forest's data (forest::grow); the heatmap is drawn once it comes.
@@ -29,6 +32,17 @@ class ForestHeatmap
     // Anki's search for the chosen day's cards (those answered that day, or
     // due), or "" when it has none.
     std::string search() const;
+    // Ask the runner that draws it (ForestScript::query) about the same data;
+    // `done` gets the JSON answer on the UI thread, unless this is gone by then.
+    void query(const std::string& name, const std::string& args, std::function<void(const std::string&)> done);
+    // The heatmap drawn (the year's: its pictures are on screen).
+    bool drawn() const { return image != 0; }
+    // Where the last drawn heatmap stands, its scale, and its size in its own pixels.
+    float left() const { return ox; }
+    float right() const { return ox + layout.value("w", 0.0f) * k; }
+    // The year's days filled in this far, 0 to 1 (its weeks from the left);
+    // its streaks' lengths once it is whole.
+    void reveal(float q) { shown = q; }
 
     struct Worker;
 
@@ -36,6 +50,8 @@ class ForestHeatmap
     void ask(int page);
     void chooseDay(int o);
 
+    bool year = false;
+    float shown = 1;
     std::shared_ptr<Worker> worker;
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);
     // what was last drawn: its layout (runner.js heatmap) and its pictures

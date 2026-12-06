@@ -61,4 +61,15 @@ std::string grow(const Scenery& scenery);
 // What's in that data: how many trees (all of them, the deep forest's too).
 int treeCount(const std::string& data);
 
+// The year's recap in that data (forest.rs recap): from Dec 1 to Jan 15,
+// once the year has a day studied. `entry` "card" until it is answered, then
+// "link"; year 0 for none.
+struct Recap
+{
+    int year = 0;
+    bool early = false; // (in December: the year so far)
+    std::string entry;
+};
+Recap recapOf(const std::string& data);
+
 } // namespace forest

@@ -21,7 +21,10 @@ function written(entry) {
   if (!entry) return '';
   const values = Object.assign({}, entry.values), dates = values.dates || [];
   delete values.dates;
-  for (const k of dates) values[k] = AF.i18n.fmtDate(values[k]);
+  // ("long": the month written out, as i18n.day_month_year has it; else short, as journal._fmt_date)
+  const long = values.style === 'long';
+  delete values.style;
+  for (const k of dates) values[k] = long ? AF.i18n.dayIn(values[k], { day: 'numeric', month: 'long', year: 'numeric' }) : AF.i18n.fmtDate(values[k]);
   return entry.n != null ? AF.tn(entry.id, entry.n, values) : AF.t(entry.id, values);
 }
 
@@ -173,6 +176,7 @@ function frame(t) {
 
 // a tree's box, as hover.js boxOf has it
 function boxOf(p) {
+  if (p.hitBox) return p.hitBox;  // (a scenery that draws a tree elsewhere than its place, turned, leaves the box it drew it in)
   const h = AF.STAGE_H[p.it.stage] * env.u * p.s, w = Math.max(h * 0.8, 4 * env.u);
   return { x0: p.x - w / 2, x1: p.x + w / 2, y0: p.y - h, y1: p.y + env.u };
 }
@@ -200,7 +204,8 @@ function pick(x, y) {
       if (((x - b.cx) / (b.w / 2)) ** 2 + ((y - b.cy) / (b.h / 2)) ** 2 <= 1) return described({ p, pond: true });
       continue;
     }
-    if (inBox(boxOf(p))) return described({ p });
+    const b = boxOf(p);
+    if (b.hit ? b.hit(x, y) : inBox(b)) return described({ p });  // (a turned tree's own pixels: its `hit`)
   }
   for (const b of (env.deep && env.deep.boxes) || []) if (inBox(b)) return described({ deep: env.deep.merged });
   return null;
@@ -229,15 +234,19 @@ function drawMarker(g) {
   }
   const cv = lifted, x = Math.round(p.x - (cv.width - 2) / 2) - 1, y = Math.round(p.y - (cv.height - 2) + 1) - 1;
   g.save();
-  if (env.flipLight) { g.translate(x + cv.width, y); g.scale(-1, 1); g.drawImage(cv, 0, 0); } else g.drawImage(cv, x, y);
+  if (p.pose) {  // (a tree the scenery drew turned: its foot at pose.x, pose.y, turned by pose.ang, hover.js posed)
+    const q = p.pose;
+    g.translate(q.x, q.y); g.rotate(q.ang); if (q.flip) g.scale(-1, 1);
+    g.drawImage(cv, -Math.floor(cv.width / 2), -cv.height + 2);
+  } else if (env.flipLight) { g.translate(x + cv.width, y); g.scale(-1, 1); g.drawImage(cv, 0, 0); } else g.drawImage(cv, x, y);
   g.restore();
-  const mx = Math.round(p.x), my = Math.round(y - 3);
+  const mx = Math.round(p.pose && p.hitBox ? (p.hitBox.x0 + p.hitBox.x1) / 2 : p.x), my = Math.round((p.pose && p.hitBox ? p.hitBox.y0 - 1 : y) - 3);
   g.fillStyle = 'rgba(20,20,20,.7)'; g.fillRect(mx - 3, my - 1, 7, 1);
   g.fillStyle = '#fff8e0';
   for (let r = 0; r < 3; r++) g.fillRect(mx - (2 - r), my + r, 5 - 2 * r, 1);
 }
 
-/* ---------- the study heatmap (web/calendar.js, through its parts: app/patches/memory-forest) ---------- */
+/* ---------- the study heatmap (web/calendar/: its parts, on AF.cal) ---------- */
 
 // the forest's data when only the heatmap is wanted (load: no scene is built), and the heatmap's
 // history and canvases as last drawn
@@ -256,10 +265,11 @@ const forestData = () => (env ? env.data : loaded);
  * canvases.heatmapAbove (the trophies, the goal and the animals, which its page shows on hover),
  * with where each day and label stands, in the heatmap's pixels */
 function heatmap(a) {
-  const data = forestData(), HP = AF.heatmapParts, cal = data && data.calendar;
+  const data = forestData(), HP = AF.cal, cal = data && data.calendar;
   if (!HP || !cal || !cal.days || !cal.days.length) return null;
   if (!cal.look) cal.look = (globalThis.__heatmapLooks || {})[data.mood.special] || null;
-  HP.setup(cal);
+  // (as AF.calendar sets them up for each heatmap it draws: calendar/calendar.js)
+  HP.STATE.weekStart = cal.weekStart == null ? 1 : cal.weekStart; HP.STATE.CELL = HP.cellOf(cal); HP.STATE.BIGGER = HP.biggerOf(cal);
   if (!heat || heat.data !== data) heat = { data, H: HP.history(cal) };
   const H = heat.H, win = HP.windowOf(H, 'timeline', a.page || 0, null, a.months || 12);
   const paper = { bg: a.bg || [45, 45, 45], dark: a.dark !== false };
@@ -275,7 +285,7 @@ function heatmap(a) {
       months.push({ x: c.x, label: m === 0 ? `${AF.i18n.monthName(0, 'short')} ${d.getUTCFullYear()}` : AF.i18n.monthName(m, 'short') });
     }
   }
-  const weekStart = cal.weekStart == null ? 1 : cal.weekStart, cell = HP.cell();
+  const weekStart = cal.weekStart == null ? 1 : cal.weekStart, cell = HP.STATE.CELL;
   const weekdays = [1, 3, 5].map(r => ({ y: HP.TOP + r * cell + 1, label: AF.i18n.weekdayName((weekStart + r) % 7, 'short') }));
   return {
     w: drawn.W, h: drawn.Hh, cell, tile: HP.TILE, top: HP.TOP, rows: HP.ROWS,
@@ -291,7 +301,7 @@ function heatmap(a) {
 function heatmapDay(a) {
   const data = forestData();
   if (!heat || !data) return null;
-  const H = heat.H, HP = AF.heatmapParts, o = a.o, ms = H.today + o * HP.DAY_MS, n = H.n(o);
+  const H = heat.H, HP = AF.cal, o = a.o, ms = H.today + o * HP.DAY_MS, n = H.n(o);
   const num = v => AF.i18n.num(v), lasted = HP.lasted;
   const reviewsIn = (k, secs) => (secs ? AF.tn('heatmap.n_reviews_in_time', k, { time: lasted(secs) }) : AF.tn('heatmap.n_reviews', k));
   const due = k => AF.tn('heatmap.n_cards_due', k);
@@ -330,9 +340,116 @@ function heatmapDay(a) {
   return { lines: out.map(l => lines(String(l)).join(' ')), search };
 }
 
+/* ---------- the year's recap (web/recap.js, its words: the app draws its cards) ---------- */
+
+const RECAP_LABELS = {
+  comeback: ['recap.label_comeback', 'recap.label_comeback_line'],
+  new: ['recap.label_new', 'recap.label_new_line', 'recap.label_new_line_one'],
+  steady: ['recap.label_steady', 'recap.label_steady_line'],
+  weekly: ['recap.label_weekly', 'recap.label_weekly_line'],
+  season: ['recap.label_season', 'recap.label_season_line'],
+  patient: ['recap.label_patient', 'recap.label_patient_line'],
+  quiet: ['recap.label_quiet', 'recap.label_quiet_line'],
+};
+/* Every card's words, as recap.js fill() and picture() write them: the way in (its card on the
+ * deck list, Open and Not now), the cards in their order, and the summary's numbers and bests */
+function recap() {
+  const data = forestData(), R = data && data.recap;
+  if (!R) return null;
+  const num = n => AF.i18n.num(Math.round(n));
+  const shortDate = iso => AF.i18n.dayIn(iso, { month: 'short', day: 'numeric' });
+  const longDate = iso => AF.i18n.dayIn(iso, { weekday: 'short', month: 'short', day: 'numeric' });
+  const monthLong = m => AF.i18n.monthName(m, 'long');
+  const timeIn = s => (s >= 90 * 60 ? AF.tn('recap.n_hours', Math.round(s / 3600)) : AF.tn('recap.n_minutes', s > 0 ? Math.max(1, Math.round(s / 60)) : 0));
+  const words = globalThis.__forestVisitors || {};
+  const order = R.short ? ['title', 'summary'] : ['title', 'days', 'best'].concat(R.animals.length ? ['animals'] : []).concat(['label', 'summary']);
+  // the bests (fill): the streak, the month, the day
+  const best = [];
+  if (R.bestStreak && R.bestStreak[0] >= 2) {
+    best.push({ what: AF.t('recap.best_streak'), value: AF.tn('recap.n_days', R.bestStreak[0]), n: R.bestStreak[0],
+      when: AF.t('recap.from_to', { first: shortDate(R.bestStreak[1]), last: shortDate(R.bestStreak[2]) }) });
+  }
+  if (R.bestMonth) best.push({ what: AF.t('recap.best_month'), value: monthLong(R.bestMonth[0]), when: AF.tn('heatmap.n_reviews', R.bestMonth[1]) });
+  if (R.bestDay) best.push({ what: AF.t('recap.best_day'), value: AF.tn('heatmap.n_reviews', R.bestDay[1]), n: R.bestDay[1], when: longDate(R.bestDay[0]) });
+  // the decks learned to their last card (finishedLine): three named at most, the biggest, the rest counted
+  const F = (R.finished || []).map((f, i, all) => (all.some((g, j) => j !== i && g.name === f.name)
+    ? Object.assign({}, f, { name: (f.full || f.name).split('::').slice(-2).join('::') }) : f));
+  let finished = '';
+  if (F.length) {
+    const shown = F.length === 4 ? 4 : 3;
+    const big = F.length > shown ? F.slice().sort((a, b) => (b.cards || 0) - (a.cards || 0)).slice(0, shown) : F;
+    const rest = F.length > shown ? ' ' + AF.tn('recap.and_n_more', F.length - shown) : '';
+    const names = F.filter(f => big.indexOf(f) >= 0).map(f => f.name).join(AF.t('recap.list_sep')) + rest;
+    finished = F.length === 1 ? AF.t('recap.finished_one', { deck: F[0].name }) : AF.tn('recap.finished_many', F.length, { decks: names });
+  }
+  // the rhythm's word (recap.label)
+  const L = R.label && RECAP_LABELS[R.label.key] ? R.label : { key: 'quiet' }, [title, line, lineOne] = RECAP_LABELS[L.key];
+  const v = { month: L.month != null ? monthLong(L.month) : '', date: L.date ? AF.i18n.dayIn(L.date, { month: 'long', day: 'numeric' }) : '' };
+  // the summary (picture): the four numbers, and the bests, one line each
+  const hours = R.seconds >= 90 * 60, mins = R.seconds > 0 ? Math.max(1, Math.round(R.seconds / 60)) : 0;
+  const numbers = [[R.studied, AF.tn('recap.unit_days_studied', R.studied)], [R.reviews, AF.tn('recap.unit_reviews', R.reviews)],
+    [R.newCards, AF.tn('recap.unit_new_cards', R.newCards)],
+    hours ? [Math.round(R.seconds / 3600), AF.tn('recap.unit_hours', Math.round(R.seconds / 3600))] : [mins, AF.tn('recap.unit_minutes', mins)]]
+    .map(([n, unit]) => ({ value: num(n), unit }));
+  const recs = [], oneMonth = R.bestMonth && R.bestMonth[1] === R.reviews;
+  if (R.bestDay) recs.push([AF.t('recap.best_day'), AF.tn('heatmap.n_reviews', R.bestDay[1]), shortDate(R.bestDay[0])]);
+  if (!R.short && R.bestStreak && R.bestStreak[0] >= 2) recs.push([AF.t('recap.best_streak'), AF.tn('recap.n_days', R.bestStreak[0]), AF.t('recap.from_to', { first: shortDate(R.bestStreak[1]), last: shortDate(R.bestStreak[2]) })]);
+  if (!R.short && R.bestMonth && !oneMonth) recs.push([AF.t('recap.best_month'), monthLong(R.bestMonth[0]), AF.tn('heatmap.n_reviews', R.bestMonth[1])]);
+  if ((R.short || oneMonth) && R.first) recs.push([AF.t('recap.first_day'), shortDate(R.first), AF.tn('caption.n_trees', R.trees)]);
+  return {
+    year: R.year, early: !!R.early, entry: R.entry, order,
+    card: { title: AF.t('recap.card_title', { year: R.year }), text: R.animals.length ? AF.t('recap.card_text') : AF.t('recap.card_text_no_animals'),
+      open: AF.t('recap.open'), notNow: AF.t('recap.not_now') },
+    name: AF.t('recap.your_year_in_the_forest'), skip: AF.t('recap.skip'), close: AF.t('recap.close'), again: AF.t('recap.watch_again'),
+    title: { kick: AF.t('recap.your_year_in_the_forest'), year: String(R.year),
+      under: `${AF.tn('caption.n_trees', R.trees)} · ${AF.tn('recap.n_new_cards', R.newCards)}` },
+    days: { big: AF.tn('recap.n_days_studied', R.studied), n: R.studied,
+      sub: AF.tn('recap.n_reviews_in_time', R.reviews, { time: timeIn(R.seconds) }) },
+    best: { kick: AF.t('recap.your_best_of_year', { year: R.year }), stats: best, finished },
+    animals: { big: AF.tn('recap.n_animals_moved_in', R.animals.length), n: R.animals.length,
+      list: R.animals.map(a => { const w = words[a.key]; return { key: a.key, name: w ? AF.t(w.name) : a.key, when: shortDate(a.date) }; }),
+      // (two rows at most, recap.js CHIPS_MOST: past ten, the last chip counts the rest)
+      more: R.animals.length > 10 ? AF.tn('recap.n_more', R.animals.length - 9) : '' },
+    label: { kick: AF.t('recap.your_rhythm'), title: AF.t(title),
+      line: L.key === 'season' && L.days ? AF.tn('recap.label_season_line_days', L.days, v) : AF.t(lineOne && L.days === 1 ? lineOne : line, v) },
+    summary: { kick: R.early ? AF.t('recap.your_year_so_far', { year: R.year }) : AF.t('recap.that_was_your_year', { year: R.year }),
+      numbers, bests: recs.map(([what, value, when]) => ({ what, value, when })) },
+  };
+}
+
+/* The year's heatmap (recap.js open: By year, no today's frame, the gold bracket its best
+ * streak's), drawn as `heatmap` draws the Timeline; the days still to come in December left off */
+function recapHeatmap(a) {
+  const data = forestData(), HP = AF.cal, R = data && data.recap;
+  if (!HP || !R || !R.calendar) return null;
+  const best = R.bestStreak && R.bestStreak[0] >= 2 ? R.bestStreak.slice(1) : null;
+  const cal = Object.assign({}, R.calendar, { noToday: true, due: [0], goldRun: best });
+  if (!cal.look) cal.look = (globalThis.__heatmapLooks || {})[data.mood.special] || null;
+  HP.STATE.weekStart = cal.weekStart == null ? 1 : cal.weekStart; HP.STATE.CELL = HP.cellOf(cal); HP.STATE.BIGGER = HP.biggerOf(cal);
+  const H = HP.history(cal), win = HP.windowOf(H, 'by_year', 0, R.year);
+  const drawn = HP.paint(H, win, HP.sceneOf(data, env), { bg: a.bg || [45, 45, 45], dark: a.dark !== false });
+  const C = HP.STATE.CELL;
+  for (const g of [drawn.cv.getContext('2d'), drawn.above && drawn.above.getContext('2d')].filter(Boolean)) {
+    for (const c of drawn.cells) if (c.o > 0) g.clearRect(c.x, c.y, C, C);
+  }
+  canvases.heatmap = drawn.cv; canvases.heatmapAbove = drawn.above;
+  heat = null;  // (the Timeline's history is drawn again from the forest's own calendar)
+  const months = [], first = {};
+  for (const c of drawn.cells) { const m = new Date(c.ms).getUTCMonth(); if (!(m in first) || c.o < first[m].o) first[m] = c; }
+  for (const m of Object.keys(first)) months.push({ x: first[m].x, label: AF.i18n.monthName(+m, 'short') });
+  const weekStart = HP.STATE.weekStart;
+  return {
+    w: drawn.W, h: drawn.Hh, cell: C, tile: HP.TILE, top: HP.TOP, rows: HP.ROWS,
+    cells: drawn.cells.filter(c => c.o <= 0).map(c => [c.o, c.x, c.y]),
+    months, weekdays: [1, 3, 5].map(r => ({ y: HP.TOP + r * C + 1, label: AF.i18n.weekdayName((weekStart + r) % 7, 'short') })),
+    brackets: drawn.brackets.map(b => ({ x0: b.x0, x1: b.x1, live: false, text: AF.tn('heatmap.n_days', b.len) })),
+    from: win.from, to: win.to, first: H.first, ahead: H.ahead,
+  };
+}
+
 /* The app's questions, by name, with JSON in and out (ForestScript::query) */
 const QUERIES = { pick: a => pick(a.x, a.y), trees: () => trees(), mark: a => mark(a.ago), caption: () => caption(),
-  heatmap: a => heatmap(a), heatmapDay: a => heatmapDay(a) };
+  heatmap: a => (a.recap ? recapHeatmap(a) : heatmap(a)), heatmapDay: a => heatmapDay(a), recap: () => recap() };
 function query(name, args) {
   const fn = QUERIES[name];
   return JSON.stringify(fn ? fn(JSON.parse(args || '{}')) : null);

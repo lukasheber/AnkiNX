@@ -47,6 +47,170 @@ brls::DetailCell* detail(const std::string& title, const std::string& value)
     return cell;
 }
 
+// ---------- Memory Forest's Nature, and Customize (events.rules) ----------
+
+const char* NATURE_LEVELS[] = { "peaceful", "wild", "merciless" };
+
+// What Customize changes in a level: the bad habits' marks, on unless the
+// level is Peaceful, and the days behind what a missed day costs.
+const char* NATURE_MARKS[] = { "crows", "grass", "tumbleweeds" };
+struct NatureNumber
+{
+    const char* key;
+    int level; // (the level it belongs to; -1 every level's)
+    int own, lo, hi;
+    const char* label;  // ankinx/settings/<label>
+    const char* after;  // what follows the days, or nullptr
+    bool study;         // "days of study", not "days"
+};
+const NatureNumber NATURE_NUMBERS[] = {
+    { "strike_after", 2, 1, 1, 14, "nature_strikes_after", "nature_without_reviews", false },
+    { "fire_from", 1, 3, 1, 14, "nature_breaks_out_after", "nature_without_reviews", false },
+    { "fire_heal", 1, 7, 1, 30, "nature_goes_out_after", nullptr, true },
+    { "grass_after", -1, 7, 3, 60, "nature_grass_after", "nature_without_new_cards", false },
+};
+
+std::string plural(const std::string& key, int n)
+{
+    return brls::getStr("ankinx/settings/" + key + (n == 1 ? "_one" : "_other"), n);
+}
+
+bool natureMark(const anki::json& custom, int level, const char* mark)
+{
+    auto it = custom.find(mark);
+    return it != custom.end() && it->is_boolean() ? it->get<bool>() : level != 0;
+}
+
+int natureNumber(const anki::json& custom, int level, const NatureNumber& n)
+{
+    auto it = custom.find(n.key);
+    if ((n.level == -1 || n.level == level) && it != custom.end() && it->is_number_integer())
+    {
+        int v = it->get<int>();
+        if (v >= n.lo && v <= n.hi)
+            return v;
+    }
+    return n.own;
+}
+
+int natureNumber(const anki::json& custom, int level, const char* key)
+{
+    for (const NatureNumber& n : NATURE_NUMBERS)
+        if (std::string(n.key) == key)
+            return natureNumber(custom, level, n);
+    return 0;
+}
+
+// Customize's change kept: only what differs from the level's own (the
+// config's nature_custom), so a level picked is that level again.
+void setNatureCustom(const std::string& key, anki::json value, anki::json own)
+{
+    anki::json custom = settings::forestNatureCustom();
+    if (value == own)
+        custom.erase(key);
+    else
+        custom[key] = std::move(value);
+    settings::set("forest_nature_custom", custom);
+}
+
+// What a level does, its numbers as Customize has them, and for one that
+// takes trees away, that switching back brings them again
+// (settings/forest_tab.nature_note).
+std::string natureNoteOf(int level)
+{
+    anki::json custom = settings::forestNatureCustom();
+    std::string note;
+    if (level == 1)
+    {
+        int from = natureNumber(custom, 1, "fire_from"), heal = natureNumber(custom, 1, "fire_heal");
+        // (no days before it to warn after: smoke each day until you study)
+        note = from == 1 ? "ankinx/settings/nature_wild_smoke_daily"_i18n + " " + plural("nature_wild_fire_daily", heal)
+                         : plural("nature_wild_smoke", from - 1) + " " + plural("nature_wild_fire", heal);
+    }
+    else if (level == 2)
+        note = plural("nature_merciless", natureNumber(custom, 2, "strike_after"));
+    else
+        note = "ankinx/settings/nature_peaceful_note"_i18n;
+    if (std::any_of(std::begin(NATURE_MARKS), std::end(NATURE_MARKS),
+                    [&](const char* m) { return natureMark(custom, level, m); }))
+        note += " " + "ankinx/settings/nature_bad_habits"_i18n;
+    return level ? note + " " + "ankinx/settings/nature_switch_back"_i18n : note;
+}
+
+brls::Label* hint(const std::string& text)
+{
+    auto* label = new brls::Label();
+    label->setFontSize(16);
+    label->setMarginTop(4);
+    label->setMarginLeft(16);
+    label->setMarginBottom(8);
+    label->setTextColor(brls::Application::getTheme()["brls/text_disabled"]);
+    label->setText(text);
+    return label;
+}
+
+// Customize the level: its numbers, the marks on or off, and a way back to
+// the level's own. Filled again when the level changes.
+void fillNatureCustom(brls::Box* box, brls::Label* note, int level)
+{
+    box->clearViews();
+    static const char* NAMES[] = { "ankinx/settings/nature_peaceful", "ankinx/settings/nature_wild",
+                                   "ankinx/settings/nature_merciless" };
+    box->addView(header(brls::getStr("ankinx/settings/nature_customize", brls::getStr(NAMES[level]))));
+    anki::json custom = settings::forestNatureCustom();
+    // (each row put back to the level's own by Start again)
+    auto resets = std::make_shared<std::vector<std::function<void()>>>();
+    auto numberRow = [&](const NatureNumber& n) {
+        std::vector<std::string> options;
+        for (int d = n.lo; d <= n.hi; d++)
+        {
+            std::string text = std::to_string(d) + " " + plural(n.study ? "nature_days_of_study" : "nature_days", d);
+            if (n.after)
+                text += " " + brls::getStr(std::string("ankinx/settings/") + n.after);
+            options.push_back(text);
+        }
+        auto* cell = new brls::SelectorCell();
+        cell->init(brls::getStr(std::string("ankinx/settings/") + n.label), options,
+                   natureNumber(custom, level, n) - n.lo, [n, note, level](int index) {
+                       setNatureCustom(n.key, n.lo + index, n.own);
+                       note->setText(natureNoteOf(level));
+                   });
+        resets->push_back([cell, n] { cell->setSelection(n.own - n.lo, true); });
+        box->addView(cell);
+    };
+    for (const NatureNumber& n : NATURE_NUMBERS)
+        if (n.level == level)
+            numberRow(n);
+    static const char* MARK_LABELS[] = { "ankinx/settings/nature_crows", "ankinx/settings/nature_grass",
+                                         "ankinx/settings/nature_tumbleweeds" };
+    for (int m = 0; m < 3; m++)
+    {
+        const char* mark = NATURE_MARKS[m];
+        auto* cell       = new brls::BooleanCell();
+        cell->init(brls::getStr(MARK_LABELS[m]), natureMark(custom, level, mark), [mark, note, level](bool on) {
+            setNatureCustom(mark, on, level != 0);
+            note->setText(natureNoteOf(level));
+        });
+        resets->push_back([cell, level] { cell->setOn(level != 0, false); });
+        box->addView(cell);
+        if (m == 0)
+            box->addView(hint("ankinx/settings/nature_crows_note"_i18n));
+        else if (m == 1)
+            numberRow(NATURE_NUMBERS[3]); // (the grass's days, under it)
+        else
+            box->addView(hint("ankinx/settings/nature_tumbleweeds_note"_i18n));
+    }
+    auto* reset = detail(brls::getStr("ankinx/settings/nature_reset", brls::getStr(NAMES[level])), "");
+    reset->registerClickAction([resets, note, level](brls::View*) {
+        settings::set("forest_nature_custom", anki::json::object());
+        for (auto& put : *resets)
+            put();
+        note->setText(natureNoteOf(level));
+        return true;
+    });
+    box->addView(reset);
+}
+
 std::string accountText()
 {
     try
@@ -561,12 +725,8 @@ brls::View* SettingsActivity::backgroundTab()
                      });
     box->addView(forestCell);
 
-    // Nature: what missing days cost the forest, and a line on each
-    static const char* LEVELS[] = { "peaceful", "wild", "merciless" };
-    auto noteOf = [](int level) {
-        return brls::getStr(std::string("ankinx/settings/nature_") + LEVELS[level] + "_note") +
-               (level ? " " + "ankinx/settings/nature_switch_back"_i18n : "");
-    };
+    // Nature: what missing days cost the forest, and a line on each, with its
+    // numbers as Customize has them (settings/forest_tab.nature_note)
     std::string nature = settings::forestNature();
     int level          = nature == "wild" ? 1 : nature == "merciless" ? 2 : 0;
     auto* natureNote   = new brls::Label();
@@ -574,19 +734,24 @@ brls::View* SettingsActivity::backgroundTab()
     natureNote->setMarginTop(8);
     natureNote->setMarginLeft(16);
     natureNote->setTextColor(brls::Application::getTheme()["brls/text_disabled"]);
-    natureNote->setText(noteOf(level));
+    natureNote->setText(natureNoteOf(level));
+    // Customize (Memory Forest's page behind "Customize <level> ›"): under it
+    auto* custom     = new brls::Box(brls::Axis::COLUMN);
     auto* natureCell = new brls::SelectorCell();
     natureCell->init("ankinx/settings/nature"_i18n,
                      { "ankinx/settings/nature_peaceful"_i18n, "ankinx/settings/nature_wild"_i18n,
                        "ankinx/settings/nature_merciless"_i18n },
-                     level, [natureNote, noteOf](int index) {
+                     level, [natureNote, custom](int index) {
                          if (index < 0 || index > 2)
                              return;
-                         settings::set("forest_nature", LEVELS[index]);
-                         natureNote->setText(noteOf(index));
+                         settings::set("forest_nature", NATURE_LEVELS[index]);
+                         natureNote->setText(natureNoteOf(index));
+                         fillNatureCustom(custom, natureNote, index);
                      });
     box->addView(natureCell);
     box->addView(natureNote);
+    box->addView(custom);
+    fillNatureCustom(custom, natureNote, level);
 
     // Live weather: the real sky over your city, and the time of day by the
     // clock; the scenery's own without a city

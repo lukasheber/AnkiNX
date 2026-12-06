@@ -502,6 +502,7 @@ pub fn call(cmd: &str, args: &str) -> ApiResult {
         "update_status" => state.update_status(),
         "forest" => state.forest(&args),
         "forest_seen" => state.forest_seen(&args),
+        "forest_recap" => state.forest_recap(&args),
         _ => Err(ApiError::new("unknown_command", format!("unknown command: {cmd}"))),
     }
 }
@@ -2243,9 +2244,13 @@ impl State {
             city: city
                 .and_then(|c| crate::weather::place(&weather_file, c))
                 .and_then(|p| p["name"].as_str().map(str::to_string)),
+            // (the scenery's key, for the year recap's record of each studied day)
+            scenery: args.get("scenery").and_then(Value::as_str).map(str::to_string),
         };
         let opts = crate::forest::Options {
             nature: args.get("nature").and_then(Value::as_str).unwrap_or("peaceful").into(),
+            // (what Customize changed in it: the add-on's config `nature_custom`)
+            nature_custom: args.get("nature_custom").cloned().unwrap_or(Value::Null),
             // (until this session's sync has brought in what was studied elsewhere)
             settled: self.login.is_none() || self.synced,
             week_start: args.get("week_start").and_then(Value::as_i64).unwrap_or(1),
@@ -2264,9 +2269,10 @@ impl State {
         let at = crate::forest::now(col).map_err(err)?;
         // (worked out again only when something it is grown from changed)
         let key = format!(
-            "{} {} {} {:?} {:?} {} {}",
+            "{} {} {} {} {:?} {:?} {} {}",
             crate::forest::key(col, at, &look).map_err(err)?,
             opts.nature,
+            opts.nature_custom,
             opts.settled,
             opts.excluded,
             opts.ignore_before,
@@ -2299,6 +2305,19 @@ impl State {
         crate::forest::mark_strike_seen(&mut memory, &key, today);
         self.save_forest_memory(&memory)?;
         self.forest = None; // (the page said it was fresh)
+        Ok(json!({}))
+    }
+
+    /// `forest_recap {year, how, early}`: the year's recap card answered, "opened" or
+    /// "dismissed" (the page's `recap.early` with it): it isn't offered again as a card.
+    fn forest_recap(&mut self, args: &Value) -> ApiResult {
+        let year = i64_arg(args, "year")?;
+        let how = str_arg(args, "how")?.to_string();
+        let early = args.get("early").and_then(Value::as_bool).unwrap_or(false);
+        let mut memory = self.forest_memory();
+        crate::forest::answer_recap(&mut memory, year, &how, early);
+        self.save_forest_memory(&memory)?;
+        self.forest = None; // (the page's `recap.entry` changed)
         Ok(json!({}))
     }
 

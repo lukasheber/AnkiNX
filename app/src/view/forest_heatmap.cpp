@@ -89,7 +89,10 @@ struct ForestHeatmap::Worker
     }
 };
 
-ForestHeatmap::ForestHeatmap() = default;
+ForestHeatmap::ForestHeatmap(bool year)
+    : year(year)
+{
+}
 
 ForestHeatmap::~ForestHeatmap()
 {
@@ -122,7 +125,22 @@ void ForestHeatmap::setData(const std::string& data)
     if (!worker->thread.start([w] { w->run(); }))
         brls::Logger::error("forest heatmap: no thread");
     ask(0);
-    chooseDay(0);
+    if (!year)
+        chooseDay(0);
+}
+
+void ForestHeatmap::query(const std::string& name, const std::string& args, std::function<void(const std::string&)> done)
+{
+    if (!worker)
+        return;
+    std::weak_ptr<bool> token = alive;
+    worker->post([token, name, args, done](ForestScript& forest) {
+        std::string answer = forest.query(name, args);
+        brls::sync([token, answer, done] {
+            if (auto t = token.lock(); t && *t)
+                done(answer);
+        });
+    });
 }
 
 // The heatmap `months` back or on: drawn on the forest thread, put on screen here.
@@ -133,7 +151,7 @@ void ForestHeatmap::ask(int months)
     asking            = true;
     NVGcolor bg       = brls::Application::getTheme()["brls/background"];
     bool dark         = brls::Application::getThemeVariant() == brls::ThemeVariant::DARK;
-    anki::json args   = { { "page", months }, { "months", MONTHS },
+    anki::json args   = { { "page", months }, { "months", MONTHS }, { "recap", year },
                           { "bg", { (int)(bg.r * 255), (int)(bg.g * 255), (int)(bg.b * 255) } }, { "dark", dark } };
     std::weak_ptr<bool> token = alive;
     worker->post([this, token, args](ForestScript& forest) {
@@ -201,7 +219,7 @@ void ForestHeatmap::chooseDay(int o)
 
 void ForestHeatmap::move(int dx, int dy)
 {
-    if (layout.is_null() || asking)
+    if (layout.is_null() || asking || year)
         return;
     int o = chosen + dx * 7 + dy;
     int from = layout.value("from", 0), to = layout.value("to", 0);
@@ -215,7 +233,7 @@ void ForestHeatmap::move(int dx, int dy)
 
 void ForestHeatmap::tap(float x, float y)
 {
-    if (layout.is_null())
+    if (layout.is_null() || year)
         return;
     float px = (x - ox) / k, py = (y - oy) / k;
     int tile = layout.value("tile", 9);
@@ -241,9 +259,14 @@ void ForestHeatmap::draw(NVGcontext* vg, float x, float y, float width, float he
     }
     float W = layout.value("w", 1.0f), H = layout.value("h", 1.0f);
     // whole pixels: the add-on's tiles are pixel art
-    k  = std::max(1.0f, std::floor(std::min((width - DAYS_ROOM) / W, (height * SHARE - MONTHS_ROOM) / H)));
+    // (the year's: the whole height, its streaks' lengths under it, no tooltip)
+    float share = year ? 1.0f : SHARE, under = year ? 24.0f : 0.0f;
+    k  = std::max(1.0f, std::floor(std::min((width - DAYS_ROOM) / W, (height * share - MONTHS_ROOM - under) / H)));
     ox = x + DAYS_ROOM + std::floor((width - DAYS_ROOM - W * k) / 2);
     oy = y + MONTHS_ROOM;
+    nvgSave(vg);
+    if (shown < 1)
+        nvgIntersectScissor(vg, ox, oy, W * k * std::max(0.0f, shown), H * k);
     nvgBeginPath(vg);
     nvgRect(vg, ox, oy, W * k, H * k);
     nvgFillPaint(vg, nvgImagePattern(vg, ox, oy, W * k, H * k, 0, image, 1.0f));
@@ -255,6 +278,7 @@ void ForestHeatmap::draw(NVGcontext* vg, float x, float y, float width, float he
         nvgFillPaint(vg, nvgImagePattern(vg, ox, oy, W * k, H * k, 0, above, 1.0f));
         nvgFill(vg);
     }
+    nvgRestore(vg);
     float tile = layout.value("tile", 9.0f);
     for (const auto& m : layout["months"])
         label(vg, ox + m["x"].get<float>() * k, oy - 6, m["label"].get<std::string>(), 16, dim(),
@@ -264,10 +288,14 @@ void ForestHeatmap::draw(NVGcontext* vg, float x, float y, float width, float he
               NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
     for (const auto& b : layout["brackets"])
     {
+        if (shown < 1)
+            break;
         float cx = ox + (b["x0"].get<float>() + b["x1"].get<float>()) / 2 * k;
         label(vg, cx, oy + H * k + 4, b["text"].get<std::string>(), 15, b.value("live", false) ? text() : dim(),
               NVG_ALIGN_CENTER | NVG_ALIGN_TOP);
     }
+    if (year)
+        return;
     // the chosen day, ringed
     for (const auto& c : layout["cells"])
     {
