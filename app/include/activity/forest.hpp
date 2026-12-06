@@ -46,6 +46,7 @@ class ForestActivity : public brls::Activity
     std::string data;
     const ForestView* running = nullptr;
     ForestView* forest     = nullptr;
+    brls::Box* root        = nullptr;
     brls::Box* tip         = nullptr;
     // across the top: the journal and the numbers (the add-on's caption)
     brls::Box* caption        = nullptr;

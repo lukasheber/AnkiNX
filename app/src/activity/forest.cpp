@@ -5,6 +5,7 @@
 #include <limits>
 
 #include "activity/browser.hpp"
+#include "activity/recap.hpp"
 #include "anki/api.hpp"
 #include "view/forest_view.hpp"
 
@@ -109,6 +110,13 @@ brls::View* ForestActivity::createContentView()
         brls::Application::popActivity();
         return true;
     });
+    // the year's recap, from Dec 1 to Jan 15 (its card on the deck list answered or not)
+    root->registerAction("…", brls::BUTTON_Y, [this](brls::View*) {
+        brls::Application::pushActivity(new RecapActivity(data, running));
+        return true;
+    });
+    root->setActionAvailable(brls::BUTTON_Y, false);
+    this->root = root;
     auto arrow = [this, root](brls::ControllerButton button, int dx, int dy) {
         root->registerAction("", button, [this, dx, dy](brls::View*) {
             move(dx, dy);
@@ -131,6 +139,14 @@ brls::View* ForestActivity::createContentView()
 // newest one.
 void ForestActivity::ready()
 {
+    forest->query("recap", "{}", [this](const std::string& answer) {
+        anki::json w = anki::json::parse(answer, nullptr, false);
+        if (!w.is_object())
+            return;
+        root->updateActionHint(brls::BUTTON_Y, w["card"].value("title", ""));
+        root->setActionAvailable(brls::BUTTON_Y, true);
+        brls::Application::getGlobalHintsUpdateEvent()->fire();
+    });
     forest->query("caption", "{}", [this](const std::string& answer) {
         anki::json c = anki::json::parse(answer, nullptr, false);
         if (!c.is_object())

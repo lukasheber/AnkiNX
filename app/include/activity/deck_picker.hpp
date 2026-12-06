@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "anki/api.hpp"
+#include "util/forest.hpp"
 
 struct DeckEntry
 {
@@ -102,6 +103,7 @@ class DeckPickerActivity : public brls::Activity
     bool forestShown = false;
     void growForest();
     void openForest();
+    void offerRecap(const forest::Recap& recap);
     void updateSyncDot(bool pending);
 
     // The profile in use (the backend's id, "" for the first), its folder,

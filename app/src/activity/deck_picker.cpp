@@ -3,6 +3,7 @@
 #include "activity/deck_overview.hpp"
 #include "activity/forest.hpp"
 #include "activity/profiles.hpp"
+#include "activity/recap.hpp"
 #include "activity/reviewer.hpp"
 #include "anki/api.hpp"
 #include "app.hpp"
@@ -783,18 +784,51 @@ void DeckPickerActivity::growForest()
         {
             std::string data = forest::grow(*scenery);
             int trees        = forest::treeCount(data);
-            brls::sync([this, data, trees] {
+            forest::Recap recap = forest::recapOf(data);
+            brls::sync([this, data, trees, recap] {
                 forestData = data;
                 forest->show(data);
                 forestLabel->setText(brls::getStr(trees == 1 ? "ankinx/forest/trees_one" : "ankinx/forest/trees_other",
                                                   std::to_string(trees)));
                 forestBox->setVisibility(brls::Visibility::VISIBLE);
+                if (recap.entry == "card")
+                    offerRecap(recap);
             });
         }
         catch (const anki::Error& e)
         {
             brls::Logger::error("forest: {}", e.what());
         }
+    });
+}
+
+// The year's recap, from Dec 1 to Jan 15, offered once (the add-on's card in
+// the forest's corner): Open, or Not now. Answered either way, it is there
+// after from the full-screen forest (L, or the tree count), with Y.
+void DeckPickerActivity::offerRecap(const forest::Recap& recap)
+{
+    // (once a run: the answer reaches the backend in the background, and a
+    // refresh before then still has the card)
+    static int offered = 0;
+    if (offered == recap.year || brls::Application::getActivitiesStack().back() != this)
+        return;
+    offered = recap.year;
+    forest->query("recap", "{}", [this, recap](const std::string& answer) {
+        anki::json w = anki::json::parse(answer, nullptr, false);
+        if (!w.is_object() || brls::Application::getActivitiesStack().back() != this)
+        {
+            offered = 0;
+            return;
+        }
+        const anki::json& card = w["card"];
+        auto* dialog = new brls::Dialog(card.value("title", "") + "\n\n" + card.value("text", ""));
+        // (Open first, as the add-on's card has it: the one focused)
+        dialog->addButton(card.value("open", ""), [this] {
+            if (!forestData.empty())
+                brls::Application::pushActivity(new RecapActivity(forestData, forest));
+        });
+        dialog->addButton(card.value("notNow", ""), [recap] { RecapActivity::answer(recap.year, recap.early, "dismissed"); });
+        dialog->open();
     });
 }
 

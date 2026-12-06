@@ -8,6 +8,49 @@ features are still arriving). The version lives in `VERSION`: the `.nro`
 How to release: update `VERSION` and the crate version, add a section here,
 build, then commit and tag (`git tag v0.2.0`).
 
+## 0.13.1-fsrs7 (2026-12-06, experimental)
+
+The FSRS-7 edition gets 0.12.3's forest: Memory Forest 1.8, with the year's
+recap and Customize Nature (below).
+
+### How to update
+
+In AnkiNX, open **Settings › About › Updates**, or copy `AnkiNX-fsrs7.nro`
+to `/switch/` on the SD card, replacing the previous one.
+
+## 0.12.3 (2026-12-06)
+
+The forest catches up with Memory Forest 1.8.
+
+### Added
+
+- **Your year in the forest.** From December 1 to January 15, the deck list
+  offers a look back at your year: your forest, the days you studied with
+  the year's heatmap filling in, your best streak, month and day, the decks
+  you learned to their last card, the animals that came, a word for your
+  rhythm, and a summary. Open it later with **Y** on the full-screen forest.
+- **Customize Nature.** **Settings › Background › Nature** now has the
+  add-on's options for each level: turn the crows on leeches, tall grass
+  and tumbleweeds on or off, and choose after how many days the asteroid
+  strikes, a fire breaks out and goes out, or the grass grows.
+
+### Changed
+
+- **The forest follows Memory Forest 1.8.** A new install's first day says
+  where all the trees came from, a forest's first week makes its newest
+  tree easy to find, preview reviews in filtered decks no longer plant
+  trees, and ponds stay rarer in a long history, as in the add-on.
+
+### Good to know
+
+- **Using the FSRS-7 edition (`AnkiNX-fsrs7.nro`)?** The same changes are
+  in **0.13.1-fsrs7**.
+
+### How to update
+
+In AnkiNX, open **Settings › About › Updates**, or copy `AnkiNX.nro` to
+`/switch/` on the SD card, replacing the previous one.
+
 ## 0.13.0-fsrs7 (2026-12-01, experimental)
 
 The FSRS-7 edition catches up with the computer's FSRS-7 build 118 (Anki

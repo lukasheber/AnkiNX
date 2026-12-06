@@ -46,6 +46,11 @@ void setForest(const std::string& scenery);
 // What missing days cost the forest: "peaceful" (the default), "wild" or
 // "merciless" (Memory Forest's Nature).
 std::string forestNature();
+// What Customize changed in it (Memory Forest's nature_custom): the bad habits'
+// marks on or off ("crows", "grass", "tumbleweeds") and the days behind what a
+// missed day costs ("strike_after", "fire_from", "fire_heal", "grass_after"),
+// only where they differ from the level's own. An object, {} for none.
+anki::json forestNatureCustom();
 // The city whose live weather the forest shows (and whose sun sets its time
 // of day), or "" for the scenery's own weather and hour, the default.
 std::string forestCity();

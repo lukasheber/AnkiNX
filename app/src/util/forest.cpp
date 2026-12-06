@@ -238,6 +238,9 @@ std::string grow(const Scenery& scenery)
     auto t0          = std::chrono::steady_clock::now();
     anki::json args  = scenery.look;
     args["nature"]   = settings::forestNature();
+    args["nature_custom"] = settings::forestNatureCustom();
+    // (kept with each day studied, for the year's recap: year_log.py)
+    args["scenery"] = scenery.key;
     // what counts (Settings > Background)
     args["excluded"]           = settings::forestExcluded();
     args["ignore_before"]      = settings::forestStart();
@@ -282,6 +285,15 @@ int treeCount(const std::string& data)
     if (!d.is_object() || !d.contains("stats"))
         return 0;
     return d["stats"].value("trees", 0);
+}
+
+Recap recapOf(const std::string& data)
+{
+    anki::json d = anki::json::parse(data, nullptr, false);
+    if (!d.is_object() || !d.contains("recap") || !d["recap"].is_object())
+        return {};
+    const auto& r = d["recap"];
+    return { r.value("year", 0), r.value("early", false), r.value("entry", "") };
 }
 
 } // namespace forest

@@ -210,6 +210,12 @@ std::string forestNature()
     return level == "wild" || level == "merciless" ? level : "peaceful";
 }
 
+anki::json forestNatureCustom()
+{
+    anki::json value = values().value("forest_nature_custom", anki::json());
+    return value.is_object() ? value : anki::json::object();
+}
+
 anki::json get(const std::string& key) { return in(key).contains(key) ? in(key)[key] : anki::json(); }
 
 void set(const std::string& key, anki::json value)

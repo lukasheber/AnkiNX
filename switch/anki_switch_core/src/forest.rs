@@ -33,7 +33,22 @@ use sha1::Sha1;
 const DAY_SECS: i64 = 86400;
 // Revlog types 0-3 are real study (learn, review, relearn, filtered); 4+ are
 // manual reschedules and resets.
-const STUDY_TYPES: &str = "(0, 1, 2, 3)";
+// any answer that counts as a review: on the heatmap, in the review counts and the streak
+const ANSWERED: &str = "ease > 0 and type in (0, 1, 2, 3)";
+// An answer in a filtered deck that doesn't reschedule (a preview): real work, but it plants and
+// dates no tree, and says nothing about when a card is due. The v3 scheduler logs it as type 3 with
+// factor 0, and its delay as a negative lastIvl (study_log.PREVIEW).
+const PREVIEW: &str = "(type = 3 and (lastIvl < 0 or factor = 0))";
+// an answer that can plant or date a tree (study_log.TREE_ANSWER, and on the review log as r)
+const TREE_ANSWER: &str = "ease > 0 and type in (0, 1, 2, 3) and not (type = 3 and (lastIvl < 0 or factor = 0))";
+const TREE_ANSWER_R: &str =
+    "r.ease > 0 and r.type in (0, 1, 2, 3) and not (r.type = 3 and (r.lastIvl < 0 or r.factor = 0))";
+// where a borrowed card stands in its home deck, on the cards as c, and which cards are due at all:
+// a new card has no due day, though a filter that doesn't reschedule puts it in queue 2
+const HOME_DUE: &str = "case when c.odid != 0 and c.odue != 0 then c.odue else c.due end";
+const HAS_DUE_DAY: &str = "c.type != 0 and c.queue in (2, 3, 4)";
+// (a due this big is a timestamp: a learning step, due by the clock, so today)
+const TIMESTAMP: i64 = 1_000_000_000;
 const LAPSE_WINDOW_DAYS: i64 = 7;
 // Only cards studied within this many days count as a leech.
 const ACTIVE_DAYS: i64 = 60;
@@ -55,7 +70,11 @@ const PINE_PERCENT: u32 = 34;
 const HEALTH_THRESHOLDS: [f64; 3] = [0.12, 0.25, 0.45];
 const HEALTH_MIN_STAGE: i64 = MATURE;
 const BREAK_DAYS: i64 = 7;
+// ... and a break makes a pond only while the forest has this many trees for each of its ponds
+const TREES_PER_POND: i64 = 20;
 const MAX_INDIVIDUAL_TREES: usize = 730;
+// how long from its first tree a forest's new trees glow on their day (payload.NEW_TREE_GLOW_DAYS)
+const NEW_TREE_GLOW_DAYS: i64 = 7;
 
 // FSRS forgetting curve (memory.py)
 const DEFAULT_DECAY: f64 = 0.5;
@@ -131,12 +150,17 @@ pub struct Look {
     /// The live weather now (weather::current), and the place it is for.
     pub live: Option<Value>,
     pub city: Option<String>,
+    /// The scenery's preset (its key; Surprise me daily's pick of the day): kept for each day
+    /// studied, for next year's recap (year_log.py). None: nothing kept.
+    pub scenery: Option<String>,
 }
 
 /// What the forest is grown with, besides the collection.
 pub struct Options {
     /// "peaceful", "wild" or "merciless" (events.py's Nature).
     pub nature: String,
+    /// What Customize changed in it (the config's `nature_custom`: Rules::of).
+    pub nature_custom: Value,
     /// The review log is all there: this session's sync has finished, or the
     /// collection doesn't sync. Until then a day studied on another device
     /// looks missed, so no strike, fire, smoke or doom that hasn't shown yet
@@ -158,6 +182,7 @@ impl Default for Options {
     fn default() -> Self {
         Options {
             nature: "peaceful".into(),
+            nature_custom: Value::Null,
             settled: true,
             week_start: 1,
             excluded: vec![],
@@ -176,6 +201,8 @@ struct Scope {
     only: String,
     /// Whether any deck is left out.
     excluding: bool,
+    /// The decks left out, with their subdecks.
+    excluded: Vec<i64>,
     /// When the forest's trees begin, in ms (trees_since): 0 for no start, or with the trees
     /// from before it kept.
     since_ms: i64,
@@ -234,6 +261,7 @@ fn scope_of(col: &Collection, at: Moment, opts: &Options) -> Result<Scope> {
         in_decks,
         only,
         excluding: !out.is_empty(),
+        excluded: out.clone(),
         since_ms: if opts.keep_earlier_trees { 0 } else { since_secs.map_or(0, |s| s * 1000) },
         start_ago,
         start: start.and(opts.ignore_before.clone()),
@@ -247,16 +275,23 @@ fn scope_of(col: &Collection, at: Moment, opts: &Options) -> Result<Scope> {
 /// state file (the animals that came, the ancient trees, what was shown):
 /// read and updated here, saved by the caller.
 pub fn page(col: &mut Collection, at: Moment, look: &Look, opts: &Options, memory: &mut Value) -> Result<Value> {
-    if !memory.is_object() {
-        *memory = json!({});
+    if !memory.as_object().is_some_and(|m| !m.is_empty()) {
+        // a new install: the day is kept, for the first day's welcome (news.settling_in; an
+        // install from before this was kept never has one)
+        *memory = json!({ "installed": iso(day_date(0, at.cutoff)) });
     }
     let scope = scope_of(col, at, opts)?;
     let rows = load_rows(col, at.cutoff, &scope)?;
     let forest = build_forest(&rows, at, scope.counted);
     let level = nature_level(&opts.nature);
+    let rules = Rules::of(level, &opts.nature_custom);
+    // a forest's first week, as it grew (not begun again by an asteroid): its new trees glow
+    let first_week = forest.trees.first().is_some_and(|t| ago(t) < NEW_TREE_GLOW_DAYS);
     let days = &rows.review_days;
     let date = |d: i64| iso(day_date(d, at.cutoff));
     let mut trees = forest.trees;
+    // (every tree the study planted, before an asteroid takes any: the year's recap counts them)
+    let planted = trees.clone();
     let mut stats = forest.stats;
     // Nature goes by every deck you study, whichever the forest leaves out, from the start
     // date (events_state._nature_days): with neither, the forest's own days
@@ -274,10 +309,13 @@ pub fn page(col: &mut Collection, at: Moment, look: &Look, opts: &Options, memor
     extras.insert("strike".into(), Value::Null);
     extras.insert("doom".into(), Value::Null);
     extras.insert("fire".into(), Value::Null);
+    extras.insert("strikeAfter".into(), json!(rules.strike_after));
     let mut struck = None;
+    let strike_since = strike_rule_since(memory, level, rules.strike_after, &date(0));
     if level == "merciless" {
-        let held = held(&nature_days, opts.settled, memory, &date);
-        let out = merciless(&trees, &nature_days, &held);
+        let after = rules.strike_after;
+        let held = held(&nature_days, after, opts.settled, memory, &date);
+        let out = merciless(&trees, &nature_days, &held, after);
         if let (Some(&last), true) = (out.hits.last(), opts.settled) {
             remember_shown(memory, "strike", &date(last));
         }
@@ -290,8 +328,9 @@ pub fn page(col: &mut Collection, at: Moment, look: &Look, opts: &Options, memor
             extras.insert("craters".into(), json!(craters));
             // it plays by itself once, while it is news and hasn't been seen (`fresh`: with the
             // forest it took); the journal tells it until it has, and for the rest of that day
-            // (events_state.strike_payload)
-            let news = latest.ago <= STRIKE_NEWS_DAYS;
+            // (events_state.strike_payload). A strike from before the day the strike rule last
+            // changed is no news: it is there only because the setting changed
+            let news = latest.ago <= STRIKE_NEWS_DAYS && strike_since.as_ref().is_none_or(|s| date(latest.ago) >= *s);
             let seen_key = date(latest.ago);
             let fresh = news && !strike_seen(memory, &seen_key);
             let told = news && (fresh || memory["strike_seen_day"].as_i64() == Some(at.today));
@@ -313,11 +352,11 @@ pub fn page(col: &mut Collection, at: Moment, look: &Look, opts: &Options, memor
             trees = out.trees;
             stats = make_stats(&trees, streak, longest, reviews, rows.today_reviews);
         }
-        if out.doom && shows(memory, "doom", &date(0), opts.settled) {
-            extras.insert("doom".into(), json!({ "missed": 1, "grace": 1, "left": 0 }));
+        if let Some(doom) = out.doom.filter(|_| shows(memory, "doom", &date(0), opts.settled)) {
+            extras.insert("doom".into(), doom);
         }
     } else if level == "wild" {
-        let (burning, fire) = set_fire(&trees, &nature_days, Some(MAX_INDIVIDUAL_TREES));
+        let (burning, fire) = set_fire(&trees, &nature_days, Some(MAX_INDIVIDUAL_TREES), rules.fire_from, rules.fire_heal);
         let kind = fire.as_ref().and_then(|f| {
             if f["smoke"].as_i64().unwrap_or(0) > 0 {
                 Some("smoke")
@@ -339,18 +378,16 @@ pub fn page(col: &mut Collection, at: Moment, look: &Look, opts: &Options, memor
     // (the first tree standing: after an asteroid, the new forest's)
     let seed = trees.first().map_or(0, |t| t["seed"].as_i64().unwrap_or(0));
     // the animals: each forest there has been earns its own (one begun at a start date, or by an
-    // asteroid), going by what grew since its start date when the trees from before it are kept
+    // asteroid); one that keeps the trees from before its start date earns them from all that
+    // stands, remembered apart from those earned from the start date alone
     let mut key = struck.map_or_else(|| "all".to_string(), |s| s.to_string());
     if let Some(start) = &scope.start {
-        key = format!("from {start} {key}");
+        let kept = if scope.counted.is_some() { " kept" } else { "" };
+        key = format!("from {start}{kept} {key}");
     }
-    let animal_stats = match (&forest.counted, struck) {
-        (Some(counted), None) => counted,
-        _ => &stats,
-    };
-    let visitors = animals(memory, &key, animal_stats, at.today);
+    let visitors = animals(memory, &key, &stats, at.today);
     let mut trees = mark_big_days(&trees);
-    let mut stagnation = stagnation(&trees, days);
+    let mut stagnation = stagnation(&trees, days, rules.grass_after);
     if stagnation > 0.0 && !has_new_cards(col, &scope.in_decks)? {
         stagnation = 0.0; // every card learned: reviewing alone is what is left to do
     }
@@ -361,13 +398,24 @@ pub fn page(col: &mut Collection, at: Moment, look: &Look, opts: &Options, memor
             t.insert("cured".into(), json!(n));
         }
     }
-    if level == "peaceful" {
-        // only the good things: no crows, tall grass or tumbleweeds (events_state.keep_calm)
+    // the bad habits' marks that are off taken out: all three on Peaceful, and any Customize
+    // turned off; the page is told which are on (events_state.keep_calm)
+    extras.insert("marks".into(), json!({ "crows": rules.crows, "grass": rules.grass, "tumbleweeds": rules.tumbleweeds }));
+    if !rules.crows {
         for t in trees.iter_mut() {
             t.remove("leeches");
         }
+    }
+    if !rules.grass {
         stagnation = 0.0;
+    }
+    if !rules.tumbleweeds {
+        // none roll, and none blow away the day it is cleared: the journal says so plainly
+        if backlog["cleared"] == true {
+            extras.insert("cleared_quietly".into(), json!(true));
+        }
         backlog.insert("hell".into(), json!(0.0));
+        backlog.insert("cleared".into(), json!(false));
     }
     let today = day_date(0, at.cutoff);
     let new_ancient = new_ancient_today(memory, &trees, today, scope.start.as_deref());
@@ -379,24 +427,55 @@ pub fn page(col: &mut Collection, at: Moment, look: &Look, opts: &Options, memor
     }
     // the journal: today's news, else the forest's own line - which, for the night sky's
     // events, depends on the sky the page draws (a clear night or not): one for each
+    // (and on a new install's first day, on years of history: where all these trees came from)
+    let welcome = (trees.len() > 1 && memory["installed"].as_str() == Some(iso(today).as_str()))
+        .then(|| line("journal.grown_from_your_reviews_since", None,
+                      json!({ "date": trees[0]["date"], "dates": ["date"], "style": "long" })));
     let journal_lines = match news_line(&extras, &backlog) {
         Some(news) => json!({ "starry": news, "plain": news }),
         None => json!({
-            "starry": journal(&stats, &visitors, &events, &trees, &anniversaries_all, stagnation, today, true),
-            "plain": journal(&stats, &visitors, &events, &trees, &anniversaries_all, stagnation, today, false),
+            "starry": journal(&stats, &visitors, &events, &trees, &anniversaries_all, stagnation, today, true)
+                .or_else(|| welcome.clone()),
+            "plain": journal(&stats, &visitors, &events, &trees, &anniversaries_all, stagnation, today, false)
+                .or(welcome),
         }),
     };
     // the study heatmap's (payload._calendar, for the whole collection, as the deck list has it)
     let free = load_free_days(col, at.cutoff, &scope.only)?;
     let calendar = calendar(col, at, &rows, &trees, &visitors, &free, opts.week_start, &scope)?;
+    // the year's look back, from Dec 1 to Jan 15: its days the heatmap's (with a start date, the
+    // whole record it shows), its animals the forest's own (payload._recap)
+    let look_back = if recap_year_for(today).is_some() {
+        let record = if scope.counted.is_none() && scope.start_ago.is_some() {
+            Some(day_counts(col, at.cutoff, &scope.only, 0)?)
+        } else {
+            None
+        };
+        let (shown, times) = record.as_ref().map_or((&rows.day_reviews, &rows.day_time), |(r, t)| (r, t));
+        // (never in the forest's way)
+        recap(col, at, memory, shown, times, &rows.day_reviews, &trees, &planted, &visitors, &free, opts.week_start, &scope)
+            .unwrap_or(None)
+    } else {
+        None
+    };
+    let mood = mood(look, at.now);
+    // today's scenery and real weather kept for next year's recap, on a day you studied (payload._log_day)
+    if let (Some(scenery), true) = (&look.scenery, rows.today_reviews > 0) {
+        let _ = record_day(col, today, scenery, &mood);
+    }
     let all = trees.len();
     let (kept, merged) = merge_old(trees);
     let merged_count = all - kept.len();
-    let anniversaries: Vec<usize> = anniversaries_all
+    let mut anniversaries: Vec<usize> = anniversaries_all
         .iter()
         .filter(|&&i| i >= merged_count)
         .map(|&i| i - merged_count)
         .collect();
+    // (in a forest's first week the day's new tree is a sprout that's easy to miss: the same glow
+    // finds it)
+    if first_week && kept.last().is_some_and(|t| ago(t) == 0) {
+        anniversaries = vec![all - 1];
+    }
     // the page's streak: every day you studied in the decks it counts, passing over days with
     // nothing due - your real one, which a start date leaves whole (payload._page_stats)
     let streak_days: HashSet<i64> = if scope.since_ms == 0 {
@@ -423,7 +502,7 @@ pub fn page(col: &mut Collection, at: Moment, look: &Look, opts: &Options, memor
         "stats": page_stats,
         "visitors": visitors,
         "anniversaries": anniversaries,
-        "mood": mood(look, at.now),
+        "mood": mood,
         "events": events,
         "merged": merged,
         "forestSeed": seed,
@@ -435,6 +514,7 @@ pub fn page(col: &mut Collection, at: Moment, look: &Look, opts: &Options, memor
         "backlog": backlog,
         "journalLines": journal_lines,
         "calendar": calendar,
+        "recap": look_back,
     });
     out.as_object_mut().unwrap().extend(extras);
     Ok(out)
@@ -489,7 +569,7 @@ fn day_counts(col: &Collection, cutoff: i64, only: &str, since_ms: i64) -> Resul
     let (mut reviews, mut time) = (HashMap::new(), HashMap::new());
     let mut st = col.storage.db().prepare(&format!(
         "select (?1 - 1 - id / 1000) / {DAY_SECS}, count(), sum(time) from revlog \
-         where ease > 0 and type in {STUDY_TYPES} and id < ?2{only}{since} group by 1"
+         where {ANSWERED} and id < ?2{only}{since} group by 1"
     ))?;
     let mut rows = st.query([cutoff, cutoff * 1000])?;
     while let Some(r) = rows.next()? {
@@ -520,7 +600,7 @@ fn load_rows(col: &Collection, cutoff: i64, scope: &Scope) -> Result<Rows> {
     let mut first_last: HashMap<i64, (i64, i64)> = HashMap::new();
     {
         let mut st = db.prepare(&format!(
-            "select cid, min(id), max(id) from revlog not indexed where ease > 0 and type in {STUDY_TYPES}{only} group by cid"
+            "select cid, min(id), max(id) from revlog not indexed where {TREE_ANSWER}{only} group by cid"
         ))?;
         let mut rows = st.query([])?;
         while let Some(r) = rows.next()? {
@@ -574,7 +654,7 @@ fn load_cured(col: &Collection, cutoff: i64, days: i64, in_decks: &str) -> Resul
     let db = col.storage.db();
     let since_ms = (cutoff - days * DAY_SECS) * 1000;
     let mut st = db.prepare(&format!(
-        "select c.id, (select min(r.id) from revlog r where r.cid = c.id and r.ease > 0 and r.type in {STUDY_TYPES}) \
+        "select c.id, (select min(r.id) from revlog r where r.cid = c.id and {TREE_ANSWER_R}) \
          from cards c join notes n on n.id = c.nid \
          where lower(n.tags) like '% leech %' and c.queue != -1 and c.ivl >= {CURED_IVL} \
          and exists (select 1 from revlog r where r.cid = c.id and r.ivl >= {CURED_IVL} \
@@ -600,16 +680,20 @@ fn load_free_days(col: &Collection, cutoff: i64, only: &str) -> Result<HashSet<i
     let spans = format!(
         "select cid, {day} as d, case when ivl > 0 then {day} - ivl \
          when ivl < 0 then ({cutoff} - 1 - id / 1000 + ivl) / {DAY_SECS} end as due_on, \
-         lead({day}) over (partition by cid order by id) as next from revlog not indexed where id < {}{only}",
+         lead({day}) over (partition by cid order by id) as next from revlog not indexed \
+         where id < {} and not {PREVIEW}{only}",
         cutoff * 1000
     );
-    let oldest: Option<i64> =
-        db.query_row(&format!("select max({day}) from revlog where id < ?1{only}"), [cutoff * 1000], |r| r.get(0))?;
+    let oldest: Option<i64> = db.query_row(
+        &format!("select max({day}) from revlog where id < ?1 and not {PREVIEW}{only}"),
+        [cutoff * 1000],
+        |r| r.get(0),
+    )?;
     let Some(oldest) = oldest else { return Ok(HashSet::new()) };
     let mut studied = HashSet::new();
     {
         let mut st = db.prepare(&format!(
-            "select distinct {day} from revlog where ease > 0 and type in {STUDY_TYPES} and id < ?1{only}"
+            "select distinct {day} from revlog where {ANSWERED} and id < ?1{only}"
         ))?;
         let mut rows = st.query([cutoff * 1000])?;
         while let Some(r) = rows.next()? {
@@ -829,7 +913,14 @@ fn ponds(trees: &mut [Tree], breaks: &[(i64, i64)], cutoff: i64) {
         }
     }
     let date = |d: i64| day_date(d, cutoff).format("%Y-%m-%d").to_string();
+    // oldest first, each by the trees planted before it, so that what comes later never changes it:
+    // one pond for each TREES_PER_POND trees before it (one at least)
+    let mut kept = 0;
     for [i, days, began, ended] in ponds {
+        if kept >= (i / TREES_PER_POND).max(1) {
+            continue;
+        }
+        kept += 1;
         let n = trees.len();
         let t = &mut trees[(i as usize).min(n - 1)];
         t.insert("gap".into(), json!(days));
@@ -841,9 +932,6 @@ fn ponds(trees: &mut [Tree], breaks: &[(i64, i64)], cutoff: i64) {
 struct Forest {
     trees: Vec<Tree>,
     stats: Map<String, Value>,
-    /// With a start date whose earlier trees are kept: the stats of the forest grown since,
-    /// which its animals go by (forest_data.build_forest `counted`).
-    counted: Option<Map<String, Value>>,
 }
 
 #[derive(Default)]
@@ -932,14 +1020,7 @@ fn build_forest(rows: &Rows, at: Moment, counts_from: Option<i64>) -> Forest {
     }
     let (current, longest) = streaks(&rows.review_days, &HashSet::new());
     let stats = make_stats(&trees, current, longest, rows.total_reviews, rows.today_reviews);
-    let counted = counts_from.map(|from| {
-        let since: Vec<Tree> = trees.iter().filter(|t| ago(t) <= from).cloned().collect();
-        let days: HashSet<i64> = rows.review_days.iter().filter(|&&d| d <= from).copied().collect();
-        let (current, longest) = streaks(&days, &HashSet::new());
-        let reviews = rows.day_reviews.iter().filter(|(&d, _)| d <= from).map(|(_, n)| n).sum();
-        make_stats(&since, current, longest, reviews, rows.today_reviews)
-    });
-    Forest { trees, stats, counted }
+    Forest { trees, stats }
 }
 
 fn make_stats(trees: &[Tree], streak: i64, longest: i64, reviews: i64, today_reviews: i64) -> Map<String, Value> {
@@ -1023,6 +1104,103 @@ fn nature_level(value: &str) -> &'static str {
     }
 }
 
+/// The bad habits' marks, each on or off (events.MARKS).
+pub const MARKS: [&str; 3] = ["crows", "grass", "tumbleweeds"];
+/// What Customize can change in a level (events.NUMBERS): key, the level it belongs to (None:
+/// every level's), its own value, lowest, highest.
+pub const NUMBERS: [(&str, Option<&str>, i64, i64, i64); 4] = [
+    ("strike_after", Some("merciless"), 1, 1, 14), // days missed in a row before the asteroid strikes
+    ("fire_from", Some("wild"), FIRE_FROM, 1, 14), // the day missed in a row the fire breaks out on
+    ("fire_heal", Some("wild"), FIRE_HEAL_DAYS, 1, 30), // days of study that put it out
+    ("grass_after", None, STAGNANT_AFTER, 3, 60),  // days without new cards before the grass grows
+];
+
+/// A level with what Customize changed in it (events.rules).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rules {
+    pub crows: bool,
+    pub grass: bool,
+    pub tumbleweeds: bool,
+    pub strike_after: i64,
+    pub fire_from: i64,
+    pub fire_heal: i64,
+    pub grass_after: i64,
+}
+
+impl Rules {
+    /// What a level is, as Customize shows it (events.own_rules).
+    pub fn own(level: &str) -> Rules {
+        let marks = nature_level(level) != "peaceful";
+        Rules { crows: marks, grass: marks, tumbleweeds: marks, strike_after: 1, fire_from: FIRE_FROM,
+                fire_heal: FIRE_HEAL_DAYS, grass_after: STAGNANT_AFTER }
+    }
+
+    /// The level with the config's `nature_custom` on top: known keys only, marks as booleans,
+    /// numbers whole and in range, and only those the level has a use for (events.custom_values).
+    pub fn of(level: &str, custom: &Value) -> Rules {
+        let level = nature_level(level);
+        let mut r = Rules::own(level);
+        let Some(raw) = custom.as_object() else { return r };
+        for (key, value) in raw {
+            if let (Some(on), Some(mark)) = (value.as_bool(), r.mark_mut(key)) {
+                *mark = on;
+            } else if let Some(&(_, belongs, _, lo, hi)) = NUMBERS.iter().find(|n| n.0 == key) {
+                // (a whole number: not 3.0, nor true)
+                let Some(n) = value.as_i64() else { continue };
+                if belongs.is_none_or(|b| b == level) && (lo..=hi).contains(&n) {
+                    *r.number_mut(key).unwrap() = n;
+                }
+            }
+        }
+        r
+    }
+
+    fn mark_mut(&mut self, key: &str) -> Option<&mut bool> {
+        match key {
+            "crows" => Some(&mut self.crows),
+            "grass" => Some(&mut self.grass),
+            "tumbleweeds" => Some(&mut self.tumbleweeds),
+            _ => None,
+        }
+    }
+
+    /// A number of Customize's, by its key (NUMBERS).
+    pub fn number(&self, key: &str) -> i64 {
+        let mut r = *self;
+        r.number_mut(key).map_or(0, |n| *n)
+    }
+
+    fn number_mut(&mut self, key: &str) -> Option<&mut i64> {
+        match key {
+            "strike_after" => Some(&mut self.strike_after),
+            "fire_from" => Some(&mut self.fire_from),
+            "fire_heal" => Some(&mut self.fire_heal),
+            "grass_after" => Some(&mut self.grass_after),
+            _ => None,
+        }
+    }
+
+    /// What differs from the level's own, as the config keeps it (`nature_custom`).
+    pub fn custom(&self, level: &str) -> Value {
+        let own = Rules::own(level);
+        let level = nature_level(level);
+        let mut out = Map::new();
+        for (key, mine, theirs) in [("crows", self.crows, own.crows), ("grass", self.grass, own.grass),
+                                    ("tumbleweeds", self.tumbleweeds, own.tumbleweeds)] {
+            if mine != theirs {
+                out.insert(key.into(), json!(mine));
+            }
+        }
+        for (key, belongs, own_value, _, _) in NUMBERS {
+            let mine = self.number(key);
+            if belongs.is_none_or(|b| b == level) && mine != own_value {
+                out.insert(key.into(), json!(mine));
+            }
+        }
+        Value::Object(out)
+    }
+}
+
 fn iso(date: NaiveDate) -> String {
     date.format("%Y-%m-%d").to_string()
 }
@@ -1069,6 +1247,24 @@ fn remember_shown(memory: &mut Value, kind: &str, day: &str) {
     memory["shown"][kind] = json!(day);
 }
 
+/// The day (ISO) the rule that makes strikes - the level, and on Merciless its
+/// Strikes after - last changed, or None if it hasn't since this was first
+/// kept (events_state.strike_rule_since). Nature is read from the days
+/// studied, so a change goes back in time: a strike it makes of a past break
+/// is no news.
+fn strike_rule_since(memory: &mut Value, level: &str, after: i64, today: &str) -> Option<String> {
+    let rule = if level == "merciless" { format!("merciless:{after}") } else { level.to_string() };
+    let kept = memory.get("strike_rule").filter(|v| v.is_object()).cloned();
+    if let Some(kept) = &kept {
+        if kept["rule"] == rule.as_str() {
+            return kept["since"].as_str().map(str::to_string);
+        }
+    }
+    let since = kept.map(|_| today.to_string()); // (the first look: nothing changed yet)
+    memory["strike_rule"] = json!({ "rule": rule, "since": since });
+    since
+}
+
 /// Whether `kind` of `day` shows: once the review log is all there it does
 /// (and is remembered); before that, only if it showed already.
 fn shows(memory: &mut Value, kind: &str, day: &str, settled: bool) -> bool {
@@ -1081,12 +1277,12 @@ fn shows(memory: &mut Value, kind: &str, day: &str, settled: bool) -> bool {
 
 /// The strikes that don't come yet: until the review log is all there, any
 /// newer than the last one shown.
-fn held(days: &HashSet<i64>, settled: bool, memory: &Value, date: &dyn Fn(i64) -> String) -> HashSet<i64> {
+fn held(days: &HashSet<i64>, after: i64, settled: bool, memory: &Value, date: &dyn Fn(i64) -> String) -> HashSet<i64> {
     if settled {
         return HashSet::new();
     }
     let last = last_shown(memory, "strike");
-    strikes(days).into_iter().filter(|&d| last.as_ref().is_none_or(|l| date(d) > *l)).collect()
+    strikes(days, after).into_iter().filter(|&d| last.as_ref().is_none_or(|l| date(d) > *l)).collect()
 }
 
 /// (oldest missed day, newest missed day) for each run of days without
@@ -1108,12 +1304,17 @@ fn runs(days: &HashSet<i64>, oldest: i64) -> Vec<(i64, i64)> {
     out
 }
 
-/// The days Merciless's asteroid struck, oldest first: the first day of each
-/// run of days without reviews since you first studied.
-fn strikes(days: &HashSet<i64>) -> Vec<i64> {
+/// The days Merciless's asteroid struck, oldest first: the `after`-th day of
+/// each run of days without reviews since you first studied - one strike a
+/// run, and none for a run shorter than that.
+fn strikes(days: &HashSet<i64>, after: i64) -> Vec<i64> {
     match days.iter().max() {
         None => vec![],
-        Some(&max) => runs(days, max.min(LOOKBACK_DAYS)).into_iter().map(|(start, _)| start).collect(),
+        Some(&max) => runs(days, max.min(LOOKBACK_DAYS))
+            .into_iter()
+            .filter(|(start, end)| start - end + 1 >= after)
+            .map(|(start, _)| start - (after - 1))
+            .collect(),
     }
 }
 
@@ -1143,14 +1344,16 @@ struct Strikes {
     trees: Vec<Tree>,
     craters: Vec<Crater>,
     latest: Option<Crater>,
-    doom: bool,
+    doom: Option<Value>,
 }
 
-/// What Merciless does: a strike for every run of missed days (but those
-/// `held`), the forest starting again after the latest; and today, with no
-/// reviews yet after a day studied, the asteroid on its way (events.merciless).
-fn merciless(trees: &[Tree], days: &HashSet<i64>, held: &HashSet<i64>) -> Strikes {
-    let hits: Vec<i64> = strikes(days).into_iter().filter(|d| !held.contains(d)).collect();
+/// What Merciless does: a strike for every run of `after` missed days (but
+/// those `held`), the forest starting again after the latest; and the asteroid
+/// on its way on each day of a run without reviews, today counted while it has
+/// none, until it strikes (`doom`: `missed` days of `grace`, `left` after
+/// today) (events.merciless).
+fn merciless(trees: &[Tree], days: &HashSet<i64>, held: &HashSet<i64>, after: i64) -> Strikes {
+    let hits: Vec<i64> = strikes(days, after).into_iter().filter(|d| !held.contains(d)).collect();
     // (events._wipe)
     let (mut craters, mut latest, mut prev): (Vec<Crater>, Option<Crater>, Option<i64>) = (vec![], None, None);
     for &hit in &hits {
@@ -1173,7 +1376,10 @@ fn merciless(trees: &[Tree], days: &HashSet<i64>, held: &HashSet<i64>) -> Strike
             first.remove("gap");
         }
     }
-    Strikes { doom: !days.contains(&0) && days.contains(&1), hits, trees: kept, craters, latest }
+    let missed = missed_now(days);
+    let doom = (!days.is_empty() && !days.contains(&0) && (1..=after).contains(&missed))
+        .then(|| json!({ "missed": missed, "grace": after, "left": after - missed }));
+    Strikes { doom, hits, trees: kept, craters, latest }
 }
 
 struct FireState {
@@ -1187,7 +1393,7 @@ struct FireState {
 }
 
 /// Wild's fire as the days studied leave it (events.fire_state).
-fn fire_state(days: &HashSet<i64>) -> Option<FireState> {
+fn fire_state(days: &HashSet<i64>, fire_from: i64, heal: i64) -> Option<FireState> {
     let max = *days.iter().max()?;
     let (mut share, mut healed, mut run, mut missed, mut began, mut epoch, mut out) = (0.0, 0, 0, 0, None, 0, false);
     for d in (0..=max.min(LOOKBACK_DAYS)).rev() {
@@ -1195,7 +1401,7 @@ fn fire_state(days: &HashSet<i64>) -> Option<FireState> {
             run = 0;
             if share != 0.0 {
                 healed += 1;
-                if healed >= FIRE_HEAL_DAYS {
+                if healed >= heal {
                     share = 0.0;
                     out = d == 0;
                 }
@@ -1203,14 +1409,14 @@ fn fire_state(days: &HashSet<i64>) -> Option<FireState> {
         } else if d != 0 {
             run += 1;
             out = false;
-            if run >= FIRE_FROM {
+            if run >= fire_from {
                 if share == 0.0 {
                     let b = d + run - 1;
                     began = Some(b);
                     epoch = days.iter().filter(|&&x| x > b).count() as i64;
                     missed = 0;
                 }
-                share = f64::min(FIRE_MAX, f64::max(share, FIRE_PER_DAY * (run - FIRE_FROM + 1) as f64));
+                share = f64::min(FIRE_MAX, f64::max(share, FIRE_PER_DAY * (run - fire_from + 1) as f64));
                 healed = 0;
                 missed = missed.max(run);
             }
@@ -1276,7 +1482,8 @@ fn fire_lot(trees: &[Tree], share: f64, began: i64, epoch: i64, limit: Option<us
 /// The trees with Wild's fire on them (`burn`, 1 while it blazes and less
 /// each day you study), or the day before one breaks out its `smoke`, and
 /// what the page says of it (events.set_fire).
-fn set_fire(trees: &[Tree], days: &HashSet<i64>, limit: Option<usize>) -> (Vec<Tree>, Option<Value>) {
+fn set_fire(trees: &[Tree], days: &HashSet<i64>, limit: Option<usize>, fire_from: i64, heal: i64)
+            -> (Vec<Tree>, Option<Value>) {
     let mark = |picked: &HashSet<usize>, key: &str, value: Value| -> Vec<Tree> {
         trees
             .iter()
@@ -1290,42 +1497,42 @@ fn set_fire(trees: &[Tree], days: &HashSet<i64>, limit: Option<usize>) -> (Vec<T
             })
             .collect()
     };
-    let Some(st) = fire_state(days) else {
-        // smoke: FIRE_FROM - 1 days missed, today none yet (events.smoke_state)
+    let Some(st) = fire_state(days, fire_from, heal) else {
+        // smoke: fire_from - 1 days missed, today none yet (events.smoke_state)
         let run = missed_now(days) - 1;
-        if days.is_empty() || run != FIRE_FROM - 1 {
+        if days.is_empty() || run != fire_from - 1 {
             return (trees.to_vec(), None);
         }
         let epoch = days.iter().filter(|&&x| x > run).count() as i64;
         let smoking = fire_lot(trees, FIRE_PER_DAY, run, epoch, limit);
-        let info = json!({ "left": 0, "trees": 0, "missed": FIRE_FROM - 1, "began": run, "out": false,
-                           "news": false, "smoke": smoking.len() });
+        let info = json!({ "left": 0, "trees": 0, "missed": fire_from - 1, "began": run, "out": false,
+                           "news": false, "smoke": smoking.len(), "from": fire_from, "heal": heal });
         return (mark(&smoking, "smoke", json!(1)), Some(info));
     };
     let mut info = json!({ "left": 0, "trees": 0, "missed": st.missed, "began": st.began, "out": st.out,
-                           "news": st.news, "smoke": 0 });
+                           "news": st.news, "smoke": 0, "from": fire_from, "heal": heal });
     if st.share == 0.0 {
         return (trees.to_vec(), Some(info));
     }
     let burning = fire_lot(trees, st.share, st.began.unwrap_or(0), st.epoch, limit);
-    let burn = round_to(1.0 - st.healed as f64 / FIRE_HEAL_DAYS as f64, 3);
-    info["left"] = json!(FIRE_HEAL_DAYS - st.healed);
+    let burn = round_to(1.0 - st.healed as f64 / heal as f64, 3);
+    info["left"] = json!(heal - st.healed);
     info["trees"] = json!(burning.len());
     (mark(&burning, "burn", json!(burn)), Some(info))
 }
 
 /// 0, or how tall the grass has grown (up to 1) after weeks without new
 /// cards while still reviewing (events.stagnation).
-fn stagnation(trees: &[Tree], days: &HashSet<i64>) -> f64 {
+fn stagnation(trees: &[Tree], days: &HashSet<i64>, after: i64) -> f64 {
     let Some(newest) = trees.last() else { return 0.0 };
     if !(0..STAGNANT_REVIEWING).any(|d| days.contains(&d)) {
         return 0.0; // not reviewing either: that is a break, not coasting
     }
     let idle = ago(newest);
-    if idle < STAGNANT_AFTER {
+    if idle < after {
         return 0.0;
     }
-    f64::min(1.0, (idle - STAGNANT_AFTER + 1) as f64 / (STAGNANT_FULL - STAGNANT_AFTER + 1) as f64)
+    f64::min(1.0, (idle - after + 1) as f64 / (STAGNANT_FULL - STAGNANT_AFTER + 1) as f64)
 }
 
 /// Whether any new card is left to learn (suspended ones don't count).
@@ -1344,8 +1551,7 @@ fn backlog(col: &Collection, memory: &mut Value, at: Moment, scope: &Scope) -> R
     let (in_decks, only) = (&scope.in_decks, &scope.only);
     let overdue: i64 = db.query_row(
         &format!(
-            "select count() from cards c where c.queue in (2, 3) \
-             and (case when c.odid != 0 and c.odue != 0 then c.odue else c.due end) < ?1{in_decks}"
+            "select count() from cards c where {HAS_DUE_DAY} and ({HOME_DUE}) < ?1{in_decks}"
         ),
         [at.today],
         |r| r.get(0),
@@ -1354,7 +1560,7 @@ fn backlog(col: &Collection, memory: &mut Value, at: Moment, scope: &Scope) -> R
     {
         let mut st = db.prepare(&format!(
             "select (?1 - 1 - id / 1000) / {DAY_SECS}, count() from revlog \
-             where ease > 0 and type in {STUDY_TYPES} and id >= ?2 and id < ?3{only} group by 1"
+             where {ANSWERED} and id >= ?2 and id < ?3{only} group by 1"
         ))?;
         let from = (at.cutoff - (REVIEW_HELL_USUAL_DAYS + 1) * DAY_SECS) * 1000;
         let mut rows = st.query([at.cutoff, from, (at.cutoff - DAY_SECS) * 1000])?;
@@ -1464,15 +1670,13 @@ fn calendar(col: &Collection, at: Moment, rows: &Rows, trees: &[Tree], visitors:
             week_start: i64, scope: &Scope) -> Result<Value> {
     // the forest's own days, and how long they took; with a start date, your whole record all the
     // same (the add-on's default: Heatmap tab, "Show the reviews from before it"), the day the
-    // forest began marked - or, its trees from before it kept, the day its ponds and animals
-    // count from, the animals from the trees and days since
+    // forest began marked - or, its trees from before it kept, the day its ponds count from (its
+    // animals from all of it, every day being the forest's)
     let (mut day_reviews, mut day_time) = (rows.day_reviews.clone(), rows.day_time.clone());
-    let (mut own, mut animal_trees) = (rows.day_reviews.clone(), trees.to_vec());
+    let own = &rows.day_reviews;
     let (mut forest_start, mut counts_from) = (Value::Null, Value::Null);
     if let Some(counted) = scope.counted {
         counts_from = json!(iso(day_date(counted, at.cutoff)));
-        own.retain(|&d, _| d <= counted);
-        animal_trees.retain(|t| ago(t) <= counted);
     } else if let Some(start) = scope.start_ago {
         forest_start = json!(iso(day_date(start, at.cutoff)));
         (day_reviews, day_time) = day_counts(col, at.cutoff, &scope.only, 0)?;
@@ -1486,7 +1690,7 @@ fn calendar(col: &Collection, at: Moment, rows: &Rows, trees: &[Tree], visitors:
         "start": iso(day_date(oldest, at.cutoff)), "days": days,
         "due": load_due(col, at.today, CALENDAR_DUE_DAYS, &scope.in_decks)?,
         "planted": trees.iter().map(|t| json!([ago(t), t["n"]])).collect::<Vec<_>>(),
-        "animals": animal_days(visitors, &animal_trees, &own, at.today),
+        "animals": animal_days(visitors, trees, own, at.today),
         "time": time, "answerTime": [],
         "ponds": trees.iter().filter(|t| t.get("gap").is_some() && t.get("gap_from").is_some() && t.get("gap_to").is_some())
             .map(|t| json!([t["gap_from"], t["gap_to"]])).collect::<Vec<_>>(),
@@ -1500,13 +1704,14 @@ fn calendar(col: &Collection, at: Moment, rows: &Rows, trees: &[Tree], visitors:
 fn load_due(col: &Collection, today: i64, days: usize, in_decks: &str) -> Result<Vec<i64>> {
     let mut out = vec![0i64; days];
     let mut st = col.storage.db().prepare(&format!(
-        "select c.queue, case when c.odid != 0 and c.odue != 0 then c.odue else c.due end, count() \
-         from cards c where c.queue in (1, 2, 3){in_decks} group by 1, 2"
+        "select c.queue, {HOME_DUE}, count() \
+         from cards c where c.type != 0 and c.queue in (1, 2, 3, 4){in_decks} group by 1, 2"
     ))?;
     let mut rows = st.query([])?;
     while let Some(r) = rows.next()? {
         let (queue, due, n): (i64, i64, i64) = (r.get(0)?, r.get(1)?, r.get(2)?);
-        let ahead = if queue == 1 { 0 } else { (due - today).max(0) };
+        // (learning is due by the clock: today)
+        let ahead = if queue == 1 || due >= TIMESTAMP { 0 } else { (due - today).max(0) };
         if (ahead as usize) < days {
             out[ahead as usize] += n;
         }
@@ -1706,7 +1911,13 @@ pub fn mood(look: &Look, now_ts: f64) -> Value {
     } else if let Some(polar) = real.and_then(|r| r["polar"].as_str()) {
         (if polar == "day" { "day" } else { "night" }).to_string()
     } else {
-        let sun = real.and_then(|r| Some((instant(&r["sunrise"])?, instant(&r["sunset"])?)));
+        // (the sun's times are for the day the weather was read: moved by whole days onto today's)
+        let sun = real.and_then(|r| Some((instant(&r["sunrise"])?, instant(&r["sunset"])?))).map(|(rise, set)| {
+            let noon = rise + (set - rise) / 2;
+            let days = round_even((now_ts - noon.timestamp_millis() as f64 / 1000.0) / DAY_SECS as f64);
+            let moved = chrono::Duration::days(days);
+            (rise + moved, set + moved)
+        });
         time_of_day(now_ts, sun).to_string()
     };
     let mut mood = json!({
@@ -1766,23 +1977,29 @@ fn news_line(extras: &Map<String, Value>, backlog: &Map<String, Value>) -> Optio
     let fire = &extras["fire"];
     if fire.is_object() {
         if fire["smoke"].as_i64().unwrap_or(0) > 0 {
-            return Some(line("events.smoke_is_rising_from_your_forest", None, json!({})));
+            let missed = fire["from"].as_i64().unwrap_or(FIRE_FROM) - 1;
+            // (the fire breaks out after a single day: smoke before today's study)
+            return Some(if missed == 0 {
+                line("events.smoke_is_rising_from_your_forest_study", None, json!({}))
+            } else {
+                line("events.smoke_is_rising_from_your_forest_n", Some(missed), json!({}))
+            });
         }
         if fire["out"] == true {
             return Some(line("events.the_last_of_the_fire_is", None, json!({})));
         }
         if fire["news"] == true {
             let n = fire["trees"].as_i64().unwrap_or(0);
-            return Some(line("events.a_fire_broke_out_while_you", Some(n), json!({ "trees": n, "days": FIRE_HEAL_DAYS })));
+            let days = fire["heal"].as_i64().unwrap_or(FIRE_HEAL_DAYS);
+            return Some(line("events.a_fire_broke_out_while_you", Some(n), json!({ "trees": n, "days": days })));
         }
     }
+    // (blown away only with tumbleweeds to blow: else it is said plainly, events_state.keep_calm)
     if backlog["cleared"] == true {
-        let id = if extras["nature"] == "peaceful" {
-            "events.you_cleared_your_overdue_reviews"
-        } else {
-            "events.you_cleared_your_overdue_reviews_the"
-        };
-        return Some(line(id, None, json!({})));
+        return Some(line("events.you_cleared_your_overdue_reviews_the", None, json!({})));
+    }
+    if extras.get("cleared_quietly") == Some(&json!(true)) {
+        return Some(line("events.you_cleared_your_overdue_reviews", None, json!({})));
     }
     None
 }
@@ -1839,7 +2056,12 @@ fn journal(stats: &Map<String, Value>, visitors: &[Value], events: &[&str], tree
         }
     }
     if stagnation > 0.0 {
-        let weeks = trees.last().map_or(0, ago) / 7;
+        // (under a week, its days: Customize lets the grass grow after 3)
+        let days = trees.last().map_or(0, ago);
+        if days < 7 {
+            return Some(line("journal.the_grass_is_growing_tall_no_new_cards_days", Some(days), json!({})));
+        }
+        let weeks = days / 7;
         return Some(if weeks < 2 {
             line("journal.the_grass_is_growing_tall_no_2", None, json!({}))
         } else {
@@ -1861,6 +2083,362 @@ fn scene_events(stats: &Map<String, Value>, today: NaiveDate) -> Vec<&'static st
         out.push("harvest_moon");
     }
     out
+}
+
+// ---------- the year's recap (recap.py) and the days it keeps (year_log.py) ----------
+
+// offered from Dec 1 (the year so far) through Jan 15
+const RECAP_WINDOW_TO: u32 = 15;
+// fewer days studied than this: the short version, the title and the summary alone
+const RECAP_SHORT_UNDER: usize = 7;
+// what the milestones bring that isn't an animal: never among the year's animals
+const NOT_ANIMALS: [&str; 3] = ["cabin", "birdhouse", "mushrooms"];
+// a deck smaller than this, its last new card learned, isn't one to look back on
+const FINISHED_LEAST_CARDS: i64 = 20;
+const RECAP_EARLY: &str = ":early";
+
+/// The year whose recap is offered on `day`: Y from Dec 1 of Y through Jan 15 of Y+1.
+fn recap_year_for(day: NaiveDate) -> Option<i32> {
+    match day.month() {
+        12 => Some(day.year()),
+        1 if day.day() <= RECAP_WINDOW_TO => Some(day.year() - 1),
+        _ => None,
+    }
+}
+
+fn days_between(a: NaiveDate, b: NaiveDate) -> i64 {
+    (b - a).num_days()
+}
+
+/// The streaks between `first` and `last`, as the heatmap counts them: (days studied, first day,
+/// last day). A day in `skip` neither breaks a streak nor adds to it (recap.runs).
+fn recap_runs(studied: &HashSet<NaiveDate>, skip: &HashSet<NaiveDate>, first: NaiveDate, last: NaiveDate)
+              -> Vec<(i64, NaiveDate, NaiveDate)> {
+    let (mut out, mut cur): (Vec<(i64, NaiveDate, NaiveDate)>, Option<(i64, NaiveDate, NaiveDate)>) = (vec![], None);
+    let mut d = first;
+    while d <= last {
+        if studied.contains(&d) {
+            cur = Some(cur.map_or((1, d, d), |c| (c.0 + 1, c.1, d)));
+        } else if !skip.contains(&d) {
+            out.extend(cur.take());
+        }
+        d = d.succ_opt().unwrap();
+    }
+    out.extend(cur);
+    out
+}
+
+/// A warm word for the year's rhythm, never its size: the first rule that fits (recap.label).
+fn recap_label(year: i32, studied: &[NaiveDate], last: NaiveDate, first_ever: Option<NaiveDate>,
+               streak: Option<(i64, NaiveDate, NaiveDate)>, skip: &HashSet<NaiveDate>, off: &HashSet<NaiveDate>) -> Value {
+    if studied.is_empty() {
+        return json!({ "key": "quiet" });
+    }
+    // away two weeks or more (days a streak passes over not counted), then back nine days in ten
+    let away: Vec<(NaiveDate, NaiveDate)> = studied
+        .windows(2)
+        .filter_map(|w| {
+            let gap = days_between(w[0], w[1]) - 1;
+            let passed = (1..=gap).filter(|k| skip.contains(&(w[0] + chrono::Duration::days(*k)))).count() as i64;
+            (gap > 0 && gap - passed >= 14).then_some((w[0], w[1]))
+        })
+        .collect();
+    if let (Some(&(_, back)), Some(s)) = (away.last(), streak) {
+        if s.0 >= 30 && s.2 >= last - chrono::Duration::days(1) {
+            let span = days_between(back, last) + 1;
+            if studied.iter().filter(|d| **d >= back).count() as f64 >= 0.9 * span as f64 {
+                return json!({ "key": "comeback", "month": back.month0() });
+            }
+        }
+    }
+    if let Some(first) = first_ever.filter(|f| f.year() == year && days_between(*f, last) < 90) {
+        return json!({ "key": "new", "date": iso(first), "days": studied.len() });
+    }
+    let n = studied.len();
+    let seen: HashSet<NaiveDate> = studied.iter().copied().collect();
+    let span = days_between(studied[0], last) + 1
+        - off.iter().filter(|d| **d >= studied[0] && **d <= last && !seen.contains(d)).count() as i64;
+    if n >= 7 && n as f64 >= 0.8 * span as f64 {
+        return json!({ "key": "steady" });
+    }
+    let mut by_weekday = [0usize; 7];
+    for d in studied {
+        by_weekday[d.weekday().num_days_from_monday() as usize] += 1;
+    }
+    by_weekday.sort();
+    if n >= 12 && (by_weekday[4] + by_weekday[5] + by_weekday[6]) as f64 >= 0.85 * n as f64 {
+        return json!({ "key": "weekly" });
+    }
+    let mut by_month = [0usize; 12];
+    for d in studied {
+        by_month[d.month0() as usize] += 1;
+    }
+    // (the first of the busiest months, as Python's max)
+    let top = (0..12).fold(0, |best, m| if by_month[m] > by_month[best] { m } else { best });
+    if by_month[top] >= 7 && by_month[top] as f64 >= n as f64 / 3.0 {
+        return json!({ "key": "season", "month": top, "days": by_month[top] });
+    }
+    json!({ "key": if n >= 3 { "patient" } else { "quiet" } })
+}
+
+/// The year in numbers, from its days up to `last` (recap.numbers).
+#[allow(clippy::too_many_arguments)]
+fn recap_numbers(year: i32, reviews: &BTreeMap<NaiveDate, i64>, seconds: &BTreeMap<NaiveDate, i64>, trees: &[Tree],
+                 skip: &HashSet<NaiveDate>, last: NaiveDate, animals: &[(String, NaiveDate)], off: &HashSet<NaiveDate>)
+                 -> Map<String, Value> {
+    let start = NaiveDate::from_ymd_opt(year, 1, 1).unwrap();
+    let end = NaiveDate::from_ymd_opt(year, 12, 31).unwrap().min(last);
+    let days: BTreeMap<NaiveDate, i64> = reviews.range(start..=end).filter(|(_, n)| **n > 0).map(|(d, n)| (*d, *n)).collect();
+    let studied: Vec<NaiveDate> = days.keys().copied().collect();
+    let (from, to) = (iso(start), iso(end));
+    let grown: Vec<&Tree> = trees
+        .iter()
+        .filter(|t| t["date"].as_str().is_some_and(|d| d >= from.as_str() && d <= to.as_str()))
+        .collect();
+    let (mut months, mut month_days) = ([0i64; 12], [0i64; 12]);
+    for (d, n) in &days {
+        months[d.month0() as usize] += n;
+        month_days[d.month0() as usize] += 1;
+    }
+    // (the busiest, the earliest of those)
+    let best_day = days.iter().fold(None, |best: Option<(NaiveDate, i64)>, (d, n)| match best {
+        Some(b) if b.1 >= *n => Some(b),
+        _ => Some((*d, *n)),
+    });
+    let best_month = (!studied.is_empty()).then(|| (0..12).fold(0, |b, m| if months[m] > months[b] { m } else { b }));
+    let studied_set: HashSet<NaiveDate> = studied.iter().copied().collect();
+    let streaks = if studied.is_empty() { vec![] } else { recap_runs(&studied_set, skip, start, end) };
+    let best = streaks.iter().fold(None, |b: Option<(i64, NaiveDate, NaiveDate)>, r| match b {
+        Some(b) if b.0 >= r.0 => Some(b),
+        _ => Some(*r),
+    });
+    let first_ever = reviews.iter().find(|(_, n)| **n > 0).map(|(d, _)| *d);
+    let mut animals: Vec<&(String, NaiveDate)> = animals
+        .iter()
+        .filter(|(k, d)| *d >= start && *d <= end && !NOT_ANIMALS.contains(&k.as_str()))
+        .collect();
+    animals.sort_by(|a, b| (a.1, &a.0).cmp(&(b.1, &b.0)));
+    let mut out = Map::new();
+    out.insert("year".into(), json!(year));
+    out.insert("last".into(), json!(iso(end)));
+    out.insert("first".into(), json!(studied.first().map(|d| iso(*d))));
+    out.insert("studied".into(), json!(studied.len()));
+    out.insert("reviews".into(), json!(days.values().sum::<i64>()));
+    out.insert("seconds".into(), json!(seconds.range(start..=end).map(|(_, s)| s).sum::<i64>()));
+    out.insert("newCards".into(), json!(grown.iter().map(|t| t["n"].as_i64().unwrap_or(0)).sum::<i64>()));
+    out.insert("trees".into(), json!(grown.len()));
+    out.insert("bestDay".into(), json!(best_day.map(|(d, n)| json!([iso(d), n]))));
+    out.insert("bestMonth".into(), json!(best_month.map(|m| json!([m, months[m], month_days[m]]))));
+    out.insert("bestStreak".into(), json!(best.map(|b| json!([b.0, iso(b.1), iso(b.2)]))));
+    out.insert("months".into(), json!(months));
+    out.insert("short".into(), json!(studied.len() < RECAP_SHORT_UNDER));
+    out.insert("label".into(), recap_label(year, &studied, end, first_ever, streaks.last().copied(), skip, off));
+    out.insert("animals".into(), json!(animals.iter().map(|(k, d)| json!({ "key": k, "date": iso(*d) })).collect::<Vec<_>>()));
+    out
+}
+
+/// The decks whose every card was learned in `year` (recap.finished): `rows` (deck id, cards, new
+/// cards left, the newest first answer as a revlog id) from load_deck_firsts, `names` each normal
+/// deck's, `excluded` the decks left out. A deck counts with its subdecks; one whose parent is
+/// finished too is said once, as the parent. Oldest first.
+fn recap_finished(rows: &[(i64, i64, i64, Option<i64>)], names: &[(i64, String)], year: i32,
+                  date_of_ms: &dyn Fn(i64) -> NaiveDate, excluded: &HashSet<i64>) -> Vec<Value> {
+    // name -> [cards, new cards left, the newest first answer, a subdeck left out]
+    let mut whole: HashMap<String, (i64, i64, Option<i64>, bool)> = HashMap::new();
+    let prefixes = |name: &str| -> Vec<String> {
+        let parts: Vec<&str> = name.split("::").collect();
+        (1..=parts.len()).map(|k| parts[..k].join("::")).collect()
+    };
+    for (did, name) in names {
+        for p in prefixes(name) {
+            let w = whole.entry(p).or_insert((0, 0, None, false));
+            if excluded.contains(did) {
+                w.3 = true;
+            }
+        }
+    }
+    let name_of: HashMap<i64, &String> = names.iter().map(|(d, n)| (*d, n)).collect();
+    let own: HashMap<i64, (i64, i64, Option<i64>)> = rows.iter().map(|r| (r.0, (r.1, r.2, r.3))).collect();
+    for (did, (n, left, last)) in &own {
+        let Some(name) = name_of.get(did) else { continue };
+        for p in prefixes(name) {
+            let w = whole.get_mut(&p).unwrap();
+            w.0 += n;
+            w.1 += left;
+            if let Some(l) = last.filter(|l| w.2.is_none_or(|b| *l > b)) {
+                w.2 = Some(l);
+            }
+        }
+    }
+    let done: HashMap<&String, NaiveDate> =
+        whole.iter().filter(|(_, w)| w.0 > 0 && w.1 == 0 && w.2.is_some()).map(|(n, w)| (n, date_of_ms(w.2.unwrap()))).collect();
+    let ids: HashMap<&String, i64> = names.iter().map(|(d, n)| (n, *d)).collect();
+    let mut kids: HashMap<String, Vec<&String>> = HashMap::new();
+    for (n, w) in &whole {
+        if let (Some((parent, _)), true) = (n.rsplit_once("::"), w.0 > 0) {
+            kids.entry(parent.to_string()).or_default().push(n);
+        }
+    }
+    let said_whole = |name: &String| {
+        let parts = kids.get(name).map_or(&[][..], |v| &v[..]);
+        let mine = ids.get(name).and_then(|d| own.get(d));
+        parts.iter().all(|d| done.get(*d).is_some_and(|dd| dd.year() == year))
+            && !(!parts.is_empty()
+                && mine.is_some_and(|m| m.0 > 0 && !m.2.is_some_and(|l| date_of_ms(l).year() == year)))
+    };
+    let out: Vec<(&String, NaiveDate, i64)> = names
+        .iter()
+        .map(|(_, n)| n)
+        .filter(|n| {
+            done.get(n).is_some_and(|d| d.year() == year) && whole[*n].0 >= FINISHED_LEAST_CARDS && !whole[*n].3 && said_whole(n)
+        })
+        .map(|n| (n, done[n], whole[n].0))
+        .collect();
+    let said: HashSet<&String> = out.iter().map(|x| x.0).collect();
+    let mut kept: Vec<&(&String, NaiveDate, i64)> = out
+        .iter()
+        .filter(|x| {
+            let parts: Vec<&str> = x.0.split("::").collect();
+            !(1..parts.len()).any(|k| said.contains(&parts[..k].join("::")))
+        })
+        .collect();
+    // (each by its own name, but where two would read the same: by as much of its path as tells them apart)
+    let mut tails: HashMap<String, usize> = HashMap::new();
+    for x in &kept {
+        let parts: Vec<&str> = x.0.split("::").collect();
+        for k in 1..=parts.len() {
+            *tails.entry(parts[parts.len() - k..].join("::")).or_default() += 1;
+        }
+    }
+    let short = |n: &str| {
+        let parts: Vec<&str> = n.split("::").collect();
+        (1..=parts.len()).map(|k| parts[parts.len() - k..].join("::")).find(|t| tails[t] == 1).unwrap_or(n.to_string())
+    };
+    kept.sort_by(|a, b| (a.1, a.0).cmp(&(b.1, b.0)));
+    kept.iter().map(|(n, d, c)| json!({ "name": short(n), "full": n, "date": iso(*d), "cards": c })).collect()
+}
+
+/// Each normal deck's own cards (by home deck): (deck, cards, new cards left, the newest of their
+/// first answers from `since` ms on) (study_log.load_deck_firsts).
+fn load_deck_firsts(col: &Collection, in_decks: &str, since: i64) -> Result<Vec<(i64, i64, i64, Option<i64>)>> {
+    let firsts = format!(
+        "select cid, min(id) as first from revlog r where id >= ?1 and {ANSWERED} group by cid \
+         having not exists (select 1 from revlog o where o.cid = r.cid and o.id < ?1 and o.ease > 0 and o.type in (0, 1, 2, 3))"
+    );
+    let mut st = col.storage.db().prepare(&format!(
+        "select coalesce(nullif(c.odid, 0), c.did), count(), sum(c.type = 0), max(f.first) from cards c \
+         left join ({firsts}) f on f.cid = c.id where not (c.type = 0 and c.queue = -1){in_decks} group by 1"
+    ))?;
+    let mut rows = st.query([since])?;
+    let mut out = Vec::new();
+    while let Some(r) = rows.next()? {
+        out.push((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?));
+    }
+    Ok(out)
+}
+
+/// What the deck list needs for the year's recap, or None outside its window or for a year with
+/// no day studied (recap.for_page). `day_reviews` and `day_time` the heatmap's days (the whole
+/// record), `own_days` the forest's own, `trees` the forest's now, `planted` as the study grew
+/// them (before an asteroid took any), `free` the days a streak passes over.
+#[allow(clippy::too_many_arguments)]
+fn recap(col: &mut Collection, at: Moment, memory: &Value, day_reviews: &HashMap<i64, i64>, day_time: &HashMap<i64, i64>,
+         own_days: &HashMap<i64, i64>, trees: &[Tree], planted: &[Tree], visitors: &[Value], free: &HashSet<i64>,
+         week_start: i64, scope: &Scope) -> Result<Option<Value>> {
+    let today = day_date(0, at.cutoff);
+    let Some(year) = recap_year_for(today) else { return Ok(None) };
+    let date_of = |ago: i64| day_date(ago, at.cutoff);
+    let reviews: BTreeMap<NaiveDate, i64> = day_reviews.iter().filter(|(_, n)| **n > 0).map(|(a, n)| (date_of(*a), *n)).collect();
+    if !reviews.keys().any(|d| d.year() == year) {
+        return Ok(None); // (nothing studied that year: nothing to look back on)
+    }
+    let seconds: BTreeMap<NaiveDate, i64> = day_time.iter().map(|(a, s)| (date_of(*a), *s)).collect();
+    let skip: HashSet<NaiveDate> = free.iter().map(|a| date_of(*a)).collect();
+    // the animals whose milestone the history dates (recap.earned: no recorded day to fall back on)
+    let bare: Vec<Value> = visitors.iter().map(|v| json!({ "key": v["key"] })).collect();
+    let animals: Vec<(String, NaiveDate)> = animal_days(&bare, trees, own_days, at.today)
+        .iter()
+        .filter_map(|a| Some((a["key"].as_str()?.to_string(), date_of(a["ago"].as_i64()?))))
+        .collect();
+    let mut out = recap_numbers(year, &reviews, &seconds, planted, &skip, today, &animals, &HashSet::new());
+    // the heatmap of the year, By year: its days to the year's end (or today)
+    let start = NaiveDate::from_ymd_opt(year, 1, 1).unwrap();
+    let last = NaiveDate::parse_from_str(out["last"].as_str().unwrap(), "%Y-%m-%d").unwrap();
+    let (shift, span) = (days_between(last, today), days_between(start, last));
+    let mut frees: Vec<i64> = free.iter().map(|a| a - shift).filter(|a| (0..=span).contains(a)).collect();
+    frees.sort();
+    out.insert("calendar".into(), json!({
+        "view": "by_year", "shadeBy": "reviews", "weekStart": week_start, "start": iso(start),
+        "days": (0..=span).map(|i| reviews.get(&(start + chrono::Duration::days(i))).copied().unwrap_or(0)).collect::<Vec<_>>(),
+        "due": [], "planted": [], "animals": [], "ponds": [], "marks": [], "gone": [], "browse": false,
+        "free": frees.iter().map(|a| json!([a, a])).collect::<Vec<_>>(), "daysOff": [],
+    }));
+    // the decks learned to their last card that year
+    let names = col.get_all_normal_deck_names(false)?.into_iter().map(|(d, n)| (d.0, n)).collect::<Vec<_>>();
+    let firsts_from = (at.cutoff - (days_between(start, today) + 1) * DAY_SECS) * 1000;
+    let rows = load_deck_firsts(col, &scope.in_decks, firsts_from)?;
+    let excluded: HashSet<i64> = scope.excluded.iter().copied().collect();
+    let date_of_ms = |ms: i64| day_date((at.cutoff - 1 - ms / 1000).div_euclid(DAY_SECS), at.cutoff);
+    out.insert("finished".into(), json!(recap_finished(&rows, &names, year, &date_of_ms, &excluded)));
+    // in December the year so far; answered then, its card comes back once in January (recap.entry)
+    let early = year == today.year();
+    let was = memory["recap"][year.to_string()].as_str().unwrap_or("");
+    let entry = if was.is_empty() || (was.ends_with(RECAP_EARLY) && !early) { "card" } else { "link" };
+    out.insert("early".into(), json!(early));
+    out.insert("entry".into(), json!(entry));
+    Ok(Some(Value::Object(out)))
+}
+
+/// The year's card answered: "opened" or "dismissed", in December (`early`) or once the year was
+/// over; opened stays opened (recap.answer).
+pub fn answer_recap(memory: &mut Value, year: i64, how: &str, early: bool) {
+    if !memory.is_object() {
+        *memory = json!({});
+    }
+    if !memory["recap"].is_object() {
+        memory["recap"] = json!({});
+    }
+    let key = year.to_string();
+    let was = memory["recap"][&key].as_str().unwrap_or("").to_string();
+    if was != "opened" && !(early && was == format!("opened{RECAP_EARLY}")) {
+        memory["recap"][&key] = json!(format!("{how}{}", if early { RECAP_EARLY } else { "" }));
+    }
+}
+
+// the weathers kept (scene.WEATHERS)
+const WEATHERS: [&str; 8] = ["clear", "cloudy", "fog", "rain", "storm", "snow", "deep_winter", "after_rain"];
+
+/// Today's scenery, and its weather while it is the real sky's, kept for next year's recap in the
+/// collection's config, one key a month, so it syncs (year_log.record). Writes only what is new.
+fn record_day(col: &mut Collection, today: NaiveDate, scenery: &str, mood: &Value) -> Result<()> {
+    let key = format!("memoryForestDays.{:04}-{:02}", today.year(), today.month());
+    let kept: Option<Vec<u8>> = col
+        .storage
+        .db()
+        .query_row("select val from config where key = ?1", [&key], |r| r.get(0))
+        .ok();
+    let mut month = kept
+        .and_then(|v| serde_json::from_slice::<Value>(&v).ok())
+        .filter(Value::is_object)
+        .unwrap_or_else(|| json!({}));
+    let day = today.day().to_string();
+    let was = month.get(&day).filter(|v| v.is_object()).cloned().unwrap_or_else(|| json!({}));
+    let mut seen: Vec<Value> = was["w"].as_array().cloned().unwrap_or_default();
+    let weather = mood["weather"].as_str().unwrap_or("");
+    if mood["source"] == "real" && WEATHERS.contains(&weather) && !seen.contains(&json!(weather)) {
+        seen.push(json!(weather));
+    }
+    let mut now = was.clone();
+    now["s"] = json!(scenery);
+    if !seen.is_empty() {
+        now["w"] = json!(seen);
+    }
+    if now == was {
+        return Ok(());
+    }
+    month[&day] = now;
+    col.set_config_json(&key, &month, false)?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1922,14 +2500,32 @@ mod tests {
     fn strikes_and_fire() {
         // studied until 6 days ago, away 5 to 3 days ago, back since: one strike, at 5
         let review: HashSet<i64> = [0, 1, 2, 6, 7, 8].into_iter().collect();
-        assert_eq!(strikes(&review), vec![5]);
+        assert_eq!(strikes(&review, 1), vec![5]);
+        // Customize: on the third day missed, so 3 days ago; none for a run of four
+        assert_eq!(strikes(&review, 3), vec![3]);
+        assert_eq!(strikes(&review, 4), Vec::<i64>::new());
         // three days away: a fire, healing for the 3 days studied since
-        let fire = fire_state(&review).unwrap();
+        let fire = fire_state(&review, FIRE_FROM, FIRE_HEAL_DAYS).unwrap();
         assert_eq!((fire.share, fire.healed, fire.missed, fire.began), (FIRE_PER_DAY, 3, 3, Some(5)));
+        // ... out after 3 days of study, when Customize says so (today the day it went out)
+        assert!(fire_state(&review, FIRE_FROM, 3).unwrap().out);
         // two days missed, today not studied yet: smoke, no fire
         let smoke: HashSet<i64> = [3, 4, 5].into_iter().collect();
-        assert!(fire_state(&smoke).is_none());
+        assert!(fire_state(&smoke, FIRE_FROM, FIRE_HEAL_DAYS).is_none());
         assert_eq!(missed_now(&smoke), 3);
+        // the asteroid on its way: two days of a grace of three missed (today counted)
+        let doom = merciless(&[], &[2, 3].into_iter().collect(), &HashSet::new(), 3).doom.unwrap();
+        assert_eq!(doom, json!({ "missed": 2, "grace": 3, "left": 1 }));
+    }
+
+    #[test]
+    fn customize_rules() {
+        let r = Rules::of("wild", &json!({ "crows": false, "fire_from": 2, "strike_after": 5, "grass_after": 99 }));
+        // (Merciless's strikes are no use on Wild, and 99 days is out of range)
+        assert_eq!(r, Rules { crows: false, fire_from: 2, ..Rules::own("wild") });
+        assert_eq!(r.custom("wild"), json!({ "crows": false, "fire_from": 2 }));
+        assert_eq!(Rules::of("peaceful", &json!({ "fire_heal": 3, "grass": true })).grass, true);
+        assert_eq!(Rules::of("merciless", &json!({ "strike_after": 2.5 })).strike_after, 1);
     }
 
     #[test]
