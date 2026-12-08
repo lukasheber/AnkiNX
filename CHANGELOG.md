@@ -8,6 +8,25 @@ features are still arriving). The version lives in `VERSION`: the `.nro`
 How to release: update `VERSION` and the crate version, add a section here,
 build, then commit and tag (`git tag v0.2.0`).
 
+## 0.12.5 (2026-12-08)
+
+A smoother start and easier-to-read deck lists.
+
+### Changed
+
+- **A smooth start.** AnkiNX shows a loading screen until the deck list,
+  its counts and the forest are ready, then fades it in, instead of the
+  list jumping into place. The opening sync runs behind it, and its
+  messages appear once the list is up.
+- **Easier-to-read counts.** Over a forest, deck names, the New, Learn and
+  Due counts and the status line get a soft shadow, and the column colours
+  are adjusted to stand out on every scenery.
+
+### Fixed
+
+- **Menus no longer show battery, Wi-Fi and clock** in their corner, for
+  example when choosing the forest's scenery.
+
 ## 0.12.4 (2026-12-08)
 
 A faster study screen and forest, and a security update.
