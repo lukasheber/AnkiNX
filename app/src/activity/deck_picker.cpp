@@ -720,10 +720,8 @@ void DeckPickerActivity::growForest()
     brls::async([this, scenery] {
         try
         {
-            std::string data = forest::grow(*scenery);
-            int trees        = forest::treeCount(data);
-            forest::Recap recap = forest::recapOf(data);
-            brls::sync([this, data, trees, recap] {
+            forest::Grown grown = forest::grow(*scenery);
+            brls::sync([this, data = std::move(grown.data), trees = grown.trees, recap = grown.recap] {
                 forestData = data;
                 forest->show(data);
                 forestLabel->setText(brls::getStr(trees == 1 ? "ankinx/forest/trees_one" : "ankinx/forest/trees_other",

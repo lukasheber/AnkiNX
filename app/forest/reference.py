@@ -151,7 +151,8 @@ def expected(db: DB, cutoff: int, today: int, now: float, nature: str, excluded:
     free_runs = study_log.load_free_days(db, cutoff, None, excluded)
     free = set()
     for older, newer in free_runs:
-        free |= set(range(older, newer + 1))
+        # (runs are [older, newer] in days ago: older >= newer; payload._free_days)
+        free |= set(range(newer, older + 1))
     kept = trees_since is None
     streak_days = set(rows.day_reviews) if kept else set(study_log.load_day_reviews(db, cutoff, None, excluded, None))
     streak, longest = forest_data._streaks(streak_days, frozenset(free))

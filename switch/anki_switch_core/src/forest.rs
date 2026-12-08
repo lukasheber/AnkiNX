@@ -37,7 +37,9 @@ const DAY_SECS: i64 = 86400;
 const ANSWERED: &str = "ease > 0 and type in (0, 1, 2, 3)";
 // An answer in a filtered deck that doesn't reschedule (a preview): real work, but it plants and
 // dates no tree, and says nothing about when a card is due. The v3 scheduler logs it as type 3 with
-// factor 0, and its delay as a negative lastIvl (study_log.PREVIEW).
+// factor 0, and its delay as a negative lastIvl (study_log.PREVIEW). (load_free_days checks the
+// same in Rust; the SQL form is for its reference in the tests.)
+#[cfg_attr(not(test), allow(dead_code))]
 const PREVIEW: &str = "(type = 3 and (lastIvl < 0 or factor = 0))";
 // an answer that can plant or date a tree (study_log.TREE_ANSWER, and on the review log as r)
 const TREE_ANSWER: &str = "ease > 0 and type in (0, 1, 2, 3) and not (type = 3 and (lastIvl < 0 or factor = 0))";
@@ -522,6 +524,7 @@ pub fn page(col: &mut Collection, at: Moment, look: &Look, opts: &Options, memor
 
 /// What the forest is worked out from, in short: the same until the day, the
 /// scenery, or the collection's reviews, cards or notes change.
+/// (It reads three whole tables: see [modified] for the quick check first.)
 pub fn key(col: &Collection, at: Moment, look: &Look) -> Result<String> {
     let db = col.storage.db();
     let (reviews, newest): (i64, Option<i64>) =
@@ -533,6 +536,14 @@ pub fn key(col: &Collection, at: Moment, look: &Look) -> Result<String> {
         "{} {} {} {} {} {} | {reviews} {newest:?} {cards} {cards_mod:?} {notes_mod:?}",
         at.cutoff, look.environment, look.landscape, look.landmark, look.weather, look.time
     ))
+}
+
+/// The collection's modification time: rslib moves it with every change it saves (reviews,
+/// edits, but also choosing a deck or folding one: changes the forest doesn't grow from; undo
+/// puts back the time from before). The same time: the same collection, so the same forest,
+/// without reading the tables [key] reads.
+pub fn modified(col: &Collection) -> Result<i64> {
+    Ok(col.storage.db().query_row("select mod from col", [], |r| r.get(0))?)
 }
 
 /// The moment the collection is at now.
@@ -674,48 +685,74 @@ fn load_cured(col: &Collection, cutoff: i64, days: i64, in_decks: &str) -> Resul
 
 /// The days with no review and nothing due, which a streak passes over
 /// (study_log.load_free_days, for the whole collection).
+///
+/// Each review leaves its card due from its due day until the card's next review (or today, for
+/// a card still in learning or review). One pass over the log, oldest first, keeping each card's
+/// latest entry: the same spans as SQL's `lead() over (partition by cid order by id)`, which sorts
+/// the whole log (half the forest's time on a big collection; load_free_days_sql in the tests).
 fn load_free_days(col: &Collection, cutoff: i64, only: &str) -> Result<HashSet<i64>> {
     let db = col.storage.db();
-    let day = format!("(({cutoff} - 1 - id / 1000) / {DAY_SECS})");
-    let spans = format!(
-        "select cid, {day} as d, case when ivl > 0 then {day} - ivl \
-         when ivl < 0 then ({cutoff} - 1 - id / 1000 + ivl) / {DAY_SECS} end as due_on, \
-         lead({day}) over (partition by cid order by id) as next from revlog not indexed \
-         where id < {} and not {PREVIEW}{only}",
-        cutoff * 1000
-    );
-    let oldest: Option<i64> = db.query_row(
-        &format!("select max({day}) from revlog where id < ?1 and not {PREVIEW}{only}"),
-        [cutoff * 1000],
-        |r| r.get(0),
-    )?;
-    let Some(oldest) = oldest else { return Ok(HashSet::new()) };
+    let day = |id: i64| (cutoff - 1 - id / 1000) / DAY_SECS;
+    let mut active = HashSet::new();
+    {
+        let mut st = db.prepare("select id from cards where queue in (1, 2, 3)")?;
+        let mut rows = st.query([])?;
+        while let Some(r) = rows.next()? {
+            active.insert(r.get::<_, i64>(0)?);
+        }
+    }
     let mut studied = HashSet::new();
+    let mut oldest: Option<i64> = None;
+    // each card's latest entry so far: the day its card fell due (None: no interval)
+    let mut latest: HashMap<i64, Option<i64>> = HashMap::new();
+    // (due day, the day after the next review): -1 for none, 0 for still due today
+    let mut spans: Vec<(i64, i64)> = Vec::new();
     {
         let mut st = db.prepare(&format!(
-            "select distinct {day} from revlog where {ANSWERED} and id < ?1{only}"
+            "select id, cid, ivl, ease, type, lastIvl, factor from revlog where id < ?1{only} order by id"
         ))?;
         let mut rows = st.query([cutoff * 1000])?;
         while let Some(r) = rows.next()? {
-            studied.insert(r.get::<_, i64>(0)?);
+            let (id, cid, ivl, ease, kind): (i64, i64, i64, i64, i64) = (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?);
+            let (last_ivl, factor): (i64, i64) = (r.get(5)?, r.get(6)?);
+            let d = day(id);
+            // (ANSWERED)
+            if ease > 0 && (0..=3).contains(&kind) {
+                studied.insert(d);
+            }
+            // (PREVIEW: neither a span nor the end of one)
+            if kind == 3 && (last_ivl < 0 || factor == 0) {
+                continue;
+            }
+            oldest = Some(oldest.map_or(d, |o| o.max(d)));
+            let due_on = match ivl {
+                i if i > 0 => Some(d - i),
+                i if i < 0 => Some((cutoff - 1 - id / 1000 + i) / DAY_SECS),
+                _ => None,
+            };
+            if let Some(Some(previous)) = latest.insert(cid, due_on) {
+                spans.push((previous, d + 1));
+            }
         }
     }
-    let ranges = format!(
-        "select min(due_on, {oldest}) as older, case when next is not null then next + 1 \
-         when cid in (select id from cards where queue in (1, 2, 3)) then 0 else -1 end as newer from ({spans}) \
-         where due_on is not null"
-    );
+    for (cid, due_on) in latest {
+        if let Some(due_on) = due_on {
+            spans.push((due_on, if active.contains(&cid) { 0 } else { -1 }));
+        }
+    }
+    let Some(oldest) = oldest else { return Ok(HashSet::new()) };
+    let mut ranges: HashMap<(i64, i64), i64> = HashMap::new();
+    for (due_on, newer) in spans {
+        let older = due_on.min(oldest);
+        if older >= newer.max(0) {
+            *ranges.entry((older, newer)).or_insert(0) += 1;
+        }
+    }
     let mut due = vec![0i64; oldest as usize + 2];
     let mut after: Vec<i64> = studied.iter().copied().collect();
     after.sort();
-    let mut st = db.prepare(&format!(
-        "select older, newer, count() from ({ranges}) where older >= max(newer, 0) group by 1, 2"
-    ))?;
-    let mut rows = st.query([])?;
-    while let Some(r) = rows.next()? {
-        let older: i64 = r.get(0)?;
-        let mut newer: i64 = r.get(1)?;
-        let n: i64 = r.get(2)?;
+    for ((older, newer), n) in ranges {
+        let mut newer = newer;
         if newer < 0 {
             // due until the first day studied on or after its due day
             let at = after.partition_point(|&d| d <= older);
@@ -2382,11 +2419,20 @@ fn recap(col: &mut Collection, at: Moment, memory: &Value, day_reviews: &HashMap
     out.insert("finished".into(), json!(recap_finished(&rows, &names, year, &date_of_ms, &excluded)));
     // in December the year so far; answered then, its card comes back once in January (recap.entry)
     let early = year == today.year();
-    let was = memory["recap"][year.to_string()].as_str().unwrap_or("");
-    let entry = if was.is_empty() || (was.ends_with(RECAP_EARLY) && !early) { "card" } else { "link" };
     out.insert("early".into(), json!(early));
-    out.insert("entry".into(), json!(entry));
+    out.insert("entry".into(), json!(recap_entry(memory, year as i64, early)));
     Ok(Some(Value::Object(out)))
+}
+
+/// How the year's recap is offered (recap.entry): as a card until its card is answered, then as a
+/// link; answered in December (the year so far), the card comes back once the year is over.
+pub fn recap_entry(memory: &Value, year: i64, early: bool) -> &'static str {
+    let was = memory["recap"][year.to_string()].as_str().unwrap_or("");
+    if was.is_empty() || (was.ends_with(RECAP_EARLY) && !early) {
+        "card"
+    } else {
+        "link"
+    }
 }
 
 /// The year's card answered: "opened" or "dismissed", in December (`early`) or once the year was
@@ -2447,6 +2493,197 @@ mod tests {
 
     fn days(v: &[i64]) -> HashSet<i64> {
         v.iter().copied().collect()
+    }
+
+    /// load_free_days as it was, in SQL (a window function over the whole log): what the
+    /// one-pass version must give.
+    fn load_free_days_sql(col: &Collection, cutoff: i64, only: &str) -> Result<HashSet<i64>> {
+        let db = col.storage.db();
+        let day = format!("(({cutoff} - 1 - id / 1000) / {DAY_SECS})");
+        let spans = format!(
+            "select cid, {day} as d, case when ivl > 0 then {day} - ivl \
+             when ivl < 0 then ({cutoff} - 1 - id / 1000 + ivl) / {DAY_SECS} end as due_on, \
+             lead({day}) over (partition by cid order by id) as next from revlog not indexed \
+             where id < {} and not {PREVIEW}{only}",
+            cutoff * 1000
+        );
+        let oldest: Option<i64> = db.query_row(
+            &format!("select max({day}) from revlog where id < ?1 and not {PREVIEW}{only}"),
+            [cutoff * 1000],
+            |r| r.get(0),
+        )?;
+        let Some(oldest) = oldest else { return Ok(HashSet::new()) };
+        let mut studied = HashSet::new();
+        {
+            let mut st = db.prepare(&format!("select distinct {day} from revlog where {ANSWERED} and id < ?1{only}"))?;
+            let mut rows = st.query([cutoff * 1000])?;
+            while let Some(r) = rows.next()? {
+                studied.insert(r.get::<_, i64>(0)?);
+            }
+        }
+        let ranges = format!(
+            "select min(due_on, {oldest}) as older, case when next is not null then next + 1 \
+             when cid in (select id from cards where queue in (1, 2, 3)) then 0 else -1 end as newer from ({spans}) \
+             where due_on is not null"
+        );
+        let mut due = vec![0i64; oldest as usize + 2];
+        let mut after: Vec<i64> = studied.iter().copied().collect();
+        after.sort();
+        let mut st = db.prepare(&format!("select older, newer, count() from ({ranges}) where older >= max(newer, 0) group by 1, 2"))?;
+        let mut rows = st.query([])?;
+        while let Some(r) = rows.next()? {
+            let older: i64 = r.get(0)?;
+            let mut newer: i64 = r.get(1)?;
+            let n: i64 = r.get(2)?;
+            if newer < 0 {
+                let at = after.partition_point(|&d| d <= older);
+                newer = if at > 0 { after[at - 1] + 1 } else { 0 };
+                if newer > older {
+                    continue;
+                }
+            }
+            due[newer as usize] += n;
+            due[older as usize + 1] -= n;
+        }
+        let mut free = HashSet::new();
+        let mut level = 0;
+        for d in 0..=oldest {
+            level += due[d as usize];
+            if !studied.contains(&d) && level <= 0 {
+                free.insert(d);
+            }
+        }
+        Ok(free)
+    }
+
+    /// The recap's entry as the deck list's kept page is updated with when the card is answered
+    /// (api.rs forest_recap), rather than the forest worked out again: recap.entry's rules.
+    #[test]
+    fn recap_entry_follows_the_answer() {
+        let mut memory = json!({});
+        // not answered: a card, in December and in January
+        assert_eq!(recap_entry(&memory, 2026, true), "card");
+        assert_eq!(recap_entry(&memory, 2026, false), "card");
+        // dismissed in December: a link for the rest of it, the card once more in January
+        answer_recap(&mut memory, 2026, "dismissed", true);
+        assert_eq!(recap_entry(&memory, 2026, true), "link");
+        assert_eq!(recap_entry(&memory, 2026, false), "card");
+        // answered in January: a link from then on; other years untouched
+        answer_recap(&mut memory, 2026, "dismissed", false);
+        assert_eq!(recap_entry(&memory, 2026, false), "link");
+        assert_eq!(recap_entry(&memory, 2027, true), "card");
+        // opened stays opened (a later dismissal doesn't undo it)
+        let mut memory = json!({});
+        answer_recap(&mut memory, 2026, "opened", false);
+        answer_recap(&mut memory, 2026, "dismissed", false);
+        assert_eq!(memory["recap"]["2026"], "opened");
+        assert_eq!(recap_entry(&memory, 2026, false), "link");
+    }
+
+    /// The one-pass free days are the SQL version's, on a log with every kind of entry
+    /// (previews, unanswered, manual), intervals in seconds, none and in days, cards still
+    /// due and done with, a deck left out, and cutoffs in the past (later entries not seen).
+    #[test]
+    fn free_days_in_one_pass_match_the_sql() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut col = anki::collection::CollectionBuilder::new(dir.path().join("collection.anki2")).build().unwrap();
+        let basic = col.get_notetype_by_name("Basic").unwrap().unwrap();
+        let mut cards = Vec::new();
+        for (deck, n) in [("Kept", 60), ("Left out", 20)] {
+            let did = col.get_or_create_normal_deck(deck).unwrap().id;
+            for i in 0..n {
+                let mut note = basic.new_note();
+                note.set_field(0, format!("{deck} {i}")).unwrap();
+                col.add_note(&mut note, did).unwrap();
+            }
+        }
+        let left_out = col.get_deck_id("Left out").unwrap().unwrap();
+        {
+            let db = col.storage.db();
+            let mut st = db.prepare("select id from cards order by id").unwrap();
+            let mut rows = st.query([]).unwrap();
+            while let Some(r) = rows.next().unwrap() {
+                cards.push(r.get::<_, i64>(0).unwrap());
+            }
+        }
+        let cutoff = col.timing_today().unwrap().next_day_at.0;
+        let only = format!(" and cid not in (select id from cards c where coalesce(nullif(c.odid, 0), c.did) in ({}))", left_out.0);
+        let compare = |col: &Collection| -> usize {
+            let mut checked = 0;
+            for back in [0, 1, 40, 150, 299, 400] {
+                let at = cutoff - back * DAY_SECS;
+                for filter in ["", only.as_str()] {
+                    let mut a: Vec<_> = load_free_days(col, at, filter).unwrap().into_iter().collect();
+                    let mut b: Vec<_> = load_free_days_sql(col, at, filter).unwrap().into_iter().collect();
+                    a.sort();
+                    b.sort();
+                    assert_eq!(a, b, "{back} days back, filter {filter:?}");
+                    checked += b.len();
+                }
+            }
+            checked
+        };
+        // First a history with free days in it: one card studied 250 days ago, due again 100
+        // days later and studied that day, then not for months (due in the future); another
+        // studied 240 days ago, due 5 days later and studied 10 days later (overdue between).
+        {
+            let db = col.storage.db();
+            let at = |ago: i64| (cutoff - ago * DAY_SECS - 3600) * 1000;
+            for (id, cid, ivl) in [(at(250), cards[0], 100), (at(150), cards[0], 200), (at(240), cards[1], 5), (at(230), cards[1], 9)] {
+                db.execute(
+                    "insert into revlog (id, cid, usn, ease, ivl, lastIvl, factor, time, type) values (?1, ?2, 0, 3, ?3, 1, 2500, 5000, 1)",
+                    [id, cid, ivl],
+                )
+                .unwrap();
+            }
+            db.execute("update cards set queue = 2 where id = ?1", [cards[0]]).unwrap();
+        }
+        let free = load_free_days_sql(&col, cutoff, "").unwrap();
+        // Studied 250, 240, 230 and 150 days ago. Due: card 2 from 235 to 231 days ago (studied
+        // at 230), and again from 221 days ago until the next day studied (150; it is new now,
+        // so not due today). Card 1 is due in the future. Free: the rest, today included.
+        let expected: HashSet<i64> = (0..150).chain(222..230).chain(236..240).chain(241..250).collect();
+        assert_eq!(free, expected);
+        assert!(compare(&col) > 500);
+
+        // Then a busy, varied log on top.
+        let mut seed: u64 = 7;
+        let mut rand = |n: u64| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) % n
+        };
+        {
+            let db = col.storage.db();
+            // some cards in learning or review (still due), some suspended or new
+            for &cid in &cards {
+                let queue = [0, 1, 2, 3, -1, 2][rand(6) as usize];
+                db.execute("update cards set queue = ?1 where id = ?2", [queue, cid]).unwrap();
+            }
+            let mut used = HashSet::new();
+            for _ in 0..1500 {
+                let cid = cards[rand(cards.len() as u64) as usize] as i64;
+                let ago_secs = rand(300 * 86_400) as i64 - 86_400; // a day in the future too
+                // two long breaks: days with nothing studied (and, as cards come due, some free)
+                if (60..120).contains(&(ago_secs / 86_400)) || (180..260).contains(&(ago_secs / 86_400)) {
+                    continue;
+                }
+                let mut id = (cutoff - ago_secs) * 1000 + rand(1000) as i64;
+                while !used.insert(id) {
+                    id += 1;
+                }
+                let ivl = [-600, -60, 0, 1, 2, 3, 7, 10, 30, 90, 200][rand(11) as usize];
+                let kind = rand(6) as i64;
+                let ease = rand(5) as i64;
+                let last_ivl = [-600, 0, 1, 5, 30][rand(5) as usize];
+                let factor = [0, 2500][rand(2) as usize];
+                db.execute(
+                    "insert into revlog (id, cid, usn, ease, ivl, lastIvl, factor, time, type) values (?1, ?2, 0, ?3, ?4, ?5, ?6, 5000, ?7)",
+                    [id, cid, ease, ivl, last_ivl, factor, kind],
+                )
+                .unwrap();
+            }
+        }
+        compare(&col);
     }
 
     #[test]

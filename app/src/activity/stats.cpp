@@ -47,7 +47,7 @@ void StatsActivity::onContentAvailable()
             brls::async([this, scenery, token = alive] {
                 try
                 {
-                    std::string data = forest::grow(*scenery);
+                    std::string data = forest::grow(*scenery).data;
                     brls::sync([this, token, data] {
                         if (*token)
                             heatmap->setData(data);

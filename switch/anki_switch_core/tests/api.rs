@@ -243,6 +243,10 @@ fn study_flow() {
     assert_eq!(forest["trees"][0]["ago"], 0);
     assert_eq!(forest["trees"][0]["stage"], 0);
     assert_eq!(forest["mood"]["environment"], "natural");
+    // Asked again with nothing changed: the same page (kept, not worked out again).
+    let again = ok("forest", look.clone());
+    assert_eq!(again["trees"], forest["trees"]);
+    assert_eq!(again["stats"], forest["stats"]);
     assert_eq!(error_kind("forest", json!({})), "args");
     // Its deck left out (with its parent): no tree; the decks by their full names.
     let names = ok("deck_names", json!({}));
@@ -266,10 +270,15 @@ fn study_flow() {
     let card = ok("next_card", json!({}));
     assert_eq!(card["card_id"].as_i64().unwrap(), first_card);
     assert_eq!(card["counts"]["new"], 3);
+    // The forest follows (it is kept until the collection changes, and undo
+    // is a change, back to how it was before): no tree again.
+    assert_eq!(ok("forest", look.clone())["stats"]["trees"], 0);
     // Redo answers it again; undo once more for the checks below.
     assert_eq!(ok("redo", json!({}))["redone"], true);
     assert_eq!(ok("next_card", json!({}))["counts"]["new"], 2);
+    assert_eq!(ok("forest", look.clone())["stats"]["trees"], 1);
     assert_eq!(ok("undo", json!({}))["undone"], true);
+    assert_eq!(ok("forest", look.clone())["stats"]["trees"], 0);
     let card = ok("next_card", json!({}));
     assert_eq!(card["card_id"].as_i64().unwrap(), first_card);
     assert_eq!(error_kind("answer", json!({ "ease": 7 })), "args");
@@ -630,14 +639,26 @@ fn study_flow() {
     states["hard"]["normal"]["learning"]["scheduledSecs"] = json!(123 * 60);
     let set = ok("set_scheduling_states", json!({ "card_id": cid, "states": states }));
     let hard = set["buttons"][1].as_str().unwrap();
-    assert!(hard != card["buttons"][1] && hard.contains('h'), "{set}");
+    // A step that ends past the day's rollover (4:00) is a day, as Anki labels
+    // and schedules it: a run in the two hours before 4:00 sees that instead.
+    let now = chrono::Local::now();
+    let rollover = (now - chrono::Duration::hours(4)).date_naive().succ_opt().unwrap().and_hms_opt(4, 0, 0).unwrap();
+    let crosses = (rollover - now.naive_local()).num_minutes() < 123 + 5;
+    assert_ne!(hard, card["buttons"][1], "{set}");
+    if crosses {
+        assert_eq!(hard, "1d", "{set}");
+    } else {
+        assert!(hard.contains('h'), "{set}");
+    }
     ok("answer", json!({ "ease": 2 }));
     let done = ok("next_card", json!({}));
     assert_eq!(done["done"], true);
     // Due in 123 minutes (plus Anki's learning fuzz, up to 5), shown from
-    // when it comes within the learn-ahead limit (20 minutes).
-    let wait = done["congrats"]["secs_until_next_learn"].as_i64().unwrap();
-    assert!(((123 - 20) * 60..=(123 + 5 - 20) * 60).contains(&wait), "{done}");
+    // when it comes within the learn-ahead limit (20 minutes); tomorrow past the rollover.
+    if !crosses {
+        let wait = done["congrats"]["secs_until_next_learn"].as_i64().unwrap();
+        assert!(((123 - 20) * 60..=(123 + 5 - 20) * 60).contains(&wait), "{done}");
+    }
     // Turned off from deck options: FSRS doesn't do it (as in Anki), and the
     // code can only be removed here (undoably), not written.
     ok("set_deck_options", json!({ "deck_id": scheduled, "fsrs": true }));
