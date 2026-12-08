@@ -678,7 +678,7 @@ void DeckPickerActivity::pollRwkv()
                 {
                     // Presets set to RWKV, but it can't run here: FSRS
                     // schedules them, as on clients without RWKV.
-                    brls::Application::notify(status.value("reason", "") == "memory" ? "ankinx/decks/rwkv_off_memory"_i18n
+                    app::notify(status.value("reason", "") == "memory" ? "ankinx/decks/rwkv_off_memory"_i18n
                                                                                        : "ankinx/decks/rwkv_off"_i18n);
                 }
             });
