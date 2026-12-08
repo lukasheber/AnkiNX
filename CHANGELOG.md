@@ -8,6 +8,59 @@ features are still arriving). The version lives in `VERSION`: the `.nro`
 How to release: update `VERSION` and the crate version, add a section here,
 build, then commit and tag (`git tag v0.2.0`).
 
+## 0.13.2-fsrs7 (2026-12-08, experimental)
+
+The FSRS-7 edition catches up with the computer's FSRS-7 build 124, offers
+faster RWKV options when studying is slow, and has 0.12.4's faster study
+screen and forest.
+
+### Added
+
+- **Faster RWKV options when studying is slow.** With RWKV-Instant, if the
+  next card keeps waiting 1.5 s or more for RWKV after your answers, AnkiNX
+  explains why and offers to turn on **Precompute next card before this
+  card answer** in the deck's preset, then, if still slow, **Use faster,
+  approximate queue updates**, saying what each changes. Both are the
+  computer's own options and sync with the preset. **Settings › Study** can
+  turn the offer off.
+
+### Changed
+
+- **Follows FSRS-7 build 124.** As on the computer, **Precompute next card
+  before this card answer** is off by default, and RWKV reads your review
+  history faster when AnkiNX starts.
+- **Cards come sooner, and the forest is faster** (from 0.12.4).
+
+### Fixed
+
+- **Sync keeps FSRS consistent.** When the same card was reviewed on two
+  devices, sync now reconciles its FSRS memory, as on the computer.
+- **Security update** of the JSON library the backend uses.
+
+### Good to know
+
+- The first start with RWKV after updating takes longer, a few minutes on a
+  large collection: RWKV rebuilds its memory once.
+- For the same choices as on the computer, update the computer's FSRS-7
+  build to 124.
+
+## 0.12.4 (2026-12-08)
+
+A faster study screen and forest, and a security update.
+
+### Changed
+
+- **Cards come sooner.** After an answer, the next card no longer waits up
+  to a second for a background task to start.
+- **A faster forest.** The full-screen forest and the deck list's streak
+  and pace open faster on big collections, and choosing a deck no longer
+  regrows the forest.
+
+### Fixed
+
+- **A background task that fails no longer stops the others.**
+- **Security update** of the JSON library the backend uses.
+
 ## 0.13.1-fsrs7 (2026-12-06, experimental)
 
 The FSRS-7 edition gets 0.12.3's forest: Memory Forest 1.8, with the year's
