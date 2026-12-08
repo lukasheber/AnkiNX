@@ -143,7 +143,9 @@ fn rwkv_presets_from_the_desktop_run_on_the_console() {
             break;
         }
         // The preset's speed options, for the study screen's slowness offer.
-        assert_eq!(card["rwkv_instant"], json!({ "precompute": true, "approximate": false }), "{card}");
+        assert_eq!(card["rwkv_instant"]["precompute"], true, "{card}");
+        assert_eq!(card["rwkv_instant"]["approximate"], false, "{card}");
+        assert!(card["rwkv_instant"]["queue_ms"].is_u64(), "{card}");
         if ok("rwkv_refresh", json!({}))["refreshed"] == true {
             refreshed += 1;
         }
@@ -162,7 +164,7 @@ fn rwkv_presets_from_the_desktop_run_on_the_console() {
     ok("set_deck_options", json!({ "deck_id": 1, "values": { "rwkv_candidate_refresh": true } }));
     let card = ok("next_card", json!({}));
     if card["card_id"].is_i64() {
-        assert_eq!(card["rwkv_instant"], json!({ "precompute": true, "approximate": true }), "{card}");
+        assert_eq!(card["rwkv_instant"]["approximate"], true, "{card}");
     }
     assert_eq!(ok("rwkv_status", json!({}))["state"], "ready");
     ok("close", json!({}));

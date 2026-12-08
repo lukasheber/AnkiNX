@@ -53,7 +53,7 @@ class ReviewerActivity : public brls::Activity
     // A deck that uses RWKV, while its model state loads (next_card's
     // rwkv_loading): what it waits for; studying starts by itself once ready.
     void showRwkvWait(const anki::json& status);
-    // RWKV-Instant: after an answer, how long the next card took
+    // RWKV-Instant: after an answer, how long RWKV made the next card wait
     // (util/rwkv_speed); when slow, offer the preset option that helps.
     void checkRwkvSpeed();
     void offerRwkvSpeed(rwkv_speed::Offer offer, long averageMs);
@@ -165,6 +165,8 @@ class ReviewerActivity : public brls::Activity
     rwkv_speed::Watch rwkvSpeed;
     // When the last answer was given (its wait for the next card is timed).
     std::chrono::steady_clock::time_point answeredAt;
+    // When the last background re-score (rwkv_refresh) ended.
+    std::chrono::steady_clock::time_point refreshedAt;
     bool timingAnswer = false;
     // The answer timer: when the card was shown, and its tick chain.
     std::chrono::steady_clock::time_point shownAt;

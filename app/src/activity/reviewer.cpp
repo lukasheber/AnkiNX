@@ -425,8 +425,12 @@ void ReviewerActivity::loadNext()
                 {
                     anki::json refresh = anki::call("rwkv_refresh");
                     if (refresh.value("refreshed", false))
+                    {
                         brls::Logger::info("RWKV queue re-scored while the card is shown: {} ms",
                                            refresh.value("ms", 0));
+                        // (an answer given before this time waited for it)
+                        onUi(token, [this, end = std::chrono::steady_clock::now()] { refreshedAt = end; });
+                    }
                 }
                 catch (const anki::Error& e)
                 {
@@ -448,10 +452,15 @@ void ReviewerActivity::checkRwkvSpeed()
     const anki::json instant = card.value("rwkv_instant", anki::json());
     if (!timingAnswer || !instant.is_object() || settings::get("rwkv_speed_offer") == false)
         return;
-    long waited = (long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - answeredAt)
-                      .count();
+    // RWKV's part of the wait since the answer: the queue rebuilt for this
+    // card (its re-score, with Precompute off), and the re-score of the
+    // previous card still running when the answer was given (with it on).
+    // Not the card's rendering or drawing, which RWKV's options don't change.
+    long rwkvMs = instant.value("queue_ms", 0L);
+    if (refreshedAt > answeredAt)
+        rwkvMs += (long)std::chrono::duration_cast<std::chrono::milliseconds>(refreshedAt - answeredAt).count();
     rwkv_speed::Offer offer =
-        rwkvSpeed.next(waited, instant.value("precompute", false), instant.value("approximate", false));
+        rwkvSpeed.next(rwkvMs, instant.value("precompute", false), instant.value("approximate", false));
     if (offer != rwkv_speed::Offer::None)
         offerRwkvSpeed(offer, rwkvSpeed.averageMs());
 }

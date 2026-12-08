@@ -2,8 +2,9 @@
 
 // When RWKV-Instant makes the study screen slow: after each answer it
 // re-scores the queue, which on the console takes seconds with many cards.
-// The study screen times each answer's wait for the next card and, after a
-// few slow ones in a row, offers the preset option that would make it faster
+// The study screen times RWKV's part of each answer's wait for the next card
+// and, after a few slow ones in a row, offers the preset option that would
+// make it faster
 // (the desktop's own options; the app never changes them by itself).
 namespace rwkv_speed
 {
@@ -29,7 +30,8 @@ class Watch
 {
   public:
     // After an answer, the next card of an RWKV-Instant deck came: `waitMs`
-    // from the answer to the card, with the preset's options as they are now.
+    // of the wait was RWKV's (re-scoring the queue), with the preset's
+    // options as they are now.
     // Returns what to offer, if anything; `averageMs()` is then the slow run's
     // average wait.
     Offer next(long waitMs, bool precompute, bool approximate);

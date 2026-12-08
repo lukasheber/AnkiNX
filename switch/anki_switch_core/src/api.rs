@@ -1892,7 +1892,13 @@ impl State {
                 }
             }
         }
+        let queue_started = Instant::now();
         let queued = col.get_queued_cards(1, false, false).map_err(err)?;
+        // (RWKV-Instant: a queue rebuilt after an answer includes RWKV's
+        // re-score, nearly all of this time)
+        if let Some(instant) = rwkv_instant.as_object_mut() {
+            instant.insert("queue_ms".into(), json!(queue_started.elapsed().as_millis() as u64));
+        }
         let counts = json!({
             "new": queued.new_count,
             "learn": queued.learning_count,
@@ -2055,8 +2061,9 @@ impl State {
             "custom_scheduling": custom_scheduling,
             "scheduling": scheduling,
             // RWKV-Instant orders this deck: its preset's "Precompute next
-            // card" and "Faster, approximate queue updates" (the study screen
-            // offers them when the next card is slow), else null.
+            // card" and "Faster, approximate queue updates", and how long the
+            // queue took (`queue_ms`; the study screen offers them when RWKV
+            // makes the next card slow), else null.
             "rwkv_instant": rwkv_instant,
         }))
     }

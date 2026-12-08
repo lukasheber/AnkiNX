@@ -127,8 +127,10 @@ Build 124 merge notes:
 - "Precompute next card" is off by default since build 122. The console
   follows the preset, as the desktop does: a full re-score after each answer
   is ~0.6 s on a PC for ~3,000 cards but ~3.2 s on the console. So the study
-  screen times each answer's wait for the next card (`next_card` returns the
-  preset's `rwkv_instant` options) and, after 3 waits of 1.5 s or more in a
+  screen times RWKV's part of each answer's wait for the next card
+  (`next_card` returns the preset's `rwkv_instant` options and `queue_ms`,
+  plus any background re-score the answer waited for; not the card's
+  rendering) and, after 3 waits of 1.5 s or more in a
   row, offers to turn on Precompute next card in the preset (it syncs), and if
   still slow afterwards, the approximate queue updates, saying what each
   changes (util/rwkv_speed; Settings can turn the offer off).
