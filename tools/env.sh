@@ -18,11 +18,13 @@ export LIBSQLITE3_FLAGS="-DSQLITE_OMIT_WAL -DSQLITE_MAX_MMAP_SIZE=0 -DSQLITE_TEM
 # names the same directory.
 export ANKI_DIR=anki-fsrs7
 export ANKI_REPO=https://github.com/JSchoreels/anki.git
-export ANKI_COMMIT=595ad7fb6b17ee86dc7c9a412b9aa4486220ec63  # 26.11b1+fsrs7.build.118
+export ANKI_COMMIT=b9fa84c87ec07b85c6d803290ca62c08c5d60060  # 26.11b1+fsrs7.build.124
 # Our changes to it (switch/patches/), applied in this order by tools/sync.sh:
-# anki-rwkv.patch is kuma3-anki-core's RWKV layer (its `rwkv` branch at
-# d4f47c2, which merges build 118) with AnkiNX's fixes on top (kuma3 branch
-# ankinx-merge-118), see docs/fsrs7-plan.md; anki.patch is the media sync fix.
+# anki-rwkv.patch is our RWKV layer: `git diff $ANKI_COMMIT ankinx -- rslib
+# proto ftl/core Cargo.toml Cargo.lock` in source_code/ankinx-anki (branch
+# `ankinx`, which merges each fork release itself; it started from
+# kuma3-anki-core's RWKV driver, no longer followed), see docs/fsrs7-plan.md;
+# anki.patch is the media sync fix.
 ANKI_PATCHES=(anki-rwkv.patch anki.patch)
 # Project lives on the Windows drive; builds happen on the Linux filesystem (much faster).
 export ANKISWITCH_SRC=/mnt/c/ankiswitch

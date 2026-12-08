@@ -96,9 +96,37 @@ already at or above the fork's versions.
 - Measure on the console: full replay time, memory per 10k cards, the time
   added to building a queue and to each answer. Decide defaults from that.
 
-#### How it is done (2026-11-20; updated for build 118 on 2026-11-30)
+#### How it is done (2026-11-20; updated for build 118 on 2026-11-30, build 124 on 2026-12-08)
 
-Since build 118 (2026-11-30): kuma3's `rwkv` branch merges build 118 itself
+**Since build 124 (2026-12-08) we merge the fork ourselves; kuma3 is no longer
+followed.** Our repository is `source_code/ankinx-anki` (not in this repo; its
+only remote is the fork), branch `ankinx`. It began as kuma3's `rwkv` branch at
+6cabf0267 (fork build 123 + kuma3's RWKV driver), our AnkiNX commits
+cherry-picked on it, then fork build 124 merged by us. To take a fork release:
+`git fetch --filter=blob:none origin tag <tag> --no-tags`, `git merge <tag>` on
+`ankinx`, set `ANKI_COMMIT` in tools/env.sh to the tag's commit, regenerate
+`switch/patches/anki-rwkv.patch` with `git diff <ANKI_COMMIT> ankinx -- rslib
+proto ftl/core Cargo.toml Cargo.lock`, then `tools/fetch_anki.sh` and the host
+tests. The patch itself is the durable record: applied to the pinned tag it
+recreates the branch's tree.
+
+Build 124 merge notes:
+- The fork rewrote the RWKV history reader (two plain queries joined in Rust,
+  a per-card variant) as kuma3 had; the fork's version is kept, kuma3's
+  read/walk split stays around it (the driver reads under the collection and
+  walks on its own thread), a single card's history reads through
+  `rwkv_historical_review_rows_for_cards`, and the replay stamp's revlog count
+  is its own query.
+- Presets of the replay come from each card's home deck (the fork's way);
+  kuma3's per-deck shortcut is gone.
+- Since build 122 an RWKV-Instant preset without scores waits for them (no
+  reviews). AnkiNX calls `set_rwkv_instant_unavailable` (our patch) with
+  whether RWKV is off for the open collection (no models, not enough memory,
+  a failed start or build): then such a preset schedules with its FSRS
+  version, as before. (Not the registered model: it outlives the collection.)
+- "Precompute next card" is off by default since build 122.
+
+Build 118 (2026-11-30): kuma3's `rwkv` branch merges build 118 itself (2026-11-30): kuma3's `rwkv` branch merges build 118 itself
 (d4f47c2), so our commits are cherry-picked on it (kuma3 branch
 `ankinx-merge-118`, patch `git diff 595ad7fb6 HEAD -- ...`). Dropped: the
 reset-lookup guard (the fork's #31 fix replaces it) and the merge fix (now

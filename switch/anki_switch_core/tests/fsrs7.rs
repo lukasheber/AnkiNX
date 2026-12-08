@@ -19,11 +19,15 @@ use anki_switch_core::presets::update_request;
 use serde_json::json;
 use serde_json::Value;
 
+/// A collection opened as the core opens one where RWKV is off (src/api.rs
+/// after_open): RWKV scores only from the offline driver, which has no model.
 fn collection(base: &std::path::Path) -> Collection {
-    CollectionBuilder::new(base.join("collection.anki2"))
+    let col = CollectionBuilder::new(base.join("collection.anki2"))
         .set_media_paths(base.join("collection.media"), base.join("collection.mdb"))
         .build()
-        .unwrap()
+        .unwrap();
+    col.set_rwkv_instant_unavailable(true);
+    col
 }
 
 /// Three Basic notes in the default deck, all due for review today.

@@ -1025,10 +1025,15 @@ impl State {
             Ok(repaired) => tracing::info!(repaired, ms = started.elapsed().as_millis() as u64, "FSRS states repaired"),
             Err(e) => tracing::warn!(error = ?e, "repairing FSRS states on open failed"),
         }
-        self.rwkv = Some(match models {
+        let started = match models {
             Some(models) => crate::rwkv::start(col, &collection, &models, size, single),
             None => Err(crate::rwkv::Off::Failed("this build has no RWKV models".into())),
-        });
+        };
+        // RWKV scores here come only from the offline driver: while RWKV is
+        // off, RWKV-Instant presets schedule with their FSRS version rather
+        // than wait for scores (they wait since fork build 122).
+        col.set_rwkv_instant_unavailable(started.is_err());
+        self.rwkv = Some(started);
     }
 
     /// Close cleanly, making a backup if one is due. Safe to call when closed.
@@ -1876,6 +1881,8 @@ impl State {
                 if status["state"] == "loading" {
                     return Ok(json!({ "done": false, "rwkv_loading": status }));
                 }
+                // (a model state that failed to build: FSRS, as RWKV off)
+                col.set_rwkv_instant_unavailable(status["state"] == "failed");
             }
         }
         let queued = col.get_queued_cards(1, false, false).map_err(err)?;
@@ -2861,6 +2868,7 @@ impl State {
             Some(models) => crate::rwkv::start(col, &collection, &models, size, single),
             None => Err(crate::rwkv::Off::Failed("this build has no RWKV models".into())),
         };
+        col.set_rwkv_instant_unavailable(started.is_err());
         self.rwkv = Some(started);
         Ok(json!({ "changed": true }))
     }

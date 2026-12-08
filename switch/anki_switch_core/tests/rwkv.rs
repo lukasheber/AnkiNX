@@ -87,6 +87,9 @@ fn make_collection(base: &std::path::Path) {
     config.inner.rwkv_review_instant_order_enabled = true;
     // (RWKV-Instant shows cards below it: nearly all, whatever the model predicts)
     config.inner.desired_retention = 0.99;
+    // "Precompute next card" (off by default since fork build 122): the
+    // re-scoring an answer leaves waits until the next card is shown
+    config.inner.rwkv_review_precompute_next_card = true;
     let mut request = update_request(&info, DeckId(1), vec![config], UpdateDeckConfigsMode::Normal);
     request.fsrs = true;
     col.update_deck_configs(request).unwrap();
@@ -129,7 +132,7 @@ fn rwkv_presets_from_the_desktop_run_on_the_console() {
     // minutes for 75k reviews on the console).
     let deck = json!({ "deck_id": 1 });
     ok("select_deck", deck.clone());
-    // As Anki desktop's "Precompute next card" (on by default): an answer
+    // As Anki desktop's "Precompute next card" (set on above): an answer
     // leaves the queue's re-scoring for later, so the next card comes at once,
     // and the study screen has it done while that card is shown.
     let mut answered = 0;
