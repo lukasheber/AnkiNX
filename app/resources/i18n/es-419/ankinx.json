@@ -27,6 +27,7 @@
     "account": "Cuenta de AnkiWeb",
     "empty": "Todavía no hay tarjetas.\n\nPulsa X para iniciar sesión en AnkiWeb y descargar tu colección,\no copia collection.anki2 y collection.media de Anki para escritorio\nen /switch/ankinx/ de la tarjeta SD.",
     "opening": "Abriendo la colección…",
+    "loading": "Cargando…",
     "open_failed": "No se pudo abrir la colección",
     "logged_in_as": "Sesión iniciada en AnkiWeb como",
     "not_logged_in": "Sin sesión en AnkiWeb.",

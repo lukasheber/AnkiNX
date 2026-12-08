@@ -27,6 +27,7 @@
     "account": "AnkiWeb account",
     "empty": "No cards yet.\n\nPress X to log in to AnkiWeb and download your collection,\nor copy collection.anki2 and collection.media from Anki desktop\ninto /switch/ankinx/ on the SD card.",
     "opening": "Opening collection…",
+    "loading": "Loading…",
     "open_failed": "Could not open the collection",
     "logged_in_as": "Logged in to AnkiWeb as",
     "not_logged_in": "Not logged in to AnkiWeb.",

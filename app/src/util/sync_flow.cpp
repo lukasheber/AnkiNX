@@ -1,9 +1,11 @@
 #include "util/sync_flow.hpp"
 
 #include <borealis.hpp>
+#include <memory>
 
 #include "activity/login.hpp"
 #include "anki/api.hpp"
+#include "app.hpp"
 #include "util/settings.hpp"
 
 using namespace brls::literals;
@@ -19,21 +21,45 @@ void runBlocking(const std::string& message, std::function<anki::json()> work,
                  std::function<void(const anki::json*, const anki::Error*)> done)
 {
     auto* dialog = waitDialog(message);
-    dialog->open();
-    brls::async([dialog, work, done] {
+    // Under the opening screen: no dialog (it says what it waits for), and
+    // what follows waits until it is gone. Still running by then: the dialog.
+    auto shown = std::make_shared<bool>(!app::uiHeld());
+    auto ended = std::make_shared<bool>(false);
+    if (*shown)
+        dialog->open();
+    else
+    {
+        app::heldWorkEvent()->fire(message);
+        app::whenShown([dialog, shown, ended] {
+            if (*ended)
+                return;
+            *shown = true;
+            dialog->open();
+        });
+    }
+    // The dialog closes first, if it is open; then the result is handled
+    // (once the opening screen is gone).
+    auto finish = [dialog, shown, ended](std::function<void()> then) {
+        *ended = true;
+        if (*shown)
+        {
+            dialog->close(then);
+            return;
+        }
+        delete dialog;
+        app::heldWorkEvent()->fire("");
+        app::whenShown(then);
+    };
+    brls::async([work, done, finish] {
         try
         {
             anki::json result = work();
-            brls::sync([dialog, done, result] {
-                dialog->close([done, result] { done(&result, nullptr); });
-            });
+            brls::sync([done, result, finish] { finish([done, result] { done(&result, nullptr); }); });
         }
         catch (const anki::Error& e)
         {
             anki::Error error = e;
-            brls::sync([dialog, done, error] {
-                dialog->close([done, error] { done(nullptr, &error); });
-            });
+            brls::sync([done, error, finish] { finish([done, error] { done(nullptr, &error); }); });
         }
     });
 }
@@ -86,10 +112,10 @@ void pollMediaSync()
                 mediaWatching = false;
                 setMediaActive(false);
                 if (status["error"].is_string())
-                    brls::Application::notify("ankinx/sync/media_failed"_i18n + ": " +
+                    app::notify("ankinx/sync/media_failed"_i18n + ": " +
                                               status["error"].get<std::string>());
                 else
-                    brls::Application::notify("ankinx/sync/media_done"_i18n);
+                    app::notify("ankinx/sync/media_done"_i18n);
             });
         });
     });
@@ -116,7 +142,7 @@ void fullSync(bool upload, std::function<void()> onFinished)
                 showError(error->what());
             else
             {
-                brls::Application::notify("ankinx/sync/done"_i18n);
+                app::notify("ankinx/sync/done"_i18n);
                 watchMediaSync();
             }
             onFinished();
@@ -138,7 +164,7 @@ void handleSyncResult(const anki::json& result, std::function<void()> onFinished
 {
     std::string message = result.value("server_message", "");
     if (!message.empty())
-        brls::Application::notify(message);
+        app::notify(message);
 
     std::string required = result.value("required", "none");
     if (required == "full_download")
@@ -157,7 +183,7 @@ void handleSyncResult(const anki::json& result, std::function<void()> onFinished
     }
     else
     {
-        brls::Application::notify("ankinx/sync/done"_i18n);
+        app::notify("ankinx/sync/done"_i18n);
         watchMediaSync();
         onFinished();
     }
@@ -182,7 +208,7 @@ void logout()
     try
     {
         anki::call("logout");
-        brls::Application::notify("ankinx/sync/logged_out"_i18n);
+        app::notify("ankinx/sync/logged_out"_i18n);
     }
     catch (const anki::Error& e)
     {
@@ -197,7 +223,7 @@ void start(std::function<void()> onFinished, Mode mode)
         if (mode == Mode::Manual)
             showError(message);
         else
-            brls::Application::notify("ankinx/sync/failed"_i18n + ": " + message);
+            app::notify("ankinx/sync/failed"_i18n + ": " + message);
     };
     anki::json status;
     try

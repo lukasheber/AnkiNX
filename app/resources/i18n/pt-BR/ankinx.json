@@ -27,6 +27,7 @@
     "account": "Conta AnkiWeb",
     "empty": "Ainda não há cartões.\n\nPressione X para entrar no AnkiWeb e baixar sua coleção,\nou copie collection.anki2 e collection.media do Anki para computador\npara /switch/ankinx/ no cartão SD.",
     "opening": "Abrindo a coleção…",
+    "loading": "Carregando…",
     "open_failed": "Não foi possível abrir a coleção",
     "logged_in_as": "Conectado ao AnkiWeb como",
     "not_logged_in": "Não conectado ao AnkiWeb.",

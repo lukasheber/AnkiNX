@@ -1,0 +1,35 @@
+Dropdown::onCreated: a hook run at the end of every dropdown's constructor
+
+SelectorCell opens its own Dropdown, so an app can't adjust it the way it
+adjusts the dropdowns it opens itself. AnkiNX hides the bottom bar's
+battery, Wi-Fi and clock in every dropdown through this hook.
+
+--- a/library/include/borealis/views/dropdown.hpp
++++ b/library/include/borealis/views/dropdown.hpp
+@@ -66,6 +66,10 @@
+   public:
+     Dropdown(std::string title, std::vector<std::string> values, ValueSelectedEvent::Callback cb, int selected = 0, ValueSelectedEvent::Callback dismissCb = [](int){});
+ 
++    // Called at the end of every dropdown's constructor (those SelectorCell
++    // opens included), for the app to adjust them all the same way.
++    static std::function<void(Dropdown*)> onCreated;
++
+     void show(std::function<void(void)> cb, bool animate, float animationDuration) override;
+     void hide(std::function<void(void)> cb, bool animated, float animationDuration) override;
+ 
+--- a/library/lib/views/dropdown.cpp
++++ b/library/lib/views/dropdown.cpp
+@@ -129,8 +129,13 @@
+         ;
+ 
+     content->setHeight(min(height, Application::contentHeight * 0.73f));
++
++    if (onCreated)
++        onCreated(this);
+ }
+ 
++std::function<void(Dropdown*)> Dropdown::onCreated;
++
+ int Dropdown::numberOfRows(RecyclerFrame* recycler, int section)
+ {
+     return (int)values.size();

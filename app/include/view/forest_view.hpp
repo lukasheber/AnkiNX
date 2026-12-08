@@ -1,6 +1,7 @@
 #pragma once
 
 #include <borealis.hpp>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <string>
@@ -31,6 +32,8 @@ class ForestView : public brls::View
     void query(const std::string& name, const std::string& args, std::function<void(const std::string&)> done);
     // Called once the scene is on screen.
     std::function<void()> onReady;
+    // The first frame fades in (over a screen already showing), not at once.
+    bool fadeIn = false;
     // What the scene tells the app (ForestScript::onEvent), on the UI thread.
     std::function<void(const std::string& name, const std::string& value)> onEvent;
 
@@ -53,6 +56,7 @@ class ForestView : public brls::View
     std::string data;
     int image = 0, imageW = 0, imageH = 0;
     bool readySent = false;
+    std::chrono::steady_clock::time_point firstFrameAt;
     // the scene on screen: its top left and scale
     float sceneX = 0, sceneY = 0, sceneK = 1;
 };

@@ -15,6 +15,7 @@
 #include "util/update.hpp"
 #include "util/wake.hpp"
 #include "view/forest_view.hpp"
+#include "view/halo_label.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -25,15 +26,20 @@ using namespace brls::literals;
 namespace
 {
 
-const NVGcolor COLOR_NEW    = nvgRGB(66, 165, 245);
-const NVGcolor COLOR_LEARN  = nvgRGB(239, 83, 80);
-const NVGcolor COLOR_REVIEW = nvgRGB(102, 187, 106);
-const NVGcolor COLOR_ZERO   = nvgRGB(128, 128, 128);
+// The counts' colours (Anki's blue, red and green): lighter tints on the dark
+// theme, deeper ones on the light theme, so they stand out of a picture
+// behind the list as well as the plain background.
+bool darkTheme() { return brls::Application::getThemeVariant() == brls::ThemeVariant::DARK; }
+NVGcolor colorNew() { return darkTheme() ? nvgRGB(100, 181, 246) : nvgRGB(30, 136, 229); }
+NVGcolor colorLearn() { return darkTheme() ? nvgRGB(239, 115, 115) : nvgRGB(229, 57, 53); }
+NVGcolor colorReview() { return darkTheme() ? nvgRGB(129, 199, 132) : nvgRGB(67, 160, 71); }
+// (a zero recedes, but stays legible)
+NVGcolor colorZero() { return darkTheme() ? nvgRGBA(255, 255, 255, 165) : nvgRGBA(0, 0, 0, 140); }
 
 void setCount(brls::Label* label, int count, NVGcolor color)
 {
     label->setText(std::to_string(count));
-    label->setTextColor(count > 0 ? color : COLOR_ZERO);
+    label->setTextColor(count > 0 ? color : colorZero());
 }
 
 const char* ICON_SYNC     = "\xEE\x98\xA7"; // Material sync
@@ -222,9 +228,9 @@ void DeckCell::bind(const DeckEntry& deck)
     arrow->setMarginLeft((float)(deck.level - 1) * 32.0f);
     arrow->setText(deck.hasChildren ? (deck.collapsed ? "▶" : "▼") : "");
     name->setText(deck.name);
-    setCount(newCount, deck.newCount, COLOR_NEW);
-    setCount(learnCount, deck.learnCount, COLOR_LEARN);
-    setCount(reviewCount, deck.reviewCount, COLOR_REVIEW);
+    setCount(newCount, deck.newCount, colorNew());
+    setCount(learnCount, deck.learnCount, colorLearn());
+    setCount(reviewCount, deck.reviewCount, colorReview());
     // Y says what it would do here; greyed out on decks without subdecks.
     this->updateActionHint(brls::BUTTON_Y,
                            deck.hasChildren && !deck.collapsed ? "ankinx/decks/collapse"_i18n
@@ -251,7 +257,7 @@ void DeckPickerActivity::onContentAvailable()
             titleBox->setPaddingTop(0);
             titleBox->setPaddingBottom(0);
             title->setMarginTop(0);
-            dueLabel = new brls::Label();
+            dueLabel = new HaloLabel();
             dueLabel->setFontSize(16);
             dueLabel->setMarginTop(2);
             dueLabel->setTextColor(mutedColor());
@@ -259,6 +265,9 @@ void DeckPickerActivity::onContentAvailable()
             titleBox->addView(dueLabel);
         }
     }
+    colNew->setTextColor(colorNew());
+    colLearn->setTextColor(colorLearn());
+    colDue->setTextColor(colorReview());
     account->setTextColor(mutedColor());
     studiedToday->setTextColor(mutedColor());
     streakLabel->setTextColor(mutedColor());
@@ -284,6 +293,59 @@ void DeckPickerActivity::onContentAvailable()
         });
     };
     frame->addView(forest, 0);
+    forest->onReady = [this] {
+        forestDrawn = true;
+        revealWhenReady();
+    };
+    // The splash, over everything (the last view of the frame).
+    splash = new brls::Box(brls::Axis::COLUMN);
+    // It holds the focus (unseen) while it shows, so no highlight (drawn over
+    // everything) shows through it, even after a dialog gives the focus back.
+    splash->setFocusable(true);
+    splash->setHideHighlight(true);
+    splash->setPositionType(brls::PositionType::ABSOLUTE);
+    splash->setPositionTop(0);
+    splash->setPositionLeft(0);
+    splash->setWidthPercentage(100);
+    splash->setHeightPercentage(100);
+    splash->setJustifyContent(brls::JustifyContent::CENTER);
+    splash->setAlignItems(brls::AlignItems::CENTER);
+    splash->setBackgroundColor(brls::Application::getTheme()["brls/background"]);
+    auto* splashIcon = new brls::Image();
+    splashIcon->setImageFromRes("icon/icon.jpg");
+    splashIcon->setWidth(144);
+    splashIcon->setHeight(144);
+    splashIcon->setCornerRadius(28);
+    splash->addView(splashIcon);
+    splashText = new brls::Label();
+    splashText->setText("ankinx/decks/loading"_i18n);
+    splashText->setFontSize(20);
+    splashText->setTextColor(mutedColor());
+    splashText->setMarginTop(28);
+    splash->addView(splashText);
+    // Its own buttons come first: none of the header's (sync, settings,
+    // forest, quit) under it.
+    for (brls::ControllerButton button : { brls::BUTTON_X, brls::BUTTON_BACK, brls::BUTTON_LB, brls::BUTTON_START })
+        splash->registerAction("", button, [](brls::View*) { return true; }, true);
+    frame->addView(splash);
+    // Nothing shows over it: dialogs and notifications wait until it is gone.
+    // The opening sync runs under it, and it says so.
+    app::holdUi();
+    app::heldWorkEvent()->subscribe([this](std::string text) {
+        if (!splash)
+            return;
+        heldWorking = !text.empty();
+        splashText->setText(heldWorking ? text : "ankinx/decks/loading"_i18n);
+        // Done: the list as the sync left it.
+        if (!heldWorking)
+            refresh();
+    });
+    brls::sync([this] {
+        if (splash)
+            brls::Application::giveFocus(splash);
+    });
+    // (never longer than this, whatever is slow: the opening message shows)
+    brls::delay(10000, [this] { reveal(); });
     forestIcon->setText(ICON_FOREST);
     forestLabel->setTextColor(mutedColor());
     forestBox->addGestureRecognizer(new brls::TapGestureRecognizer([this](brls::TapGestureStatus status, brls::Sound*) {
@@ -414,7 +476,10 @@ void DeckPickerActivity::openCollection()
         catch (const anki::Error& e)
         {
             std::string text = "ankinx/decks/open_failed"_i18n + "\n\n" + e.what();
-            brls::sync([this, text] { showMessage(text); });
+            brls::sync([this, text] {
+                showMessage(text);
+                reveal();
+            });
         }
     });
 }
@@ -448,7 +513,23 @@ void DeckPickerActivity::refresh()
                 fitStatusLine();
                 updateSyncDot(pending);
                 updateDueLabel();
+                // (the theme may have changed in Settings)
+                colNew->setTextColor(colorNew());
+                colLearn->setTextColor(colorLearn());
+                colDue->setTextColor(colorReview());
                 fitTable();
+                if (!listShown)
+                {
+                    listShown = true;
+                    // (a forest slow to draw its first frame doesn't hold the
+                    // list: it fades in when it comes)
+                    brls::delay(5000, [this] {
+                        forestWaitOver = true;
+                        revealWhenReady();
+                    });
+                }
+                // after this frame's layout: the list in place
+                brls::sync([this] { revealWhenReady(); });
                 if (entries.empty())
                 {
                     // (where to copy a collection to: each profile has its folder)
@@ -462,14 +543,18 @@ void DeckPickerActivity::refresh()
                 decks->setDefaultCellFocus(brls::IndexPath(0, focusedIndex));
                 decks->reloadData();
                 // The list was hidden while loading, so nothing had focus.
-                if (brls::Application::getActivitiesStack().back() == this)
+                // (not under the splash: its highlight would draw over it)
+                if (!splash && brls::Application::getActivitiesStack().back() == this)
                     brls::Application::giveFocus(decks);
             });
         }
         catch (const anki::Error& e)
         {
             std::string text = e.what();
-            brls::sync([this, text] { showMessage(text); });
+            brls::sync([this, text] {
+                showMessage(text);
+                reveal();
+            });
         }
     });
 }
@@ -517,7 +602,7 @@ void DeckPickerActivity::toggle(size_t index)
 
 void DeckPickerActivity::sync()
 {
-    if (!ready)
+    if (!ready || splash)
         return;
     sync_flow::start([this] { afterSync(); });
 }
@@ -706,10 +791,36 @@ void DeckPickerActivity::showMessage(const std::string& text)
 // Memory Forest, if a scenery is chosen: grown from the collection (the
 // backend keeps it until the collection changes, so a refresh with nothing
 // new leaves the scene as it is), behind the list, with its tree count.
+void DeckPickerActivity::revealWhenReady()
+{
+    if (listShown && !heldWorking && (!forestShown || forestDrawn || forestWaitOver))
+        reveal();
+}
+
+void DeckPickerActivity::reveal()
+{
+    if (!splash)
+        return;
+    brls::Box* view = splash;
+    splash          = nullptr;
+    view->setFocusable(false);
+    // (what waited for it shows once it is gone)
+    view->hide([view] {
+        view->setVisibility(brls::Visibility::GONE);
+        app::releaseUi();
+    }, true, 250);
+    // The forest not drawn yet: it fades in when it is.
+    if (forestShown && !forestDrawn)
+        forest->fadeIn = true;
+    if (decks->getVisibility() == brls::Visibility::VISIBLE && brls::Application::getActivitiesStack().back() == this)
+        brls::Application::giveFocus(decks);
+}
+
 void DeckPickerActivity::growForest()
 {
     const forest::Scenery* scenery = forest::forToday();
-    forestShown = scenery != nullptr;
+    forestShown          = scenery != nullptr;
+    HaloLabel::backdrop = forestShown;
     if (!scenery)
     {
         forestData.clear();
@@ -764,7 +875,7 @@ void DeckPickerActivity::offerRecap(const forest::Recap& recap)
                 brls::Application::pushActivity(new RecapActivity(forestData, forest));
         });
         dialog->addButton(card.value("notNow", ""), [recap] { RecapActivity::answer(recap.year, recap.early, "dismissed"); });
-        dialog->open();
+        app::whenShown([dialog] { dialog->open(); });
     });
 }
 
