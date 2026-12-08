@@ -417,7 +417,7 @@ void ReviewerActivity::loadNext()
                 timingAnswer = false;
             });
             // RWKV-Instant: the queue re-scoring the last answer left for later
-            // (Anki desktop's "Precompute next card", on by default), done
+            // (the preset's "Precompute next card", off by default), done
             // while this card is shown. The next answer waits only if sooner.
             if (!next["done"].get<bool>() && !next.contains("rwkv_loading"))
             {
