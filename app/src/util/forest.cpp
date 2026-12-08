@@ -5,6 +5,8 @@
 #include <chrono>
 #include <ctime>
 #include <fstream>
+#include <map>
+#include <mutex>
 
 #include "util/settings.hpp"
 
@@ -233,7 +235,28 @@ const Scenery* forToday()
     return chosen == DAILY ? ofTheDay(date) : scenery(chosen);
 }
 
-std::string grow(const Scenery& scenery)
+namespace
+{
+
+// The page's words in a language (resources/forest/i18n), read once: the deck
+// list grows the forest on every refresh.
+anki::json wordsFor(const std::string& lang)
+{
+    static std::mutex lock;
+    static std::map<std::string, anki::json> read;
+    std::lock_guard<std::mutex> l(lock);
+    auto it = read.find(lang);
+    if (it == read.end())
+    {
+        std::ifstream words(std::string(BRLS_ASSET("forest/i18n/")) + lang + ".json");
+        it = read.emplace(lang, anki::json::parse(words, nullptr, false)).first;
+    }
+    return it->second;
+}
+
+} // namespace
+
+Grown grow(const Scenery& scenery)
 {
     auto t0          = std::chrono::steady_clock::now();
     anki::json args  = scenery.look;
@@ -267,33 +290,23 @@ std::string grow(const Scenery& scenery)
                          : locale.rfind("ja", 0) == 0      ? "ja"
                          : locale.rfind("zh-Hans", 0) == 0 ? "zh-CN"
                                                            : "en";
-    std::ifstream words(std::string(BRLS_ASSET("forest/i18n/")) + lang + ".json");
-    anki::json i18n = anki::json::parse(words, nullptr, false);
+    anki::json i18n = wordsFor(lang);
     if (i18n.is_object())
-        data["i18n"] = i18n;
-    std::string out = data.dump();
+        data["i18n"] = std::move(i18n);
+    Grown out;
+    if (data.contains("stats") && data["stats"].is_object())
+        out.trees = data["stats"].value("trees", 0);
+    if (data.contains("recap") && data["recap"].is_object())
+    {
+        const auto& r = data["recap"];
+        out.recap     = { r.value("year", 0), r.value("early", false), r.value("entry", "") };
+    }
+    out.data = data.dump();
     brls::Logger::info("forest: grown in {} ms ({}, {})",
                        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0)
                            .count(),
                        scenery.key, args["nature"].get<std::string>());
     return out;
-}
-
-int treeCount(const std::string& data)
-{
-    anki::json d = anki::json::parse(data, nullptr, false);
-    if (!d.is_object() || !d.contains("stats"))
-        return 0;
-    return d["stats"].value("trees", 0);
-}
-
-Recap recapOf(const std::string& data)
-{
-    anki::json d = anki::json::parse(data, nullptr, false);
-    if (!d.is_object() || !d.contains("recap") || !d["recap"].is_object())
-        return {};
-    const auto& r = d["recap"];
-    return { r.value("year", 0), r.value("early", false), r.value("entry", "") };
 }
 
 } // namespace forest

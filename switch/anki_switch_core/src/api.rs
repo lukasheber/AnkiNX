@@ -7,6 +7,7 @@
 //! only as JSON, for the collection's custom scheduling code (scheduling.rs).
 
 use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
@@ -402,9 +403,9 @@ struct State {
     math: Option<crate::math::MathRenderer>,
     /// Streak and pace for the deck list, computed once per Anki day.
     daily: Option<DailyStats>,
-    /// Memory Forest's last page data and what it was worked out from
-    /// (forest::Moment::key): the same again until the collection changes.
-    forest: Option<(String, Value)>,
+    /// Memory Forest's last page data, the same again until what it is grown
+    /// from changes (see `forest`).
+    forest: Option<ForestCache>,
     /// A sync has finished this session: the review log is all there.
     synced: bool,
     /// A download of a newer .nro (see update.rs), while or after it runs.
@@ -430,6 +431,15 @@ struct State {
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 
+/// Memory Forest's page as last worked out, under two keys (both with the day,
+/// the scenery and the options): `quick` with the collection's modification
+/// time, `full` with what the forest is grown from (forest::key).
+struct ForestCache {
+    quick: String,
+    full: String,
+    page: Value,
+}
+
 /// From the review log, for the deck list: the study streak up to yesterday
 /// and the average answering time. Reading every card and a year of reviews
 /// is too slow for each refresh on the console, so this is kept for the day.
@@ -445,6 +455,40 @@ struct DailyStats {
 
 /// How far back the streak is counted (shown as "400+" beyond).
 const STREAK_DAYS: u32 = 400;
+
+/// Each day's reviews and the milliseconds they took, by days ago (0 today),
+/// over the last `days` days: what Anki's Reviews graph counts (every kind
+/// but manual and rescheduled entries; stats/graphs/reviews.rs), with its
+/// day boundaries. One query: rslib's `graphs` also reads every card and
+/// works out a dozen other graphs, seconds on the console for a big collection.
+fn review_days(col: &Collection, next_day_at: i64, days: u32) -> anki::error::Result<HashMap<i64, (u64, u64)>> {
+    // (as graph_data: from the start of the day `days + 1` days back)
+    let since_ms = (next_day_at - (days as i64 + 1) * 86_400) * 1000;
+    // (integer division truncates toward zero in SQLite as in Rust: the
+    // graph's `elapsed_secs / 86_400`)
+    let mut st = col.storage.db().prepare(
+        "select (?1 - id / 1000) / 86400, count(), coalesce(sum(time), 0) from revlog \
+         where id >= ?2 and type not in (4, 5) group by 1",
+    )?;
+    let mut rows = st.query([next_day_at, since_ms])?;
+    let mut out = HashMap::new();
+    while let Some(r) = rows.next()? {
+        out.insert(r.get::<_, i64>(0)?, (r.get::<_, i64>(1)? as u64, r.get::<_, i64>(2)?.max(0) as u64));
+    }
+    Ok(out)
+}
+
+/// The streak up to yesterday and the recent pace, from [review_days].
+fn daily_stats_from(day: u32, reviews: &HashMap<i64, (u64, u64)>) -> DailyStats {
+    let count = |ago: i64| reviews.get(&ago).map_or(0, |r| r.0);
+    let streak_before_today = (1..STREAK_DAYS as i64).take_while(|&d| count(d) > 0).count() as u32;
+    let (n, millis) = (0..30).fold((0, 0), |(n, m), d| {
+        let (c, t) = reviews.get(&d).copied().unwrap_or((0, 0));
+        (n + c, m + t)
+    });
+    let secs_per_card = if n >= 10 { millis as f32 / 1000.0 / n as f32 } else { 0.0 };
+    DailyStats { day, streak_before_today, secs_per_card }
+}
 
 /// Error returned to the frontend: a user-facing message plus a machine kind.
 pub struct ApiError {
@@ -1298,34 +1342,16 @@ impl State {
         }))
     }
 
-    /// The day's DailyStats, from the cache or rslib's graph data.
+    /// The day's DailyStats, from the cache or the review log.
     fn daily_stats(&mut self) -> std::result::Result<DailyStats, ApiError> {
-        use anki::services::StatsService;
-        use anki_proto::stats::graphs_response::review_counts_and_times::Reviews;
         let tr = self.tr.clone();
         let err = |e| ApiError::anki(e, &tr);
-        let day = self.col()?.timing_today().map_err(err)?.days_elapsed;
-        if let Some(daily) = self.daily.filter(|d| d.day == day) {
+        let timing = self.col()?.timing_today().map_err(err)?;
+        if let Some(daily) = self.daily.filter(|d| d.day == timing.days_elapsed) {
             return Ok(daily);
         }
-        let graphs = self
-            .col()?
-            .graphs(anki_proto::stats::GraphsRequest { search: String::new(), days: STREAK_DAYS })
-            .map_err(err)?;
-        let reviews = graphs.reviews.unwrap_or_default();
-        // Keyed by day relative to today: 0 today, -1 yesterday...
-        let total = |map: &std::collections::HashMap<i32, Reviews>, day: i32| -> u64 {
-            map.get(&day).map_or(0, |r| {
-                [r.learn, r.relearn, r.young, r.mature, r.filtered].iter().map(|&n| n as u64).sum()
-            })
-        };
-        let streak_before_today =
-            (1..STREAK_DAYS as i32).take_while(|&d| total(&reviews.count, -d) > 0).count() as u32;
-        let (count, millis) = (0..30).fold((0, 0), |(c, m), d| {
-            (c + total(&reviews.count, -d), m + total(&reviews.time, -d))
-        });
-        let secs_per_card = if count >= 10 { millis as f32 / 1000.0 / count as f32 } else { 0.0 };
-        let daily = DailyStats { day, streak_before_today, secs_per_card };
+        let reviews = review_days(self.col()?, timing.next_day_at.0, STREAK_DAYS).map_err(err)?;
+        let daily = daily_stats_from(timing.days_elapsed, &reviews);
         self.daily = Some(daily);
         Ok(daily)
     }
@@ -2535,10 +2561,12 @@ impl State {
         let err = |e| ApiError::anki(e, &tr);
         let col = self.col()?;
         let at = crate::forest::now(col).map_err(err)?;
-        // (worked out again only when something it is grown from changed)
-        let key = format!(
-            "{} {} {} {} {:?} {:?} {} {}",
-            crate::forest::key(col, at, &look).map_err(err)?,
+        // Worked out again only when something it is grown from changed. First the quick check
+        // (the collection's modification time: nothing saved since, the same forest); when that
+        // moved, what the forest is grown from (forest::key: three tables read), as choosing or
+        // folding a deck moves it too.
+        let options = format!(
+            "{} {} {} {:?} {:?} {} {}",
             opts.nature,
             opts.nature_custom,
             opts.settled,
@@ -2547,9 +2575,26 @@ impl State {
             opts.keep_earlier_trees,
             opts.keep_suspended
         );
-        if let Some((_, page)) = self.forest.as_ref().filter(|(k, _)| *k == key) {
+        let quick_key = |col: &Collection| -> std::result::Result<String, ApiError> {
+            let modified = crate::forest::modified(col).map_err(|e| ApiError::anki(e, &tr))?;
+            Ok(format!("{} {} {} {} {} {} {options} | {modified}", at.cutoff, look.environment,
+                       look.landscape, look.landmark, look.weather, look.time))
+        };
+        let full_key = |col: &Collection| -> std::result::Result<String, ApiError> {
+            Ok(format!("{} {options}", crate::forest::key(col, at, &look).map_err(|e| ApiError::anki(e, &tr))?))
+        };
+        let quick = quick_key(col)?;
+        let mut kept = self.forest.as_ref().is_some_and(|f| f.quick == quick);
+        if !kept {
+            let full = full_key(self.col()?)?;
+            if let Some(f) = self.forest.as_mut().filter(|f| f.full == full) {
+                f.quick = quick;
+                kept = true;
+            }
+        }
+        if kept {
             // (the sky moves on with the clock and the weather: the rest is the same)
-            let mut page = page.clone();
+            let mut page = self.forest.as_ref().unwrap().page.clone();
             page["mood"] = crate::forest::mood(&look, at.now);
             return Ok(page);
         }
@@ -2559,7 +2604,10 @@ impl State {
         if memory != before {
             self.save_forest_memory(&memory)?;
         }
-        self.forest = Some((key, page.clone()));
+        // (the keys as they are now: the page may have saved the day's record in the collection,
+        // which moves its modification time)
+        let col = self.col()?;
+        self.forest = Some(ForestCache { quick: quick_key(col)?, full: full_key(col)?, page: page.clone() });
         Ok(page)
     }
 
@@ -2585,7 +2633,14 @@ impl State {
         let mut memory = self.forest_memory();
         crate::forest::answer_recap(&mut memory, year, &how, early);
         self.save_forest_memory(&memory)?;
-        self.forest = None; // (the page's `recap.entry` changed)
+        // The page's `recap.entry` is all that changed: set in the page kept, rather than the
+        // whole forest worked out again (seconds on the console, just as the deck list is used).
+        if let Some(recap) = self.forest.as_mut().map(|f| &mut f.page["recap"]) {
+            if recap["year"].as_i64() == Some(year) {
+                let page_early = recap["early"].as_bool().unwrap_or(false);
+                recap["entry"] = json!(crate::forest::recap_entry(&memory, year, page_early));
+            }
+        }
         Ok(json!({}))
     }
 
@@ -3616,6 +3671,86 @@ mod test {
         assert!(out.starts_with("<a class=hint href=\"anki-hint:hint83fe48607f0f3a66\""), "{out}");
         assert!(out.ends_with(r#"<div id="hint83fe48607f0f3a66" class=hint style="display: none">foo</div>"#));
         assert_eq!(native_hints("no hints"), "no hints");
+    }
+
+    /// The deck list's streak and pace come from one review-log query now,
+    /// not rslib's `graphs` (which reads every card and works out every graph:
+    /// seconds on the console for a big collection). Same numbers: checked
+    /// against the Reviews graph on a log with every kind of entry, reviews
+    /// on both sides of the day boundary, gaps, and entries older than the window.
+    #[test]
+    fn review_days_match_the_reviews_graph() {
+        use anki::services::StatsService;
+        use anki_proto::stats::graphs_response::review_counts_and_times::Reviews;
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut col = CollectionBuilder::new(dir.path().join("collection.anki2")).build().unwrap();
+        let next_day_at = col.timing_today().unwrap().next_day_at.0;
+        {
+            let db = col.storage.db();
+            let mut id = 0i64;
+            let mut add = |at_ms: i64, kind: i64, time: i64| {
+                id += 1;
+                // (a distinct id each: a few ms apart at most)
+                db.execute(
+                    "insert into revlog (id, cid, usn, ease, ivl, lastIvl, factor, time, type) \
+                     values (?1, ?2, 0, 3, 1, ?3, 2500, ?4, ?5)",
+                    [at_ms + id % 7, 1000 + id % 13, if id % 3 == 0 { 30 } else { 2 }, time, kind],
+                )
+                .unwrap();
+            };
+            // a gap now and then breaks the streak, as a day off would
+            let gap = |ago: i64| ago % 37 == 5 || ago == 2;
+            for ago in 0..=430i64 {
+                if gap(ago) {
+                    continue;
+                }
+                let day_start = (next_day_at - (ago + 1) * 86_400) * 1000;
+                for n in 0..(1 + ago % 4) {
+                    // every kind: learn, review, relearn, filtered, manual, rescheduled
+                    add(day_start + 3_600_000 * (n + 1), (ago + n) % 6, 4_000 + 1_000 * (ago % 9));
+                }
+                // the day's last millisecond, and its very first second, which
+                // both count with the day before (as the graph has it): not
+                // next to a gap, which it would fill
+                add(day_start + 86_400_000 - 8, 0, 9_000);
+                if !gap(ago + 1) {
+                    add(day_start, 1, 7_000);
+                }
+            }
+        }
+
+        let graphs = col
+            .graphs(anki_proto::stats::GraphsRequest { search: String::new(), days: STREAK_DAYS })
+            .unwrap()
+            .reviews
+            .unwrap();
+        let total = |r: &Reviews| [r.learn, r.relearn, r.young, r.mature, r.filtered].iter().map(|&n| n as u64).sum::<u64>();
+        let mut expected: HashMap<i64, (u64, u64)> = HashMap::new();
+        for (day, r) in &graphs.count {
+            let ms = graphs.time.get(day).map_or(0, total);
+            if total(r) > 0 {
+                expected.insert(-(*day as i64), (total(r), ms));
+            }
+        }
+        let got = review_days(&col, next_day_at, STREAK_DAYS).unwrap();
+        let got: HashMap<i64, (u64, u64)> = got.into_iter().filter(|(_, (n, _))| *n > 0).collect();
+        assert!(expected.len() > 300, "the graph saw only {} days", expected.len());
+        let mut days: Vec<_> = expected.keys().chain(got.keys()).copied().collect();
+        days.sort();
+        days.dedup();
+        for day in days {
+            assert_eq!(got.get(&day), expected.get(&day), "{day} days ago");
+        }
+
+        // And what the deck list shows from them.
+        let daily = daily_stats_from(7, &got);
+        let old = daily_stats_from(7, &expected);
+        assert_eq!(daily.streak_before_today, old.streak_before_today);
+        assert_eq!(daily.secs_per_card, old.secs_per_card);
+        // (yesterday back to the gap two days ago)
+        assert_eq!(daily.streak_before_today, 1);
+        assert!(daily.secs_per_card > 0.0);
     }
 }
 

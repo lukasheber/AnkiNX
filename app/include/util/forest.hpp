@@ -52,24 +52,29 @@ const Scenery* ofTheDay(const Date& date);
 // which may change the setting).
 const Scenery* forToday();
 
-// The forest grown from the collection, drawn in `scenery`, with Nature
-// (settings::forestNature): the scenes' data as JSON (src/forest.rs in the
-// backend). Blocking (it reads every card and the review log): call from
-// brls::async. Throws anki::Error.
-std::string grow(const Scenery& scenery);
-
-// What's in that data: how many trees (all of them, the deep forest's too).
-int treeCount(const std::string& data);
-
-// The year's recap in that data (forest.rs recap): from Dec 1 to Jan 15,
-// once the year has a day studied. `entry` "card" until it is answered, then
-// "link"; year 0 for none.
+// The year's recap in the forest's data (forest.rs recap): from Dec 1 to
+// Jan 15, once the year has a day studied. `entry` "card" until it is
+// answered, then "link"; year 0 for none.
 struct Recap
 {
     int year = 0;
     bool early = false; // (in December: the year so far)
     std::string entry;
 };
-Recap recapOf(const std::string& data);
+
+// The forest grown from the collection: the scenes' data as JSON, and what
+// the deck list shows from it.
+struct Grown
+{
+    std::string data;
+    int trees = 0; // (all of them, the deep forest's too)
+    Recap recap;
+};
+
+// The forest grown from the collection, drawn in `scenery`, with Nature
+// (settings::forestNature) (src/forest.rs in the backend). Blocking (the
+// first time in a day, or after studying, it reads every card and the review
+// log): call from brls::async. Throws anki::Error.
+Grown grow(const Scenery& scenery);
 
 } // namespace forest
