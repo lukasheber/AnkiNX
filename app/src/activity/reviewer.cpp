@@ -410,7 +410,11 @@ void ReviewerActivity::loadNext()
                 else if (card["done"].get<bool>())
                     showDone();
                 else
+                {
                     showQuestion();
+                    checkRwkvSpeed();
+                }
+                timingAnswer = false;
             });
             // RWKV-Instant: the queue re-scoring the last answer left for later
             // (Anki desktop's "Precompute next card", on by default), done
@@ -437,6 +441,50 @@ void ReviewerActivity::loadNext()
             onUi(token, [this, text] { showError(text); });
         }
     });
+}
+
+void ReviewerActivity::checkRwkvSpeed()
+{
+    const anki::json instant = card.value("rwkv_instant", anki::json());
+    if (!timingAnswer || !instant.is_object() || settings::get("rwkv_speed_offer") == false)
+        return;
+    long waited = (long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - answeredAt)
+                      .count();
+    rwkv_speed::Offer offer =
+        rwkvSpeed.next(waited, instant.value("precompute", false), instant.value("approximate", false));
+    if (offer != rwkv_speed::Offer::None)
+        offerRwkvSpeed(offer, rwkvSpeed.averageMs());
+}
+
+// The desktop's own preset options, offered with what they change; turned on
+// only when asked (they sync, so the desktop gets them too).
+void ReviewerActivity::offerRwkvSpeed(rwkv_speed::Offer offer, long averageMs)
+{
+    bool precompute = offer == rwkv_speed::Offer::Precompute;
+    brls::Logger::info("RWKV-Instant slow: {} ms per answer, offering {}", averageMs,
+                       precompute ? "precompute" : "approximate updates");
+    char seconds[16];
+    std::snprintf(seconds, sizeof seconds, "%.1f", averageMs / 1000.0);
+    auto* dialog = new brls::Dialog(brls::getStr(
+        precompute ? "ankinx/review/rwkv_slow_precompute" : "ankinx/review/rwkv_slow_approximate", seconds));
+    std::string option = precompute ? "rwkv_precompute_next_card" : "rwkv_candidate_refresh";
+    dialog->addButton("ankinx/review/rwkv_slow_turn_on"_i18n, [option, id = deckId, token = alive] {
+        brls::async([option, id, token] {
+            std::string done = "ankinx/review/rwkv_slow_done"_i18n;
+            try
+            {
+                anki::call("set_deck_options", { { "deck_id", id }, { "values", { { option, true } } } });
+            }
+            catch (const anki::Error& e)
+            {
+                done = e.what();
+            }
+            onUi(token, [done] { brls::Application::notify(done); });
+        });
+    });
+    dialog->addButton("ankinx/review/rwkv_slow_not_now"_i18n, [] {});
+    dialog->addButton("ankinx/review/rwkv_slow_never"_i18n, [] { settings::set("rwkv_speed_offer", false); });
+    dialog->open();
 }
 
 std::string ReviewerActivity::documentFor(const std::string& body) const
@@ -1143,6 +1191,8 @@ void ReviewerActivity::answer(int ease)
     state = State::Loading;
     audio::stop();
     previousCardId = card.value("card_id", (int64_t)0);
+    answeredAt     = std::chrono::steady_clock::now();
+    timingAnswer   = true;
     if (settings::get("rumble") == true)
         rumble::pulse();
     brls::async([this, ease, token = alive] {

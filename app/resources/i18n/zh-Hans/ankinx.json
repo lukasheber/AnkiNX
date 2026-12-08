@@ -104,7 +104,13 @@
     "rwkv_wait_title": "RWKV 正在准备",
     "rwkv_wait": "这个牌组使用 RWKV。RWKV 读取完你的复习记录（{} 次复习）后会自动开始学习，第一次可能需要几分钟。",
     "rwkv_wait_start": "这个牌组使用 RWKV。RWKV 读取完你的复习记录后会自动开始学习，第一次可能需要几分钟。",
-    "loading": "正在加载下一张卡片…"
+    "loading": "正在加载下一张卡片…",
+    "rwkv_slow_precompute": "你最近的每次作答后，下一张卡片都等了约 {} 秒：每次作答后 RWKV 都会重新评分此牌组的队列，卡片多时在本主机上很慢。\n\n要在此牌组的预设中开启 \"Precompute next card\" 吗？下一张卡片会立即显示，队列在你阅读时重新评分，准确度不变。预设选项会同步，因此桌面版也会开启。",
+    "rwkv_slow_approximate": "即使开启了 \"Precompute next card\"，你最近的每次作答仍等了约 {} 秒：作答时队列的重新评分尚未完成。\n\n要在此牌组的预设中开启 \"Faster, approximate queue updates\" 吗？只重新评分已作答和最紧急的卡片，速度快得多，但顺序变为近似：你看到哪些卡片、看到多少，可能会变化。预设选项会同步，因此桌面版也会开启。",
+    "rwkv_slow_turn_on": "开启",
+    "rwkv_slow_not_now": "暂不",
+    "rwkv_slow_never": "不再询问",
+    "rwkv_slow_done": "已在此牌组的预设中开启"
   },
   "overview": {
     "new": "新卡片",
@@ -143,8 +149,6 @@
     "skip_question_audio": "重播答案时跳过问题",
     "advanced": "高级",
     "rwkv_model_scope": "适用于这台主机上的所有牌组，不会同步。更改模型会重建 RWKV 状态，因此学习 RWKV 牌组需要等它准备好。",
-    "rwkv_fast_next_card": "更快显示下一张卡片",
-    "rwkv_fast_next_card_note": "在这台主机上，无论各预设的预先计算和近似更新选项如何，RWKV-Instant 都会立即显示下一张卡片，并在后台近似地更新队列。关闭后，将像电脑版一样按这些选项执行，大型集合中下一张卡片可能需要等待几秒。不会同步。",
     "rwkv_apply_subdecks": "应用到所有子牌组",
     "rwkv_apply_subdecks_on": "也为这个牌组的所有子牌组打开“同时遵守子牌组的最低数量”吗？",
     "rwkv_apply_subdecks_off": "也为这个牌组的所有子牌组关闭“同时遵守子牌组的最低数量”吗？",
@@ -370,6 +374,7 @@
     "tap_zones_sides": "左：重来 · 右：良好",
     "tap_zones_four": "从左到右：重来 · 困难 · 良好 · 简单",
     "rumble": "作答时振动",
+    "rwkv_speed_offer": "学习较慢时提供更快的 RWKV 选项",
     "typing_keyboard": "输入答案的键盘",
     "typing_keyboard_system": "系统键盘",
     "typing_keyboard_split": "分体，双手拇指",

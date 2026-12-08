@@ -423,11 +423,6 @@ struct State {
     rwkv_size: crate::rwkv::ModelSize,
     /// RWKV's "one model for both schedulers" (`init`'s `rwkv_single_model`; off).
     rwkv_single_model: bool,
-    /// This console's "Faster next card" (`init`'s `rwkv_fast_next_card`; on):
-    /// RWKV-Instant presets precompute the next card and update their queue
-    /// approximately, whatever their own options say (see the patch's
-    /// RWKV_FAST_NEXT_CARD).
-    rwkv_fast_next_card: bool,
     /// RWKV for the open collection: running (`Ok`), or why not.
     rwkv: Option<std::result::Result<crate::rwkv::Run, crate::rwkv::Off>>,
     runtime: tokio::runtime::Runtime,
@@ -619,7 +614,6 @@ pub fn call(cmd: &str, args: &str) -> ApiResult {
         "rwkv_status" => state.rwkv_status(),
         "rwkv_refresh" => state.rwkv_refresh(),
         "rwkv_set_model" => state.rwkv_set_model(&args),
-        "rwkv_set_fast_next_card" => state.rwkv_set_fast_next_card(&args),
         "download_update" => state.download_update(&args),
         "update_status" => state.update_status(),
         "forest" => state.forest(&args),
@@ -702,7 +696,6 @@ fn init(slot: &mut Option<State>, args: &Value) -> ApiResult {
         rwkv_models: args.get("rwkv_models").and_then(Value::as_str).filter(|p| !p.is_empty()).map(PathBuf::from),
         rwkv_size: crate::rwkv::ModelSize::parse(args.get("rwkv_size").and_then(Value::as_str).unwrap_or("")),
         rwkv_single_model: args.get("rwkv_single_model").and_then(Value::as_bool).unwrap_or(false),
-        rwkv_fast_next_card: args.get("rwkv_fast_next_card").and_then(Value::as_bool).unwrap_or(true),
         rwkv: None,
         runtime,
         client,
@@ -1026,7 +1019,6 @@ impl State {
         let Some(col) = self.col.as_mut() else {
             return;
         };
-        col.set_rwkv_fast_next_card(self.rwkv_fast_next_card);
         let started = Instant::now();
         match col.repair_foreign_fsrs_memory_states_on_open() {
             Ok(0) => {}
@@ -1491,7 +1483,6 @@ impl State {
             "rwkv_model": {
                 "size": match self.rwkv_size { crate::rwkv::ModelSize::Small => "small", crate::rwkv::ModelSize::Tiny => "tiny" },
                 "single_model": self.rwkv_single_model,
-                "fast_next_card": self.rwkv_fast_next_card,
             },
             // The desktop's own wording, translated as there.
             "labels": labels,
@@ -1884,6 +1875,7 @@ impl State {
         // elsewhere): its cards would be ordered and scheduled with FSRS
         // meanwhile. Where RWKV can't run at all, FSRS schedules them, as the
         // fork's desktop says of clients without RWKV.
+        let mut rwkv_instant = Value::Null;
         if let Some(Ok(run)) = self.rwkv.as_mut() {
             if crate::rwkv::current_deck_uses_rwkv(col).map_err(err)? {
                 let status = run.status(col);
@@ -1891,7 +1883,13 @@ impl State {
                     return Ok(json!({ "done": false, "rwkv_loading": status }));
                 }
                 // (a model state that failed to build: FSRS, as RWKV off)
-                col.set_rwkv_instant_unavailable(status["state"] == "failed");
+                let failed = status["state"] == "failed";
+                col.set_rwkv_instant_unavailable(failed);
+                if !failed {
+                    if let Some((precompute, approximate)) = crate::rwkv::instant_speed_options(col).map_err(err)? {
+                        rwkv_instant = json!({ "precompute": precompute, "approximate": approximate });
+                    }
+                }
             }
         }
         let queued = col.get_queued_cards(1, false, false).map_err(err)?;
@@ -2056,6 +2054,10 @@ impl State {
             // and hands the result to `set_scheduling_states`.
             "custom_scheduling": custom_scheduling,
             "scheduling": scheduling,
+            // RWKV-Instant orders this deck: its preset's "Precompute next
+            // card" and "Faster, approximate queue updates" (the study screen
+            // offers them when the next card is slow), else null.
+            "rwkv_instant": rwkv_instant,
         }))
     }
 
@@ -2880,21 +2882,6 @@ impl State {
         col.set_rwkv_instant_unavailable(started.is_err());
         self.rwkv = Some(started);
         Ok(json!({ "changed": true }))
-    }
-
-    /// `rwkv_set_fast_next_card {on}`: this console's "Faster next card"
-    /// (Deck options > RWKV > Advanced; see `rwkv_fast_next_card`). Applies
-    /// from the next answer; nothing is rebuilt.
-    fn rwkv_set_fast_next_card(&mut self, args: &Value) -> ApiResult {
-        let on = args
-            .get("on")
-            .and_then(Value::as_bool)
-            .ok_or_else(|| ApiError::new("args", "on is not a boolean"))?;
-        self.rwkv_fast_next_card = on;
-        if let Some(col) = self.col.as_ref() {
-            col.set_rwkv_fast_next_card(on);
-        }
-        Ok(json!({}))
     }
 
     /// `rwkv_refresh`: the background half of the desktop's "Precompute next

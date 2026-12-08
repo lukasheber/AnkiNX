@@ -128,6 +128,21 @@ pub fn current_deck_uses_rwkv(col: &mut Collection) -> Result<bool> {
     Ok(false)
 }
 
+/// The current deck's RWKV-Instant speed options, from its preset (the one
+/// whose "Precompute next card" and "Faster, approximate queue updates" the
+/// queue follows): `None` when the deck doesn't use RWKV-Instant (or is
+/// filtered). The study screen offers to turn them on when it is slow.
+pub fn instant_speed_options(col: &mut Collection) -> Result<Option<(bool, bool)>> {
+    let deck = col.get_current_deck()?;
+    let Some(config_id) = deck.config_id() else {
+        return Ok(None);
+    };
+    Ok(col
+        .get_deck_config(config_id, true)?
+        .filter(|c| c.inner.rwkv_review_instant_order_enabled)
+        .map(|c| (c.inner.rwkv_review_precompute_next_card, c.inner.rwkv_review_candidate_refresh_enabled)))
+}
+
 /// The size of what RWKV works on.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Size {

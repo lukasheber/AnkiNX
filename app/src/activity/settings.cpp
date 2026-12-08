@@ -650,6 +650,12 @@ brls::View* SettingsActivity::studyTab()
     rumble->init("ankinx/settings/rumble"_i18n, settings::get("rumble") == true,
                  [](bool on) { settings::set("rumble", on); });
     box->addView(rumble);
+    // RWKV-Instant: offer the preset's faster options when the next card is
+    // slow (reviewer, util/rwkv_speed); off after "Don't ask again".
+    auto* rwkvSpeed = new brls::BooleanCell();
+    rwkvSpeed->init("ankinx/settings/rwkv_speed_offer"_i18n, settings::get("rwkv_speed_offer") != false,
+                    [](bool on) { settings::set("rwkv_speed_offer", on); });
+    box->addView(rwkvSpeed);
     // A keyboard under the thumbs for type-answer cards (view/thumb_keyboard).
     static const char* KEYBOARDS[] = { "system", "split", "thumb_right", "thumb_left" };
     anki::json keyboardChoice = settings::get("typing_keyboard");

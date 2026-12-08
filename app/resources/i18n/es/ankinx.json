@@ -104,7 +104,13 @@
     "rwkv_wait_title": "RWKV se está preparando",
     "rwkv_wait": "Este mazo usa RWKV. El estudio empieza solo cuando RWKV haya leído tu historial de repasos ({} repasos); la primera vez puede tardar unos minutos.",
     "rwkv_wait_start": "Este mazo usa RWKV. El estudio empieza solo cuando RWKV haya leído tu historial de repasos; la primera vez puede tardar unos minutos.",
-    "loading": "Cargando la siguiente tarjeta…"
+    "loading": "Cargando la siguiente tarjeta…",
+    "rwkv_slow_precompute": "Cada una de tus últimas respuestas esperó unos {} s la siguiente tarjeta: tras cada respuesta, RWKV vuelve a puntuar la cola de este mazo, lo que es lento en esta consola con muchas tarjetas.\n\n¿Activar \"Precompute next card\" en el preajuste de este mazo? La siguiente tarjeta aparece al instante y la cola se vuelve a puntuar mientras la lees, con la misma exactitud. Las opciones del preajuste se sincronizan, así que el escritorio también lo tendrá.",
+    "rwkv_slow_approximate": "Incluso con \"Precompute next card\", cada una de tus últimas respuestas esperó unos {} s: la cola no había terminado de puntuarse cuando respondiste.\n\n¿Activar \"Faster, approximate queue updates\" en el preajuste de este mazo? Solo se vuelven a puntuar las tarjetas respondidas y las más urgentes, lo que es mucho más rápido, pero el orden pasa a ser aproximado: qué tarjetas ves, y cuántas, puede cambiar. Las opciones del preajuste se sincronizan, así que el escritorio también lo tendrá.",
+    "rwkv_slow_turn_on": "Activar",
+    "rwkv_slow_not_now": "Ahora no",
+    "rwkv_slow_never": "No volver a preguntar",
+    "rwkv_slow_done": "Activado en el preajuste de este mazo"
   },
   "overview": {
     "new": "Nuevas",
@@ -143,8 +149,6 @@
     "skip_question_audio": "Omitir la pregunta al repetir la respuesta",
     "advanced": "Avanzado",
     "rwkv_model_scope": "Se aplica a todos los mazos de esta consola. No se sincroniza. Cambiar el modelo reconstruye el estado de RWKV, así que estudiar mazos con RWKV espera a que esté listo.",
-    "rwkv_fast_next_card": "Siguiente tarjeta más rápida",
-    "rwkv_fast_next_card_note": "En esta consola, RWKV-Instant muestra la siguiente tarjeta enseguida y actualiza la cola en segundo plano, de forma aproximada, digan lo que digan las opciones de precálculo y de actualización aproximada de cada preajuste. Desactivado: se aplican esas opciones, como en el escritorio, y la siguiente tarjeta puede tardar segundos en una colección grande. No se sincroniza.",
     "rwkv_apply_subdecks": "Aplicar a todos los submazos",
     "rwkv_apply_subdecks_on": "¿Activar \"Respetar también los mínimos de los submazos\" también en todos los submazos de este mazo?",
     "rwkv_apply_subdecks_off": "¿Desactivar \"Respetar también los mínimos de los submazos\" también en todos los submazos de este mazo?",
@@ -370,6 +374,7 @@
     "tap_zones_sides": "Izquierda: Otra vez · derecha: Bien",
     "tap_zones_four": "Otra vez · Difícil · Bien · Fácil, de izquierda a derecha",
     "rumble": "Vibrar al responder",
+    "rwkv_speed_offer": "Ofrecer opciones de RWKV más rápidas cuando estudiar va lento",
     "typing_keyboard": "Teclado para respuestas escritas",
     "typing_keyboard_system": "Teclado del sistema",
     "typing_keyboard_split": "Dividido, para ambos pulgares",

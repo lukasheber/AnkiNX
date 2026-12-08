@@ -104,7 +104,13 @@
     "rwkv_wait_title": "O RWKV está a preparar-se",
     "rwkv_wait": "Este baralho usa o RWKV. O estudo começa sozinho quando o RWKV tiver lido o seu histórico de revisões ({} revisões); da primeira vez pode demorar alguns minutos.",
     "rwkv_wait_start": "Este baralho usa o RWKV. O estudo começa sozinho quando o RWKV tiver lido o seu histórico de revisões; da primeira vez pode demorar alguns minutos.",
-    "loading": "A carregar o próximo cartão…"
+    "loading": "A carregar o próximo cartão…",
+    "rwkv_slow_precompute": "Cada uma das suas últimas respostas esperou cerca de {} s pelo próximo cartão: após cada resposta, o RWKV volta a pontuar a fila deste baralho, o que é lento nesta consola com muitos cartões.\n\nAtivar \"Precompute next card\" na predefinição deste baralho? O próximo cartão aparece de imediato e a fila é pontuada enquanto o lê, com a mesma exatidão. As opções da predefinição são sincronizadas, pelo que o computador também a recebe.",
+    "rwkv_slow_approximate": "Mesmo com \"Precompute next card\", cada uma das suas últimas respostas esperou cerca de {} s: a fila ainda não tinha sido pontuada quando respondeu.\n\nAtivar \"Faster, approximate queue updates\" na predefinição deste baralho? Só os cartões respondidos e os mais urgentes voltam a ser pontuados, o que é muito mais rápido, mas a ordem passa a ser aproximada: que cartões vê, e quantos, pode mudar. As opções da predefinição são sincronizadas, pelo que o computador também a recebe.",
+    "rwkv_slow_turn_on": "Ativar",
+    "rwkv_slow_not_now": "Agora não",
+    "rwkv_slow_never": "Não voltar a perguntar",
+    "rwkv_slow_done": "Ativado na predefinição deste baralho"
   },
   "overview": {
     "new": "Novos",
@@ -143,8 +149,6 @@
     "skip_question_audio": "Pular a pergunta ao repetir a resposta",
     "advanced": "Avançado",
     "rwkv_model_scope": "Aplica-se a todos os baralhos desta consola. Não é sincronizado. Mudar o modelo reconstrói o estado do RWKV; os baralhos com RWKV só podem ser estudados quando estiver pronto.",
-    "rwkv_fast_next_card": "Próximo cartão mais rápido",
-    "rwkv_fast_next_card_note": "Nesta consola, o RWKV-Instant mostra o próximo cartão de imediato e atualiza a fila em segundo plano, de forma aproximada, independentemente das opções de pré-cálculo e de atualização aproximada de cada predefinição. Desligado: essas opções aplicam-se, como no computador, e o próximo cartão pode demorar segundos numa coleção grande. Não é sincronizado.",
     "rwkv_apply_subdecks": "Aplicar a todos os sub-baralhos",
     "rwkv_apply_subdecks_on": "Ativar também \"Respeitar os mínimos dos sub-baralhos\" em todos os sub-baralhos deste baralho?",
     "rwkv_apply_subdecks_off": "Desativar também \"Respeitar os mínimos dos sub-baralhos\" em todos os sub-baralhos deste baralho?",
@@ -370,6 +374,7 @@
     "tap_zones_sides": "Esquerda: De novo · direita: Bom",
     "tap_zones_four": "De novo · Difícil · Bom · Fácil, da esquerda para a direita",
     "rumble": "Vibrar ao responder",
+    "rwkv_speed_offer": "Oferecer opções mais rápidas do RWKV quando o estudo estiver lento",
     "typing_keyboard": "Teclado para respostas escritas",
     "typing_keyboard_system": "Teclado do sistema",
     "typing_keyboard_split": "Dividido, para os dois polegares",

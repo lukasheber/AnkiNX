@@ -497,25 +497,6 @@ void DeckOptionsActivity::fillRwkv()
     list->addView(singleModelCell);
     // (the desktop's scope note speaks of "this computer" and a rebuild prompt)
     note(t("rwkv_model_scope"));
-    // This console's "Faster next card": RWKV-Instant's precompute and
-    // approximate updates for every preset (a full queue update takes seconds
-    // here); applied from the next answer.
-    fastNextCardCell = new brls::BooleanCell();
-    fastNextCardCell->init(t("rwkv_fast_next_card"), true, [](bool on) {
-        settings::set("rwkv_fast_next_card", on);
-        brls::async([on] {
-            try
-            {
-                anki::call("rwkv_set_fast_next_card", { { "on", on } });
-            }
-            catch (const anki::Error& e)
-            {
-                brls::Logger::warning("RWKV faster next card: {}", e.what());
-            }
-        });
-    });
-    list->addView(fastNextCardCell);
-    note(t("rwkv_fast_next_card_note"));
     from = list->getChildren().size();
     subheading("RWKV-Instant");
     toggle(label("rwkv_precompute_next_card", "Precompute next card"), "rwkv_precompute_next_card");
@@ -940,7 +921,6 @@ void DeckOptionsActivity::showDeckValues()
     {
         rwkvSizeCell->setSelection(rwkvModel.value("size", "small") == "tiny" ? 1 : 0, true);
         singleModelCell->setOn(rwkvModel.value("single_model", false), false);
-        fastNextCardCell->setOn(rwkvModel.value("fast_next_card", true), false);
     }
 }
 

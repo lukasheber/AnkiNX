@@ -124,13 +124,14 @@ Build 124 merge notes:
   whether RWKV is off for the open collection (no models, not enough memory,
   a failed start or build): then such a preset schedules with its FSRS
   version, as before. (Not the registered model: it outlives the collection.)
-- "Precompute next card" is off by default since build 122: on the PC a full
-  re-score is quick (~0.6 s for ~3,000 cards), on the console it is not
-  (~3.2 s per answer). So the console has its own "Faster next card"
-  (Deck options > RWKV, on by default, not synced; our
-  `set_rwkv_fast_next_card`): every RWKV-Instant preset gets precompute and
-  approximate queue updates, whatever its options say. Off: the presets'
-  options apply, as on the desktop.
+- "Precompute next card" is off by default since build 122. The console
+  follows the preset, as the desktop does: a full re-score after each answer
+  is ~0.6 s on a PC for ~3,000 cards but ~3.2 s on the console. So the study
+  screen times each answer's wait for the next card (`next_card` returns the
+  preset's `rwkv_instant` options) and, after 3 waits of 1.5 s or more in a
+  row, offers to turn on Precompute next card in the preset (it syncs), and if
+  still slow afterwards, the approximate queue updates, saying what each
+  changes (util/rwkv_speed; Settings can turn the offer off).
 
 Build 118 (2026-11-30): kuma3's `rwkv` branch merges build 118 itself
 (d4f47c2), so our commits are cherry-picked on it (kuma3 branch

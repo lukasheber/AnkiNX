@@ -38,11 +38,10 @@ fn main() {
     // (PROBE_SINGLE=1: the desktop's "one model" opt-out; PROBE_SIZE=tiny)
     let single = std::env::var_os("PROBE_SINGLE").is_some();
     let size = std::env::var("PROBE_SIZE").unwrap_or_else(|_| "small".into());
-    // (PROBE_FAST=0: the console's Faster next card off; PROBE_NO_SYNC=1)
-    let fast = std::env::var("PROBE_FAST").map_or(true, |v| v != "0");
+    // (PROBE_NO_SYNC=1: no sync, for a copy of a collection)
     call(
         "init",
-        json!({ "base_dir": dir, "langs": ["en"], "rwkv_models": models, "rwkv_single_model": single, "rwkv_size": size, "rwkv_fast_next_card": fast }),
+        json!({ "base_dir": dir, "langs": ["en"], "rwkv_models": models, "rwkv_single_model": single, "rwkv_size": size }),
     );
     call("open", json!({}));
     let started = Instant::now();

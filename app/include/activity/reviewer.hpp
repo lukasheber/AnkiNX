@@ -9,6 +9,7 @@
 #include "anki/api.hpp"
 #include "script/card_script.hpp"
 #include "util/controls.hpp"
+#include "util/rwkv_speed.hpp"
 #include "view/card_view.hpp"
 
 // Study screen, like AnkiDroid's Reviewer: question, Show Answer, then the four
@@ -52,6 +53,10 @@ class ReviewerActivity : public brls::Activity
     // A deck that uses RWKV, while its model state loads (next_card's
     // rwkv_loading): what it waits for; studying starts by itself once ready.
     void showRwkvWait(const anki::json& status);
+    // RWKV-Instant: after an answer, how long the next card took
+    // (util/rwkv_speed); when slow, offer the preset option that helps.
+    void checkRwkvSpeed();
+    void offerRwkvSpeed(rwkv_speed::Offer offer, long averageMs);
     void showError(const std::string& message);
     void updateCounts(const anki::json& counts, const std::string& queue);
     void setBar(bool answerSide);
@@ -157,6 +162,10 @@ class ReviewerActivity : public brls::Activity
     void showLoading();
     // The RWKV wait screen is up (its re-polls keep it, without "Loading").
     bool rwkvWaiting = false;
+    rwkv_speed::Watch rwkvSpeed;
+    // When the last answer was given (its wait for the next card is timed).
+    std::chrono::steady_clock::time_point answeredAt;
+    bool timingAnswer = false;
     // The answer timer: when the card was shown, and its tick chain.
     std::chrono::steady_clock::time_point shownAt;
     int timerGeneration = 0;
