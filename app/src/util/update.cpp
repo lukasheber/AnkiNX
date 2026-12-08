@@ -131,7 +131,7 @@ void checkInBackground(std::function<void()> onResult)
         brls::sync([result, onResult] {
             store(result);
             if (current.newer)
-                brls::Application::notify(brls::getStr("ankinx/update/available", current.latest));
+                app::notify(brls::getStr("ankinx/update/available", current.latest));
             if (onResult)
                 onResult();
         });

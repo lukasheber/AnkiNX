@@ -9,11 +9,11 @@
     lineColor="@theme/brls/sidebar/separator"
     lineBottom="1">
 
-    <brls:Label id="arrow" width="36" height="auto" fontSize="18" />
-    <brls:Label id="name" width="auto" height="auto" grow="1.0" fontSize="22" singleLine="true" />
-    <brls:Label id="new" width="90" height="auto" fontSize="22" horizontalAlign="right" />
-    <brls:Label id="learn" width="90" height="auto" fontSize="22" horizontalAlign="right" />
-    <brls:Label id="review" width="90" height="auto" fontSize="22" horizontalAlign="right" />
+    <HaloLabel id="arrow" width="36" height="auto" fontSize="18" />
+    <HaloLabel id="name" width="auto" height="auto" grow="1.0" fontSize="22" singleLine="true" />
+    <HaloLabel id="new" width="90" height="auto" fontSize="22" horizontalAlign="right" />
+    <HaloLabel id="learn" width="90" height="auto" fontSize="22" horizontalAlign="right" />
+    <HaloLabel id="review" width="90" height="auto" fontSize="22" horizontalAlign="right" />
     <!-- Tap: the deck overview (R with a controller) -->
     <brls:Box id="more" width="60" height="64" justifyContent="center" alignItems="center">
         <brls:Label id="moreIcon" width="auto" height="auto" fontSize="26" textColor="#888888" />

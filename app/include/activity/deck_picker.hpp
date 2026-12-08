@@ -80,6 +80,9 @@ class DeckPickerActivity : public brls::Activity
     BRLS_BIND(brls::Label, streakIcon, "streakIcon");
     BRLS_BIND(brls::Label, streakLabel, "streakLabel");
     BRLS_BIND(brls::Box, columns, "columns");
+    BRLS_BIND(brls::Label, colNew, "colNew");
+    BRLS_BIND(brls::Label, colLearn, "colLearn");
+    BRLS_BIND(brls::Label, colDue, "colDue");
     BRLS_BIND(brls::Box, forestBox, "forestBox");
     BRLS_BIND(brls::Label, forestIcon, "forestIcon");
     BRLS_BIND(brls::Label, forestLabel, "forestLabel");
@@ -101,6 +104,18 @@ class DeckPickerActivity : public brls::Activity
     class ForestView* forest = nullptr;
     std::string forestData;
     bool forestShown = false;
+    // Opening: a splash over the screen until the list has its counts and
+    // the forest (if on) its first frame, then a short fade, so nothing
+    // jumps into place. At most a few seconds.
+    brls::Box* splash        = nullptr;
+    brls::Label* splashText  = nullptr;
+    bool listShown           = false;
+    bool forestDrawn         = false;
+    bool forestWaitOver      = false;
+    // (the opening sync, under the splash)
+    bool heldWorking         = false;
+    void revealWhenReady();
+    void reveal();
     void growForest();
     void openForest();
     void offerRecap(const forest::Recap& recap);

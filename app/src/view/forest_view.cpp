@@ -295,9 +295,23 @@ void ForestView::draw(NVGcontext* vg, float x, float y, float width, float heigh
     float dw = imageW * sceneK, dh = imageH * sceneK;
     sceneX   = x + (width - dw) / 2;
     sceneY   = y + (height - dh) / 2;
+    // (fadeIn: from the theme's background to the scene in 0.4 s)
+    auto now = std::chrono::steady_clock::now();
+    if (!readySent)
+        firstFrameAt = now;
+    float shown = 1.0f;
+    if (fadeIn)
+    {
+        shown = std::chrono::duration<float>(now - firstFrameAt).count() / 0.4f;
+        if (shown >= 1.0f)
+        {
+            shown  = 1.0f;
+            fadeIn = false;
+        }
+    }
     nvgBeginPath(vg);
     nvgRect(vg, x, y, width, height);
-    nvgFillPaint(vg, nvgImagePattern(vg, sceneX, sceneY, dw, dh, 0, image, 1.0f));
+    nvgFillPaint(vg, nvgImagePattern(vg, sceneX, sceneY, dw, dh, 0, image, shown));
     nvgFill(vg);
     if (dim)
     {

@@ -1,6 +1,7 @@
 #include "app.hpp"
 
 #include <cstdlib>
+#include <vector>
 
 #include "util/sync_flow.hpp"
 
@@ -41,6 +42,43 @@ bool isHandheld()
     return std::getenv("ANKINX_DOCKED") == nullptr; // the preview can pretend
 #endif
 }
+
+namespace
+{
+bool held = false;
+std::vector<std::function<void()>> waiting;
+brls::Event<std::string> heldWork;
+} // namespace
+
+void holdUi() { held = true; }
+
+void releaseUi()
+{
+    if (!held)
+        return;
+    held = false;
+    auto queue = std::move(waiting);
+    waiting.clear();
+    for (auto& fn : queue)
+        fn();
+}
+
+bool uiHeld() { return held; }
+
+void whenShown(std::function<void()> fn)
+{
+    if (held)
+        waiting.push_back(std::move(fn));
+    else
+        fn();
+}
+
+void notify(const std::string& text)
+{
+    whenShown([text] { brls::Application::notify(text); });
+}
+
+brls::Event<std::string>* heldWorkEvent() { return &heldWork; }
 
 brls::Dropdown* withoutStatus(brls::Dropdown* dropdown)
 {

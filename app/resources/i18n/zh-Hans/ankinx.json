@@ -27,6 +27,7 @@
     "account": "AnkiWeb 账户",
     "empty": "还没有卡片。\n\n按 X 登录 AnkiWeb 并下载你的收藏，\n或将 Anki 电脑版的 collection.anki2 和 collection.media\n复制到 SD 卡的 /switch/ankinx/ 中。",
     "opening": "正在打开收藏…",
+    "loading": "正在加载…",
     "open_failed": "无法打开收藏",
     "logged_in_as": "已登录 AnkiWeb：",
     "not_logged_in": "未登录 AnkiWeb。",

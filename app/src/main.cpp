@@ -9,12 +9,14 @@
 
 #include "activity/deck_picker.hpp"
 #include "anki/api.hpp"
+#include "app.hpp"
 #include "script/card_script.hpp"
 #include "util/audio.hpp"
 #include "util/controls.hpp"
 #include "util/settings.hpp"
 #include "util/update.hpp"
 #include "view/card_view.hpp"
+#include "view/halo_label.hpp"
 
 using namespace brls::literals;
 
@@ -73,6 +75,7 @@ int main(int argc, char* argv[])
     // "+" quits from every screen through app::quit (sync first), registered
     // by each activity instead of borealis' global quit.
     brls::Application::registerXMLView("CardView", CardView::create);
+    brls::Application::registerXMLView("HaloLabel", HaloLabel::create);
     setupCardFontFallbacks();
 
     CardScript::log = [](int level, const std::string& msg) {
@@ -83,7 +86,11 @@ int main(int argc, char* argv[])
         else
             brls::Logger::info("card script: {}", msg);
     };
-    brls::Application::pushActivity(new DeckPickerActivity());
+    // Every dropdown (SelectorCell's own included, borealis patch 0004)
+    // without the battery, Wi-Fi and clock at the bottom, as the screens.
+    brls::Dropdown::onCreated = [](brls::Dropdown* dropdown) { app::hideStatus(dropdown); };
+    // (at once: its splash is the first thing shown, then fades to the list)
+    brls::Application::pushActivity(new DeckPickerActivity(), brls::TransitionAnimation::NONE);
     // Joy-Cons taken off the console: offer the system grip screen (one
     // sideways Joy-Con), as games do.
     controls::watchControllers();
