@@ -8,6 +8,23 @@ features are still arriving). The version lives in `VERSION`: the `.nro`
 How to release: update `VERSION` and the crate version, add a section here,
 build, then commit and tag (`git tag v0.2.0`).
 
+## 0.12.4 (2026-12-08)
+
+A faster study screen and forest, and a security update.
+
+### Changed
+
+- **Cards come sooner.** After an answer, the next card no longer waits up
+  to a second for a background task to start.
+- **A faster forest.** The full-screen forest and the deck list's streak
+  and pace open faster on big collections, and choosing a deck no longer
+  regrows the forest.
+
+### Fixed
+
+- **A background task that fails no longer stops the others.**
+- **Security update** of the JSON library the backend uses.
+
 ## 0.12.3 (2026-12-06)
 
 The forest catches up with Memory Forest 1.8.
