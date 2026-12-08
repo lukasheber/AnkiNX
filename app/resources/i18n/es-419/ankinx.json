@@ -143,6 +143,8 @@
     "skip_question_audio": "Omitir la pregunta al repetir la respuesta",
     "advanced": "Avanzado",
     "rwkv_model_scope": "Se aplica a todos los mazos de esta consola. No se sincroniza. Cambiar el modelo reconstruye el estado de RWKV, así que estudiar mazos con RWKV espera a que esté listo.",
+    "rwkv_fast_next_card": "Siguiente tarjeta más rápida",
+    "rwkv_fast_next_card_note": "En esta consola, RWKV-Instant muestra la siguiente tarjeta enseguida y actualiza la cola en segundo plano, de forma aproximada, digan lo que digan las opciones de precálculo y de actualización aproximada de cada preajuste. Desactivado: se aplican esas opciones, como en el escritorio, y la siguiente tarjeta puede tardar segundos en una colección grande. No se sincroniza.",
     "rwkv_apply_subdecks": "Aplicar a todos los submazos",
     "rwkv_apply_subdecks_on": "¿Activar \"Respetar también los mínimos de los submazos\" también en todos los submazos de este mazo?",
     "rwkv_apply_subdecks_off": "¿Desactivar \"Respetar también los mínimos de los submazos\" también en todos los submazos de este mazo?",

@@ -150,6 +150,7 @@ class DeckOptionsActivity : public brls::Activity
     brls::DetailCell* applySubdecksCell   = nullptr;
     brls::SelectorCell* rwkvSizeCell = nullptr;
     brls::BooleanCell* singleModelCell = nullptr;
+    brls::BooleanCell* fastNextCardCell = nullptr;
     // Whether the collection has custom scheduling code (written in Anki
     // desktop; selecting the row offers to delete it).
     bool customScheduling = false;

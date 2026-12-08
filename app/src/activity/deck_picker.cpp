@@ -401,13 +401,15 @@ void DeckPickerActivity::openCollection()
             anki::json langs       = { ankiLocale, locale.substr(0, locale.find('-')), "en" };
             // RWKV's models are in the app's resources (romfs on the console);
             // Deck options > RWKV > Advanced: the model ("rwkv_size": "small", the
-            // default, or "tiny") and "one model for both schedulers".
+            // default, or "tiny"), "one model for both schedulers" and "Faster
+            // next card" (on unless turned off).
             anki::json size = settings::get("rwkv_size");
             anki::call("init", { { "base_dir", anki::dataDir() },
                                  { "langs", langs },
                                  { "rwkv_models", BRLS_ASSET("rwkv") },
                                  { "rwkv_size", size.is_string() ? size.get<std::string>() : "small" },
-                                 { "rwkv_single_model", settings::get("rwkv_single_model") == true } });
+                                 { "rwkv_single_model", settings::get("rwkv_single_model") == true },
+                                 { "rwkv_fast_next_card", settings::get("rwkv_fast_next_card") != false } });
             anki::json status = anki::call("open");
             brls::sync([this, status] {
                 ready = true;

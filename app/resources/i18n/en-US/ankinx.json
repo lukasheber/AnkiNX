@@ -143,6 +143,8 @@
     "skip_question_audio": "Skip question when replaying answer",
     "advanced": "Advanced",
     "rwkv_model_scope": "Applies to all decks on this console. Not synced. Changing the model rebuilds the RWKV state, so studying RWKV decks waits until it is ready.",
+    "rwkv_fast_next_card": "Faster next card",
+    "rwkv_fast_next_card_note": "On this console, RWKV-Instant shows the next card at once and updates the queue in the background, approximately, whatever each preset's Precompute and approximate update options say. Off: those options apply, as on the desktop, and the next card can wait seconds on a big collection. Not synced.",
     "rwkv_apply_subdecks": "Apply to all subdecks",
     "rwkv_apply_subdecks_on": "Turn \"Also honor subdeck minimums\" on for all subdecks of this deck too?",
     "rwkv_apply_subdecks_off": "Turn \"Also honor subdeck minimums\" off for all subdecks of this deck too?",

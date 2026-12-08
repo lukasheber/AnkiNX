@@ -7028,10 +7028,10 @@ index 78e0bad97..7e2b1f5d8 100644
          add_review(&mut col, second.id, 1, 2, RevlogReviewKind::Learning)?;
 diff --git a/rslib/src/scheduler/rwkv/offline.rs b/rslib/src/scheduler/rwkv/offline.rs
 new file mode 100644
-index 000000000..78e76aa8a
+index 000000000..7887f4327
 --- /dev/null
 +++ b/rslib/src/scheduler/rwkv/offline.rs
-@@ -0,0 +1,2343 @@
+@@ -0,0 +1,2356 @@
 +// Copyright: Ankitects Pty Ltd and contributors
 +// License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 +
@@ -7137,6 +7137,12 @@ index 000000000..78e76aa8a
 +/// schedule with their FSRS version instead of waiting for scores that
 +/// nothing will supply (since fork build 122 they wait).
 +static RWKV_INSTANT_UNAVAILABLE: AtomicBool = AtomicBool::new(false);
++/// AnkiNX: the console's "Faster next card" (on by default there): every
++/// RWKV-Instant preset precomputes the next card and updates its queue
++/// approximately, as if both preset options were on. A full re-score of a
++/// big queue takes seconds on the Switch (well under one on a PC, where the
++/// desktop now defaults to exact updates).
++static RWKV_FAST_NEXT_CARD: AtomicBool = AtomicBool::new(false);
 +
 +fn registered_model() -> Option<SelectedOfflineModel> {
 +    REGISTERED_MODEL.lock().unwrap().clone()
@@ -8145,9 +8151,10 @@ index 000000000..78e76aa8a
 +                let interval = config
 +                    .as_ref()
 +                    .map_or(1, |c| c.inner.rwkv_review_refresh_interval.max(1));
-+                precompute = config
-+                    .as_ref()
-+                    .map_or(true, |c| c.inner.rwkv_review_precompute_next_card);
++                precompute = RWKV_FAST_NEXT_CARD.load(Ordering::Relaxed)
++                    || config
++                        .as_ref()
++                        .map_or(true, |c| c.inner.rwkv_review_precompute_next_card);
 +                if let Some(scores) = runtime.scopes.get_mut(&scope.id) {
 +                    if queue_exhausted && !scores.answered.is_empty() {
 +                        scores.force_refresh = true;
@@ -8446,6 +8453,11 @@ index 000000000..78e76aa8a
 +    /// AnkiNX: see [RWKV_INSTANT_UNAVAILABLE].
 +    pub(crate) fn rwkv_instant_order_unavailable(&self) -> bool {
 +        RWKV_INSTANT_UNAVAILABLE.load(Ordering::Relaxed)
++    }
++
++    /// AnkiNX: see [RWKV_FAST_NEXT_CARD].
++    pub fn set_rwkv_fast_next_card(&self, on: bool) {
++        RWKV_FAST_NEXT_CARD.store(on, Ordering::Relaxed);
 +    }
 +
 +    fn with_rwkv_offline_runtime(
@@ -8833,9 +8845,10 @@ index 000000000..78e76aa8a
 +                .map_or(1, |c| c.inner.rwkv_review_refresh_interval.max(1));
 +            let update_due =
 +                scope.force_refresh || expired || scope.answered.len() >= interval as usize;
-+            let approximate = config
-+                .as_ref()
-+                .is_some_and(|c| c.inner.rwkv_review_candidate_refresh_enabled);
++            let approximate = RWKV_FAST_NEXT_CARD.load(Ordering::Relaxed)
++                || config
++                    .as_ref()
++                    .is_some_and(|c| c.inner.rwkv_review_candidate_refresh_enabled);
 +            if partial && (!update_due || approximate) {
 +                let mut card_ids = scope.answered.clone();
 +                if update_due {

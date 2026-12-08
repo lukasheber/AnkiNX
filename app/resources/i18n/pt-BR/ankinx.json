@@ -143,6 +143,8 @@
     "skip_question_audio": "Pular a pergunta ao repetir a resposta",
     "advanced": "Avançado",
     "rwkv_model_scope": "Aplica-se a todos os baralhos deste console. Não é sincronizado. Trocar o modelo reconstrói o estado do RWKV; os baralhos com RWKV só podem ser estudados quando ele estiver pronto.",
+    "rwkv_fast_next_card": "Próximo cartão mais rápido",
+    "rwkv_fast_next_card_note": "Neste console, o RWKV-Instant mostra o próximo cartão na hora e atualiza a fila em segundo plano, de forma aproximada, independentemente das opções de pré-cálculo e de atualização aproximada de cada predefinição. Desligado: essas opções valem, como no computador, e o próximo cartão pode demorar segundos numa coleção grande. Não é sincronizado.",
     "rwkv_apply_subdecks": "Aplicar a todos os sub-baralhos",
     "rwkv_apply_subdecks_on": "Ativar também \"Respeitar os mínimos dos sub-baralhos\" em todos os sub-baralhos deste baralho?",
     "rwkv_apply_subdecks_off": "Desativar também \"Respeitar os mínimos dos sub-baralhos\" em todos os sub-baralhos deste baralho?",

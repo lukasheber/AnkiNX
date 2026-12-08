@@ -124,9 +124,15 @@ Build 124 merge notes:
   whether RWKV is off for the open collection (no models, not enough memory,
   a failed start or build): then such a preset schedules with its FSRS
   version, as before. (Not the registered model: it outlives the collection.)
-- "Precompute next card" is off by default since build 122.
+- "Precompute next card" is off by default since build 122: on the PC a full
+  re-score is quick (~0.6 s for ~3,000 cards), on the console it is not
+  (~3.2 s per answer). So the console has its own "Faster next card"
+  (Deck options > RWKV, on by default, not synced; our
+  `set_rwkv_fast_next_card`): every RWKV-Instant preset gets precompute and
+  approximate queue updates, whatever its options say. Off: the presets'
+  options apply, as on the desktop.
 
-Build 118 (2026-11-30): kuma3's `rwkv` branch merges build 118 itself (2026-11-30): kuma3's `rwkv` branch merges build 118 itself
+Build 118 (2026-11-30): kuma3's `rwkv` branch merges build 118 itself
 (d4f47c2), so our commits are cherry-picked on it (kuma3 branch
 `ankinx-merge-118`, patch `git diff 595ad7fb6 HEAD -- ...`). Dropped: the
 reset-lookup guard (the fork's #31 fix replaces it) and the merge fix (now

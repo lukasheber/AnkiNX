@@ -143,6 +143,8 @@
     "skip_question_audio": "重播答案时跳过问题",
     "advanced": "高级",
     "rwkv_model_scope": "适用于这台主机上的所有牌组，不会同步。更改模型会重建 RWKV 状态，因此学习 RWKV 牌组需要等它准备好。",
+    "rwkv_fast_next_card": "更快显示下一张卡片",
+    "rwkv_fast_next_card_note": "在这台主机上，无论各预设的预先计算和近似更新选项如何，RWKV-Instant 都会立即显示下一张卡片，并在后台近似地更新队列。关闭后，将像电脑版一样按这些选项执行，大型集合中下一张卡片可能需要等待几秒。不会同步。",
     "rwkv_apply_subdecks": "应用到所有子牌组",
     "rwkv_apply_subdecks_on": "也为这个牌组的所有子牌组打开“同时遵守子牌组的最低数量”吗？",
     "rwkv_apply_subdecks_off": "也为这个牌组的所有子牌组关闭“同时遵守子牌组的最低数量”吗？",
