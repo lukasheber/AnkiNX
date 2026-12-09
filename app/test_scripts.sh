@@ -12,3 +12,5 @@ make -C build_desktop -j"${JOBS:-3}" script_test rtl_test kana_test rwkv_speed_t
 ./build_desktop/kana_test
 ./build_desktop/rwkv_speed_test
 ./build_desktop/async_test
+
+echo "All app tests passed."

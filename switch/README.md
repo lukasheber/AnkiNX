@@ -15,7 +15,6 @@ Inside WSL Ubuntu (Phase 1 environment, `tools/provision_phase1.sh`):
 bash /mnt/c/ankiswitch/tools/fetch_ftl.sh          # once: Anki translation submodules
 bash /mnt/c/ankiswitch/switch/build_core.sh        # -> switch/dist/
 bash /mnt/c/ankiswitch/switch/tools/check_core.sh  # verify: 0 MISSING symbols
-bash /mnt/c/ankiswitch/switch/probes/link_test/build.sh   # link a test .nro
 ```
 
 Sources live on `C:\ankiswitch`; `tools/sync.sh` mirrors them to `~/ankiswitch`
@@ -88,8 +87,6 @@ nothing runs.
 | `tools/vendor.sh` | `apply` (regenerate `vendor/`), `save` (refresh patches after editing `vendor/`), `port` (new upstream version) |
 | `tools/abi_check.sh` | Verifies the libc port against devkitA64/libnx headers (values, sizes, field offsets) |
 | `tools/check_core.sh` | Lists symbols the archive needs that libnx/newlib/libgcc don't provide |
-| `tools/c_has.sh` | Asks the Switch C headers whether a macro/type/function exists |
-| `probes/` | Minimal crates/programs used to validate each layer |
 
 ## How the port works, and where it departs from the guide
 
@@ -278,8 +275,7 @@ options page's logic), `scheduling.rs` (custom scheduling), `math.rs` and
 and under the Horizon filesystem emulation. `examples/` has the probes and
 generators: `sync_probe` (live AnkiWeb), `api_bench`, `make_sample` and
 `make_test_deck` (collections for the preview and the test deck),
-`make_forest_history`, `forest_dump` and `weather_probe` (Memory Forest). The
-older `anki_backend_*` protobuf functions are still exported.
+`make_forest_history`, `forest_dump` and `weather_probe` (Memory Forest).
 
 ## Known limits
 
