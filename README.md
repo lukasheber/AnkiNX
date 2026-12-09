@@ -210,7 +210,8 @@ Everyone else should use the regular `AnkiNX.nro`, which follows official Anki.
 
 AnkiNX keeps a log at `/switch/ankinx/ankinx.log` on the SD card; the previous
 run's is `ankinx.old.log`, which is the one to look at after a crash. Crash
-reports from Atmosphère are in `/atmosphere/crash_reports/`. Please attach both
+reports from Atmosphère are in `/atmosphere/crash_reports/`, and an error in
+Anki's backend that closes the app is written to `/switch/ankinx/crash.log`. Please attach both
 when you [open an issue](https://github.com/lukasheber/AnkiNX/issues).
 
 Your collection, media and backups live in `/switch/ankinx/`.
@@ -234,12 +235,12 @@ bash app/build.sh                   # the app -> app/dist/AnkiNX.nro
 ```
 
 On this branch (`experimental/fsrs7`) the backend is built from the unofficial
-FSRS-7 fork of Anki 26.11b1 ([JSchoreels/anki](https://github.com/JSchoreels/anki)),
-pinned in `tools/env.sh`; `bash tools/fetch_anki.sh` puts it, unmodified, in
-`source_code/anki-fsrs7` (see [docs/fsrs7-plan.md](docs/fsrs7-plan.md)).
+FSRS-7 fork of Anki 26.11b1 ([JSchoreels/anki](https://github.com/JSchoreels/anki),
+build 124), pinned in `tools/env.sh`; `bash tools/fetch_anki.sh` puts it,
+unmodified, in `source_code/anki-fsrs7` (see [docs/fsrs7-plan.md](docs/fsrs7-plan.md)).
 `tools/sync.sh` applies the patches in `switch/patches/` (`anki-rwkv.patch`:
-kuma3-anki-core's RWKV layer; `anki.patch`: media sync) to the copy that is
-built.
+RWKV without the desktop's Python; `anki.patch`: media sync) to the copy that
+is built.
 `bash switch/test_core_host.sh` runs the backend's tests on Linux, including
 under an emulation of the Switch's filesystem rules.
 

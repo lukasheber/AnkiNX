@@ -1,6 +1,7 @@
 # FSRS-7 and RWKV
 
-Developed on the `experimental/fsrs7` branch.
+The FSRS-7 edition, built on the `experimental/fsrs7` branch: what it is,
+how it works now, and how it got there (History, at the end).
 
 ## How the edition relates to main (decided 2026-11-21)
 
@@ -35,70 +36,25 @@ reference for the parts below that it already solved.
 
 ## Source
 
-`tools/env.sh` pins the fork: `ANKI_DIR=anki-fsrs7`, `ANKI_REPO`,
-`ANKI_COMMIT` (`main` after build 115: fsrs-rs 7.0.0 and the FSRS-7 review
-fixes). `tools/fetch_anki.sh` puts it, unmodified, in `source_code/anki-fsrs7`
-and fetches its translations (the fork's own `anki-core-i18n`). Moving to a
-newer fork commit is a change of `ANKI_COMMIT` plus a rebuild.
-
-`switch/patches/anki.patch` (media sync) applies unchanged: the fork didn't
-touch `rslib/src/sync/media/syncer.rs`. Our vendored libc / mio / tokio are
-already at or above the fork's versions.
+`tools/env.sh` pins the fork: `ANKI_DIR=anki-fsrs7`, `ANKI_REPO`
+(JSchoreels/anki), `ANKI_COMMIT` (the tag `26.11b1+fsrs7.build.124`).
+`tools/fetch_anki.sh` puts it, unmodified, in `source_code/anki-fsrs7` and
+fetches its translations (the fork's own `anki-core-i18n`). `tools/sync.sh`
+applies `ANKI_PATCHES` to the copy that is built: `anki-rwkv.patch` (RWKV's
+Rust driver and our changes, below), then `anki.patch` (media sync, shared
+with main).
 
 ## What runs where
 
 | Part | Desktop fork | AnkiNX |
 | --- | --- | --- |
-| FSRS-7 scheduling, memory states, state repair after sync | Rust (rslib, fsrs-rs) | the same Rust, unchanged |
-| FSRS optimizer (FSRS-6 and FSRS-7 parameters) | Rust | the same Rust, on the console's CPU |
+| FSRS-7 scheduling, memory states, state repair after sync | Rust (rslib, fsrs-rs) | the same Rust |
+| FSRS optimizer (FSRS-6 and FSRS-7 parameters) | Rust | the same Rust, on the console's CPU (`src/optimize.rs`) |
 | RWKV engine (inference, model state, NEON kernels) | Rust (`rslib/src/rwkv`) | the same Rust |
-| RWKV orchestration: replay history, score queues, Curve intervals | **Python** (`qt/aqt/rwkv_scheduler.py`, ~30k lines) | needs a Rust driver (as kuma3's `offline.rs`) |
+| RWKV orchestration: replay history, score queues, Curve intervals | **Python** (`qt/aqt/rwkv_scheduler.py`, ~30k lines) | Rust driver in `anki-rwkv.patch` (from kuma3's `offline*.rs`), started by `src/rwkv.rs` |
 | Deck options | Svelte web page | native screen (no browser engine) |
 
-## Phases
-
-### 1. Build on the fork
-
-- Core crate (`switch/anki_switch_core`) builds against the fork for the host
-  and the Switch; dependency bumps: rusqlite 0.41, libsqlite3-sys 0.39,
-  zip 9, zstd 0.14; `Cargo.lock` seeded from the fork's.
-- Adapt our API to rslib changes (new `UpdateDeckConfigsRequest` fields, new
-  `FsrsMemoryState` fields in custom scheduling, etc.); host tests pass.
-- Check on the console: open, review, sync with a collection that the desktop
-  fork has used (FSRS-7 presets, `s_int`/`s_fast` repaired after sync).
-
-### 2. FSRS-7 in the app
-
-- **Deck options › Scheduler**: FSRS-6 / FSRS-7 per preset (the fork's model:
-  `fsrs_version`; RWKV choices shown once phase 3 works), desired retention,
-  parameters (shown, reset to defaults), **Optimize** this preset on the
-  console, and the FSRS-7 options: include same-day reviews when optimizing,
-  same-day (re)learning steps, skip the learning queues, minimum interval.
-- **Card info**: FSRS-7 rows the backend provides (`extra_rows`).
-- **Custom scheduling** (`scheduling.rs`): carry the new memory-state fields.
-- Presets set to RWKV on the desktop: keep the setting, schedule with their
-  FSRS due-date scheduler, and say so in Deck options until phase 3.
-
-### 3. RWKV (secondary)
-
-- Start from kuma3's offline layer: `rslib/src/scheduler/rwkv/offline*.rs`
-  (~235 KB of Rust: history replay, scoring, Curve intervals, the state file,
-  workload simulation) in
-  [kuma3-anki-core](https://github.com/Pedrubik2000/kuma3-anki-core) `rwkv`.
-  As of 2026-11-20 that branch is the fork at 2026-11-14 (build 115) plus 124
-  commits in 87 files, 22 commits behind our pin, and already handles Big,
-  Small and Tiny. Either build from it (pin it in `tools/env.sh` once it has
-  merged the fork's newer commits) or carry its rslib changes as our patch;
-  decide by how much of it is Android-only.
-- Ship the **Tiny** model by default (smallest state per card, NEON path), Small
-  as an option; models go in romfs. (Done the other way round: **Small** is
-  the default, as on the desktop, Tiny the option. Big: tried and dropped,
-  below.)
-- State file next to the collection, so a start only replays newer reviews.
-- Measure on the console: full replay time, memory per 10k cards, the time
-  added to building a queue and to each answer. Decide defaults from that.
-
-#### How it is done (2026-11-20; updated for build 118 on 2026-11-30, build 124 on 2026-12-08)
+## How RWKV runs
 
 **Since build 124 (2026-12-08) we merge the fork ourselves; kuma3 is no longer
 followed.** Our repository is `source_code/ankinx-anki` (not in this repo; its
@@ -144,48 +100,21 @@ Build 124 merge notes:
   No console-only override of the preset's options: the user wants the
   console to follow the desktop's settings.
 
-Build 118 (2026-11-30): kuma3's `rwkv` branch merges build 118 itself
-(d4f47c2), so our commits are cherry-picked on it (kuma3 branch
-`ankinx-merge-118`, patch `git diff 595ad7fb6 HEAD -- ...`). Dropped: the
-reset-lookup guard (the fork's #31 fix replaces it) and the merge fix (now
-upstream). Models: Small sm118 + sm113, Tiny sm130th + sm130io; states
-`compact_lowrank`, the desktop's default. The history below is the first
-merge's.
 
+In the core (`switch/anki_switch_core/src/rwkv.rs`): after a collection
+opens (and after a full sync), if presets use RWKV (set on the desktop:
+AnkiNX never turns it on), RWKV starts with the bundled models after checking
+the memory free. Models (`app/resources/rwkv`, from build 118): Small,
+the default, sm118 + sm113; Tiny sm130th + sm130io (Deck options › RWKV ›
+Advanced, kept per console like the desktop's per-profile setting); states
+`compact_lowrank`, the desktop's default. The state file sits next to the
+collection, so a start only replays newer reviews; leftover temporary saves
+are removed at start. `rwkv_status` reports loading progress, ready, or off
+with a reason. `core.log` beside `ankinx.log` (the previous run's kept as
+`core.old.log`) is written line by line, so it can be read while the app
+runs: memory (the malloc heap), sizes, timings, the driver's own lines.
 
-- **Source**: kuma3's `rwkv` branch (a8cf880) merged with our fork pin, carried
-  as `switch/patches/anki-rwkv.patch` (applied before `anki.patch`, see
-  `ANKI_PATCHES` in `tools/env.sh`). The merge lives on a local branch of a
-  clone of kuma3-anki-core (`source_code/kuma3-anki-core`, branch
-  `ankinx-merge`); the patch is `git diff <ANKI_COMMIT> HEAD -- rslib proto
-  ftl/core Cargo.toml Cargo.lock`. Conflicts: answering (kuma3's Curve
-  intervals and add-on retention rules on top of the fork's
-  `next_answer_states`), FSRS repair and preset helpers (both kept). Our
-  commits on top of the merge:
-  - the FSRS-7 repair made callable (AnkiNX opens collections without the
-    backend, which runs it on open and after a full sync);
-  - undoing a non-answer op (bury, suspend, set due) shows the restored card
-    first again, and an op that changes the shown card ends kuma3's keeping
-    it first (it compared whole-second mtimes);
-  - the state file closed before it is renamed (Horizon refuses to rename an
-    open file: every save failed with EIO), with the failing step in errors;
-  - `answer_card_updating_rwkv`: the backend's AnswerCard (answer, then the
-    answer into the model state) for direct callers; without it every answer
-    in AnkiNX made the next queue build replay the whole history.
-- **AnkiNX** (`switch/anki_switch_core/src/rwkv.rs`): after open (and a full
-  sync), if presets use RWKV (set on the desktop: AnkiNX never turns it on),
-  start kuma3's prepare with the bundled models (`app/resources/rwkv`: Tiny
-  sm106/sm101 by default, Small sm92/sm98 with `"rwkv_size": "small"` in
-  settings.json), after checking the memory free; `rwkv_status` for the app,
-  which polls it while loading, logs it, and refreshes the deck list when
-  ready. Leftover temporary saves are removed at start.
-- **Logging**: `core.log` next to `ankinx.log` (the previous run's kept as
-  `core.old.log`), opened and closed for each line so it can be read while the
-  app runs: memory (the malloc heap: libnx reserves it all at startup, so
-  Horizon's own counters always show the process full), sizes, timings,
-  kuma3's own lines (history read, runtime built, queue scores, each answer).
-
-#### Measured on the console (2026-11-20)
+### Measured on the console (2026-11-20)
 
 8,921 cards, 75,625 reviews (500 days, `make_forest_history`), presets on
 RWKV-Instant + Curve, Tiny model, full-memory mode (heap ~2.9-3.0 GB):
@@ -235,7 +164,7 @@ answer with either size; answering faster waits for it (with Tiny, cards came
 every ~5 s at most). Whether Small predicts better than Tiny is not something
 we measured; the sizes' comparisons we have are kuma3's.
 
-#### Big model: tried and dropped (2026-12-08)
+### Big model: tried and dropped (2026-12-08)
 
 Pair: "legacy" (`RWKV_trained_on_5000_10000.bin` with its time head) + sm99;
 the offline engine recognises Big from the file, and `model_kind` "sm72"
@@ -253,7 +182,7 @@ works. On the console, Default profile (8.9k cards, 76k reviews):
 The user dropped it ("é muito lento"); 0.13.3-fsrs7 ships Small and Tiny
 only. Don't propose it again without a much faster engine.
 
-#### At start
+### At start
 
 - The opening splash does **not** wait for RWKV: it waits for the deck list,
   the opening sync and the forest, 10 s at most. RWKV replays in the
@@ -268,7 +197,7 @@ only. Don't propose it again without a much faster engine.
   title mode, 304 MB in applet mode, where RWKV refuses to start (reason
   "memory"). Console tests of RWKV need the menu opened in title mode.
 
-## Status (2026-12-08): released as 0.13.3-fsrs7 (pre-release)
+## Status (2026-12-08): 0.13.3-fsrs7 (pre-release)
 
 The edition is released after each main release (main 0.12.5 → 0.13.3-fsrs7);
 since 0.13.0 its numbers are its own (see the changelog).
@@ -288,6 +217,106 @@ since 0.13.0 its numbers are its own (see the changelog).
 
 Open: Tiny and "one model" against the desktop; the safeguards deferred
 below; JSchoreels/anki#30's questions on drift after desktop answers.
+
+## Risks
+
+- **Memory**: RWKV keeps a state per card and note (Tiny ~5 KB, Small ~7 KB at
+  the default precision). Fine for tens of thousands of cards in full-memory
+  mode; applet mode has far less.
+- **CPU**: the optimizer and a full RWKV replay are heavy on four 1 GHz A57
+  cores; both need progress, cancel, and to run off the UI thread.
+- **Moving target**: the fork releases often; pin, and update deliberately.
+
+# History
+
+The plan as written on 2026-11-20, the merges before build 124, and the
+status notes of the first releases. Kept for the reasons behind decisions;
+names and numbers here may be out of date.
+
+## Phases (all done)
+
+### 1. Build on the fork
+
+- Core crate (`switch/anki_switch_core`) builds against the fork for the host
+  and the Switch; dependency bumps: rusqlite 0.41, libsqlite3-sys 0.39,
+  zip 9, zstd 0.14; `Cargo.lock` seeded from the fork's.
+- Adapt our API to rslib changes (new `UpdateDeckConfigsRequest` fields, new
+  `FsrsMemoryState` fields in custom scheduling, etc.); host tests pass.
+- Check on the console: open, review, sync with a collection that the desktop
+  fork has used (FSRS-7 presets, `s_int`/`s_fast` repaired after sync).
+
+### 2. FSRS-7 in the app
+
+- **Deck options › Scheduler**: FSRS-6 / FSRS-7 per preset (the fork's model:
+  `fsrs_version`; RWKV choices shown once phase 3 works), desired retention,
+  parameters (shown, reset to defaults), **Optimize** this preset on the
+  console, and the FSRS-7 options: include same-day reviews when optimizing,
+  same-day (re)learning steps, skip the learning queues, minimum interval.
+- **Card info**: FSRS-7 rows the backend provides (`extra_rows`).
+- **Custom scheduling** (`scheduling.rs`): carry the new memory-state fields.
+- Presets set to RWKV on the desktop: keep the setting, schedule with their
+  FSRS due-date scheduler, and say so in Deck options until phase 3.
+
+### 3. RWKV (secondary)
+
+- Start from kuma3's offline layer: `rslib/src/scheduler/rwkv/offline*.rs`
+  (~235 KB of Rust: history replay, scoring, Curve intervals, the state file,
+  workload simulation) in
+  [kuma3-anki-core](https://github.com/Pedrubik2000/kuma3-anki-core) `rwkv`.
+  As of 2026-11-20 that branch is the fork at 2026-11-14 (build 115) plus 124
+  commits in 87 files, 22 commits behind our pin, and already handles Big,
+  Small and Tiny. Either build from it (pin it in `tools/env.sh` once it has
+  merged the fork's newer commits) or carry its rslib changes as our patch;
+  decide by how much of it is Android-only.
+- Ship the **Tiny** model by default (smallest state per card, NEON path), Small
+  as an option; models go in romfs. (Done the other way round: **Small** is
+  the default, as on the desktop, Tiny the option. Big: tried and dropped,
+  below.)
+- State file next to the collection, so a start only replays newer reviews.
+- Measure on the console: full replay time, memory per 10k cards, the time
+  added to building a queue and to each answer. Decide defaults from that.
+
+## Merges before build 124
+
+Build 118 (2026-11-30): kuma3's `rwkv` branch merges build 118 itself
+(d4f47c2), so our commits are cherry-picked on it (kuma3 branch
+`ankinx-merge-118`, patch `git diff 595ad7fb6 HEAD -- ...`). Dropped: the
+reset-lookup guard (the fork's #31 fix replaces it) and the merge fix (now
+upstream). Models: Small sm118 + sm113, Tiny sm130th + sm130io; states
+`compact_lowrank`, the desktop's default. 
+
+
+- **Source**: kuma3's `rwkv` branch (a8cf880) merged with our fork pin, carried
+  as `switch/patches/anki-rwkv.patch` (applied before `anki.patch`, see
+  `ANKI_PATCHES` in `tools/env.sh`). The merge lives on a local branch of a
+  clone of kuma3-anki-core (`source_code/kuma3-anki-core`, branch
+  `ankinx-merge`); the patch is `git diff <ANKI_COMMIT> HEAD -- rslib proto
+  ftl/core Cargo.toml Cargo.lock`. Conflicts: answering (kuma3's Curve
+  intervals and add-on retention rules on top of the fork's
+  `next_answer_states`), FSRS repair and preset helpers (both kept). Our
+  commits on top of the merge:
+  - the FSRS-7 repair made callable (AnkiNX opens collections without the
+    backend, which runs it on open and after a full sync);
+  - undoing a non-answer op (bury, suspend, set due) shows the restored card
+    first again, and an op that changes the shown card ends kuma3's keeping
+    it first (it compared whole-second mtimes);
+  - the state file closed before it is renamed (Horizon refuses to rename an
+    open file: every save failed with EIO), with the failing step in errors;
+  - `answer_card_updating_rwkv`: the backend's AnswerCard (answer, then the
+    answer into the model state) for direct callers; without it every answer
+    in AnkiNX made the next queue build replay the whole history.
+- **AnkiNX** (`switch/anki_switch_core/src/rwkv.rs`): after open (and a full
+  sync), if presets use RWKV (set on the desktop: AnkiNX never turns it on),
+  start kuma3's prepare with the bundled models (`app/resources/rwkv`: Tiny
+  sm106/sm101 by default, Small sm92/sm98 with `"rwkv_size": "small"` in
+  settings.json), after checking the memory free; `rwkv_status` for the app,
+  which polls it while loading, logs it, and refreshes the deck list when
+  ready. Leftover temporary saves are removed at start.
+- **Logging**: `core.log` next to `ankinx.log` (the previous run's kept as
+  `core.old.log`), opened and closed for each line so it can be read while the
+  app runs: memory (the malloc heap: libnx reserves it all at startup, so
+  Horizon's own counters always show the process full), sizes, timings,
+  kuma3's own lines (history read, runtime built, queue scores, each answer).
 
 ## Status (2026-11-21): released as 0.11.1-fsrs7 (pre-release)
 
@@ -401,12 +430,3 @@ answer side shown on the desktop (it applies RWKV-Curve in
 - **Next**: on-console check with a collection from the desktop fork (also:
   how long Optimize takes on the console's CPU, and its memory), then
   phase 3.
-
-## Risks
-
-- **Memory**: RWKV keeps a state per card and note (Tiny ~5 KB, Small ~7 KB at
-  the default precision). Fine for tens of thousands of cards in full-memory
-  mode; applet mode has far less.
-- **CPU**: the optimizer and a full RWKV replay are heavy on four 1 GHz A57
-  cores; both need progress, cancel, and to run off the UI thread.
-- **Moving target**: the fork releases often; pin, and update deliberately.

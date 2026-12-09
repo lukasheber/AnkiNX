@@ -1,11 +1,13 @@
 # Full JavaScript in cards
 
 Developed on the `experimental/full-js` branch; merged into `main` after
-testing on the console (October 2026).
+testing on the console (2026-10-24) and released as 0.5.0. This page is the
+record of that work; the runtime as it is now is described in
+[app/js/README.md](../app/js/README.md).
 
 ## Why
 
-The released app runs card scripts with QuickJS against a DOM written for the
+The app then ran card scripts with QuickJS against a DOM written for the
 port (`app/src/script/dom.cpp`, ~830 lines of C++) and a 700-line prelude that
 imitates jQuery. It covers the common patterns, but every new template that
 uses something else needs another hand-written piece. That is not parity with
@@ -94,16 +96,19 @@ render inside the app's own view, and the litehtml renderer stays.
    type included) plus spec behaviours, real jQuery features, dynamic
    scripts, layout answers, budgets; startup time per card measured. ✅
 7. Desktop preview and Switch builds; ROADMAP and README notes ✅;
-   on-console check ⬜.
+   on-console check ✅.
 
-## Not covered yet (after this branch)
+## Not covered by the branch, and what came after
 
-* `<canvas>` (would need a 2D context on NanoVG), CSS transitions and
-  animations (litehtml has none; final states apply at once), `transform`.
-* Text fields in templates: typing through the Switch keyboard into
-  `<input>`/`<textarea>` with `input`/`change` events.
-* Network: `fetch` reads media files only, as AnkiWeb-synced decks expect.
-* MathJax stays native (Typst); `MathJax.typesetPromise` resolves at once.
+* `<canvas>`: done later, a 2D context that records its drawing as SVG
+  (`canvas.js`); no pixel read-back.
+* Text fields in templates: done later, a tap that focuses one opens the
+  keyboard, and the text arrives with `input`, `change` and Enter.
+* `transform`: done later in litehtml (patch 0003, 2D transforms).
+* Still not covered: CSS transitions and animations (litehtml has none;
+  final states apply at once), network (`fetch` reads media files only, as
+  AnkiWeb-synced decks expect). MathJax stays native (Typst);
+  `MathJax.typesetPromise` resolves at once.
 
 ## Results so far
 
@@ -122,10 +127,9 @@ render inside the app's own view, and the litehtml renderer stays.
   ready in N ms" lines give the console's figure.
 * The `.nro` grows by about 0.6 MB.
 
-## To check on the console
+## Checked on the console
 
-* Decks with template JavaScript: taps, the D-pad highlight and A, timers,
-  auto-flip through `pycmd`, the answer side keeping the question's globals.
-* "card page ready in N ms" in the log for the first card and the next ones.
-* Memory over a long session with script decks (each page: about 2.5 MB at
-  first, 64 MB at most).
+Decks with template JavaScript (taps, the D-pad highlight and A, timers,
+auto-flip through `pycmd`, the answer side keeping the question's globals)
+work on the console; the log's "card page ready in N ms" lines give the
+per-card cost there.

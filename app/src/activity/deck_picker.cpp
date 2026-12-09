@@ -704,7 +704,7 @@ bool DeckPickerActivity::enterProfile(const anki::json& status)
     return switched;
 }
 
-// Settings (account, controls, about), docs/ux-plan.md section 1.
+// Settings (account, controls, about), docs/ux-plan.md (Settings).
 void DeckPickerActivity::openSettings()
 {
     if (!ready)

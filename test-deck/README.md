@@ -30,9 +30,10 @@ card as the main README describes.
 | 10 JavaScript | onclick, globals from question to answer, timers, jQuery, addEventListener, checkboxes, localStorage, layout measurement, canvas, `pycmd`, script and JSON files from the media folder, a shared multiple-choice template |
 | 11 Card states | new, learning, due today, due in 30 days, suspended, buried, the seven flags, marked, leech |
 
-Some checks name known gaps on the console (CSS grid, shadows and
-transforms, canvas, text-to-speech): seeing them fail there is expected,
-and they show what is left for card display parity.
+The `tts` filter shows nothing: the console has no speech, and the check
+says so. CSS grid, shadows, transforms and canvas, once gaps, now work;
+remaining gaps are in the parity table in
+[app/ROADMAP.md](../app/ROADMAP.md).
 
 ## Rebuilding it
 

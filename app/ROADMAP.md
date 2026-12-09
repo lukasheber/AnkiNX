@@ -45,7 +45,7 @@ interaction gets in the way of studying, whatever else works. Rules:
 | Touch: tap to flip, tap buttons/links, drag to scroll; stick-click zoom | ✅ | |
 | Hint fields (`{{hint:...}}`) | ✅ | Native, no JavaScript: tap the link or press X |
 | Custom key bindings | ✅ | See the backlog: Settings > Controls |
-| Deck options (new cards/day, max reviews/day, steps) | ✅ | Y on the deck overview: limits, steps, intervals, lapses and leeches, burying, audio, maximum interval, FSRS (collection-wide) with desired retention, or SM-2 ease and multipliers; through Anki's `get_deck_configs_for_update` / `update_deck_configs`. Not covered: preset management (add, rename, switch), display order, timer, FSRS parameter optimisation |
+| Deck options (new cards/day, max reviews/day, steps) | ✅ | Y on the deck overview, grouped as the desktop's page: presets (choose, add, clone, rename, remove, save to subdecks), limits, steps, intervals, lapses and leeches, display order, burying, audio, timer, auto advance, easy days (weekdays), maximum interval, FSRS (collection-wide) with desired retention, or SM-2 ease and multipliers; through Anki's `get_deck_configs_for_update` / `update_deck_configs`. Not covered: FSRS parameter optimisation (the FSRS-7 edition has it) |
 | Custom scheduling (deck options' JavaScript, collection-wide) | ✅ | As Anki's reviewer runs it (`ts/reviewer/answering.ts`, `qt/aqt/reviewer.py`): the collection's `cardStateCustomizer` code (set in Anki desktop) runs when each question is shown, on the card's scheduling states in protobuf-es's JSON, with each button's custom data and the context (deck name, seed as a BigInt, FSRS decay and desired retention); answering uses what it left, and the buttons show its intervals. Its page (QuickJS, `app/js/src/scheduling.js`) is kept for the session and holds the question as it is: the code can read it, none of the card's own scripts run there, and what the code changes on it isn't drawn. Show Answer waits for code that waits for a timer, 3 s at most. Errors are logged, with one notice per session; deck options show whether there is some and can delete it (as the reset button in Anki's deck options; FSRS leaves it alone, as in Anki). Host-tested (`scheduling.rs`, `tests/api.rs`, `script_test.cpp`, the manual's example among them); needs an on-console check |
 | Custom study, tag filters | ✅ | X on the deck overview: Anki's choices (raise today's limits, forgotten, ahead, preview, by card state with one tag), studied at once in "Custom Study Session". Not covered: excluding tags, several tags |
 
@@ -54,7 +54,7 @@ interaction gets in the way of studying, whatever else works. Rules:
 | Feature | Status | Notes |
 | --- | --- | --- |
 | AnkiWeb normal sync, full upload/download conflict choice | ✅ | Verified on console (0.2.0) |
-| Automatic sync: on open, after studying, before + exits | ✅ | Like Anki desktop / AnkiDroid's option; toggle in the account menu (−). Closing from HOME can't sync (no time), hence the sync after studying. Needs an on-console check |
+| Automatic sync: on open, after studying, before + exits | ✅ | Like Anki desktop / AnkiDroid's option; toggle in Settings › Account & sync. Closing from HOME can't sync (no time), hence the sync after studying. The opening sync runs behind the loading screen |
 | Login with the Switch keyboard | ✅ | Only the host key is stored (`sync.json`) |
 | Background media sync with completion notice | ✅ | |
 
@@ -79,22 +79,20 @@ interaction gets in the way of studying, whatever else works. Rules:
 | --- | --- | --- |
 | Clean close + backup on exit, including HOME | ✅ | `.colpkg` written by our code after closing (Horizon can't reopen a file that is open for writing, which Anki's `export_colpkg` does); restorable with Anki's importer (host test) |
 | Rust thread-locals beyond libnx's TLS slots | ✅ | Found on device: std aborted "out of TLS keys" when loading a collection and syncing; keys now come from the shim (`nx_posix.c`) |
-| Applet-mode warning | ✅ | |
+| Applet-mode warning | ✅ | A dialog at start: the Album's applet mode gives far less memory |
 | Horizon filesystem semantics | ✅ | `stat()` on open files and `rename()` over existing files fixed in the shim (found on device: `SQLITE_IOERR_FSTAT` 1802) |
 
 ## Backlog: review and study features
 
 Brainstormed from AnkiDroid's reviewer, Anki desktop and the Switch's own
 situation (handheld/docked, touch, Joy-Cons, shared family consoles, no
-microphone). Scope stays review-only: no note editing. Priority: **P1** is
-expected by most users, **P2** is often requested, **P3** is nice to have.
-Current order of work: maths, then single Joy-Con and key bindings, then
-template JavaScript, then this list, taken in groups of related features
-(those sharing screens or code) rather than by priority.
+microphone). Scope stays review-only: no note editing. Every item is done
+or decided against; the screens are described in
+[docs/ux-plan.md](../docs/ux-plan.md).
 
 ### In the reviewer
 
-| Feature | Priority | Notes |
+| Feature | Status | Notes |
 | --- | --- | --- |
 | Single Joy-Con (sideways) and custom key bindings | ✅ | Automatic layout detection, SL/Y/A/SR grading, Settings > Controls to rebind (`util/controls.cpp`). Verified on console: both Joy-Cons detached (grip screen) or only one detached. Card menu on holding Y comes with the card actions |
 | Card actions menu: flag (colours), mark, bury card/note, suspend card/note, forget, set due date | ✅ | Hold the replay button (Y; stick press on one Joy-Con) or tap ⋯ in the header: a list of actions (borealis dropdown); flag and ★ shown in the header, flag colour along the card's top. Every action is undoable. Needs an on-console check |
@@ -111,7 +109,7 @@ template JavaScript, then this list, taken in groups of related features
 
 ### Around studying
 
-| Feature | Priority | Notes |
+| Feature | Status | Notes |
 | --- | --- | --- |
 | Deck overview screen before studying (counts, description, "Study now", custom study) | ✅ | R or ⋯ on a deck row: counts, description, Study now (A), Custom study (X), Options (Y) |
 | Deck options (limits, learning steps, FSRS on/off, desired retention) | ✅ | See section 1 |
@@ -129,43 +127,18 @@ template JavaScript, then this list, taken in groups of related features
 
 ### Interface and platform
 
-| Feature | Priority | Notes |
+| Feature | Status | Notes |
 | --- | --- | --- |
 | Interface translations (Portuguese, Spanish, Japanese, Chinese, ...) | ✅ | Portuguese (Brazil; also used for Portugal), Spanish (also Latin America), Japanese, Simplified Chinese (asked for in issue #1; Memory Forest in Chinese too); follows the console, or Settings > About > Language (after a restart). Anki's own strings come from rslib |
 | Docked/TV layout: larger card text and buttons at 1080p | ✅ | borealis already renders at 1080p docked; card text is scaled up on a TV (Settings > Study > On a TV: 100/125/150%, default 125%), on top of the deck's zoom, switching live on dock/undock |
 | In-app theme choice (light/dark/follow system) | ✅ | Settings > About > Theme: same as the console, light or dark; applies at once |
 | Resume after sleep: keep the current card, sync on wake if automatic sync is on | ✅ | The study screen stays on its card; 5 s after waking (Wi-Fi back) the deck list refreshes and syncs, or when you return to it. Needs an on-console check |
 
-## JavaScript evaluation (QuickJS / Duktape + litehtml)
+## JavaScript evaluation (historical)
 
-The hand-written DOM below has been replaced by a full
-browser page in JavaScript (linkedom, jQuery, Anki's reviewer): see
-`docs/full-js-plan.md` and `app/js/README.md`. The findings stay for context.
-
-**Embedding an engine is easy; the DOM is the real work.** Findings:
-
-- **Engine.** QuickJS (quickjs-ng) or Duktape compile for devkitA64; both are
-  plain C99 and need nothing beyond what the port's newlib + shim provides.
-  QuickJS adds ~1 MB, supports ES2023 and is the better fit (Duktape is ES5,
-  and modern templates use `let`, arrow functions and template strings).
-- **DOM.** litehtml has an element tree with attribute access and CSS selectors,
-  but no live-mutation + relayout API, no events, and no scripting hooks.
-  Template scripts expect `document.getElementById`/`querySelector`,
-  `element.style`, `classList`, `textContent`/`innerHTML` and `onclick`/
-  `addEventListener`. The workable design is a small DOM implemented on our
-  side (C++ objects exposed to QuickJS), built from the card HTML. Scripts
-  mutate it, it is serialised back to HTML, and litehtml re-lays it out after
-  each script run or event. Cards are small, so re-layout per event is cheap.
-- **Coverage this would give:** show/hide toggles, randomised content,
-  text/class changes, simple click handlers: most hand-written template JS.
-  Not: timers that animate, canvas, fetch/XHR, layout measurement
-  (`offsetHeight`, `getBoundingClientRect`).
-- **MathJax is not realistic through JS:** it needs extensive DOM, CSS and font
-  measurement, ships megabytes of script, and would be slow in an interpreter
-  on the Tegra X1. Recommended instead: a **native LaTeX math renderer**
-  (MicroTeX, C++, with a small NanoVG drawing backend) for Anki's `\(...\)` and
-  `\[...\]` delimiters, rendered inline by the card view. Cards using Anki's
-  `[latex]` images already work (SVG/PNG).
-- **Recommended order:** (1) hint fields natively ✅; (2) MathJax natively ✅ (Typst via MiTeX, chosen over MicroTeX: complete and already rendering SVG);
-  (3) QuickJS + minimal DOM, behind a per-note-type setting so a broken script
-  can't break studying.
+Before card JavaScript, the plan was a small DOM written in C++ for QuickJS,
+and maths through MicroTeX. Both were replaced: maths is typeset natively
+with Typst (MiTeX), and cards run a full browser page in JavaScript
+(linkedom, jQuery, Anki's reviewer): see
+[docs/full-js-plan.md](../docs/full-js-plan.md) and
+[app/js/README.md](js/README.md).
