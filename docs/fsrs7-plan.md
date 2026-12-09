@@ -91,7 +91,9 @@ already at or above the fork's versions.
   merged the fork's newer commits) or carry its rslib changes as our patch;
   decide by how much of it is Android-only.
 - Ship the **Tiny** model by default (smallest state per card, NEON path), Small
-  as an option; models go in romfs.
+  as an option; models go in romfs. (Done the other way round: **Small** is
+  the default, as on the desktop, Tiny the option. Big: tried and dropped,
+  below.)
 - State file next to the collection, so a start only replays newer reviews.
 - Measure on the console: full replay time, memory per 10k cards, the time
   added to building a queue and to each answer. Decide defaults from that.
@@ -130,10 +132,17 @@ Build 124 merge notes:
   screen times RWKV's part of each answer's wait for the next card
   (`next_card` returns the preset's `rwkv_instant` options and `queue_ms`,
   plus any background re-score the answer waited for; not the card's
-  rendering) and, after 3 waits of 1.5 s or more in a
-  row, offers to turn on Precompute next card in the preset (it syncs), and if
+  rendering) and, when 2 of the last 3 waits were 1.5 s or more,
+  offers to turn on Precompute next card in the preset (it syncs), and if
   still slow afterwards, the approximate queue updates, saying what each
-  changes (util/rwkv_speed; Settings can turn the offer off).
+  changes (util/rwkv_speed; Settings can turn the offer off). Each offer comes
+  once per session; the average it quotes is that of the slow waits.
+  (0.13.2-fsrs7 asked for 3 in a row; with Precompute on, an answer before
+  the background re-score ends makes every other card wait, so that never
+  came. Since 0.13.3-fsrs7, 2 of 3.) The offer's text uses
+  `app::longTextDialog` (borealis' text dialog puts long text on one line).
+  No console-only override of the preset's options: the user wants the
+  console to follow the desktop's settings.
 
 Build 118 (2026-11-30): kuma3's `rwkv` branch merges build 118 itself
 (d4f47c2), so our commits are cherry-picked on it (kuma3 branch
@@ -225,6 +234,60 @@ At a normal pace (7-9 s per card) the re-scoring is done before the next
 answer with either size; answering faster waits for it (with Tiny, cards came
 every ~5 s at most). Whether Small predicts better than Tiny is not something
 we measured; the sizes' comparisons we have are kuma3's.
+
+#### Big model: tried and dropped (2026-12-08)
+
+Pair: "legacy" (`RWKV_trained_on_5000_10000.bin` with its time head) + sm99;
+the offline engine recognises Big from the file, and `model_kind` "sm72"
+works. On the console, Default profile (8.9k cards, 76k reviews):
+
+| | Small | Big |
+| --- | --- | --- |
+| first start (full replay) | ~2.5 min | 13.5 min (809 s) |
+| start from the state file | | 13 s |
+| heap after loading | 206 MB | 331 MB |
+| state file | | 83 MB |
+| re-score per answer (6.5k-card queue) | ~1.5 s | ~17.5 s (14 s precomputed) |
+| .nro size | | +23 MB |
+
+The user dropped it ("é muito lento"); 0.13.3-fsrs7 ships Small and Tiny
+only. Don't propose it again without a much faster engine.
+
+#### At start
+
+- The opening splash does **not** wait for RWKV: it waits for the deck list,
+  the opening sync and the forest, 10 s at most. RWKV replays in the
+  background; the deck picker polls `rwkv_status` every 2 s (progress in
+  the log) and refreshes the list when ready. Decks without RWKV study at
+  once; an RWKV deck opened before then shows a wait with progress and
+  starts by itself. A changed model (Deck options › RWKV › Advanced) replays
+  the whole history at the next start, so that wait can be minutes long.
+- The "RWKV is off" notice goes through `app::notify`, so it shows once the
+  splash is gone.
+- Memory given to homebrew depends on how the menu was opened: ~3 GB in
+  title mode, 304 MB in applet mode, where RWKV refuses to start (reason
+  "memory"). Console tests of RWKV need the menu opened in title mode.
+
+## Status (2026-12-08): released as 0.13.3-fsrs7 (pre-release)
+
+The edition is released after each main release (main 0.12.5 → 0.13.3-fsrs7);
+since 0.13.0 its numbers are its own (see the changelog).
+
+- **0.12.0-fsrs7**: the edition's own updater (newest `-fsrs7` release with
+  `AnkiNX-fsrs7.nro`, never the regular build).
+- **0.12.1-fsrs7**: main's Simplified Chinese and hiragana keyboard.
+- **0.13.0-fsrs7**: fork build 118 (Anki 26.11b1): its new Small and Tiny
+  models, suspended cards as new cards, gather by note field, new cards
+  before RWKV-Instant's minimum reviews, `type:ci`, finer easy days.
+- **0.13.1-fsrs7**: main's Memory Forest 1.8.
+- **0.13.2-fsrs7**: fork build 124, merged by us (kuma3 no longer followed);
+  Precompute off by default as on the desktop; the slowness offer; FSRS
+  reconciled after sync.
+- **0.13.3-fsrs7**: main's opening splash (dialogs and notices wait for it),
+  the readable slowness offer, its 2-of-3 rule. Big tried and dropped.
+
+Open: Tiny and "one model" against the desktop; the safeguards deferred
+below; JSchoreels/anki#30's questions on drift after desktop answers.
 
 ## Status (2026-11-21): released as 0.11.1-fsrs7 (pre-release)
 
