@@ -1,51 +1,29 @@
-# AnkiNX: Anki for Nintendo Switch (frontend)
+# AnkiNX: the Switch app
 
-Native homebrew app: a [borealis](https://github.com/dragonflylee/borealis) UI
-(the framework behind Switchfin and wiliwili) over Anki's own Rust backend
-(`../switch`). Card HTML/CSS is laid out by [litehtml](https://github.com/litehtml/litehtml)
-and drawn with NanoVG. The UI follows AnkiDroid: deck list with
-new/learning/due counts, reviewer with four answer buttons, AnkiWeb sync.
+Native homebrew app: a [borealis](https://github.com/dragonflylee/borealis)
+interface (the framework behind Switchfin and wiliwili, with our patches in
+`patches/borealis`) over Anki's own Rust backend (`../switch`). Card HTML and
+CSS are laid out by [litehtml](https://github.com/litehtml/litehtml) (patches
+in `patches/litehtml`) and drawn with NanoVG; card JavaScript runs in
+QuickJS-ng on a browser page written in JavaScript (`js/`). The interface
+follows AnkiDroid and Anki desktop.
 
-## Install and use
-
-1. Copy `dist/AnkiNX.nro` to `sdmc:/switch/` and launch it from the Homebrew
-   Menu, preferably via **title override** (hold R while starting a game). Applet
-   mode (from the Album) works but has much less memory, and the app warns about it.
-2. Get your cards onto the Switch, either way:
-   - press **X** and log in to AnkiWeb, then choose *Download from AnkiWeb*; or
-   - copy `collection.anki2` and the `collection.media` folder from Anki
-     desktop's profile folder to `sdmc:/switch/ankinx/` (with Anki desktop closed).
-
-Data lives in `sdmc:/switch/ankinx/`: `collection.anki2`, `collection.media/`,
-`backups/` (rolling backups made on exit) and `sync.json` (AnkiWeb key, not the
-password). That is the first profile; the ones added in **Settings › Account &
-sync › Profile** each have the same files in `sdmc:/switch/ankinx/profiles/<folder>/`
-(`profiles.json` holds their names and the one in use). App settings
-(`settings.json`) are shared, except those that go with a collection.
-
-| Screen | Controls |
-| --- | --- |
-| Decks | **A** study · **Y** expand/collapse · **X** sync · **−** AnkiWeb account · **+** quit |
-| Review | **A** show answer, then *Good* · **ZL / L / R / ZR** Again / Hard / Good / Easy · **X** show hints · **−** undo · **Y** replay audio · **D-pad / touch drag** scroll · **L3 / R3** zoom · **B** back |
-
-Touch works too: tap the card to show the answer, tap the buttons, tap ▶ to
-replay a sound, tap a hint link to reveal it.
-
-Supported media: images PNG, JPEG, GIF (animated), BMP, **WebP**, **SVG**
-(including Anki's LaTeX SVGs); audio MP3, OGG/Vorbis, Opus, WAV (SDL2_mixer) and,
-through FFmpeg, **M4A/AAC, ALAC, FLAC** and the audio of WebM/MP4.
+Using the app (install, controls, data folder) is in the
+[main README](../README.md); screens and design decisions in
+[docs/ux-plan.md](../docs/ux-plan.md); feature status in
+[ROADMAP.md](ROADMAP.md).
 
 ## Build
 
-Inside WSL (see `../switch/README.md` for the toolchain):
+Inside WSL (toolchain: [../switch/README.md](../switch/README.md)):
 
 ```sh
-bash /mnt/c/ankiswitch/tools/fetch_frontend_deps.sh   # once: borealis + litehtml at pinned commits
+bash /mnt/c/ankiswitch/tools/fetch_frontend_deps.sh   # once: borealis, litehtml, lunasvg, QuickJS, HarfBuzz, Memory Forest (app/library/PINS)
 bash /mnt/c/ankiswitch/switch/build_core.sh           # Rust backend -> switch/dist
 bash /mnt/c/ankiswitch/app/build.sh                   # -> app/dist/AnkiNX.nro
 ```
 
-Desktop preview (same UI code, runs under WSLg; no root needed):
+Desktop preview (same interface code, runs under WSLg; no root needed):
 
 ```sh
 bash /mnt/c/ankiswitch/switch/build_core_host.sh      # backend for Linux -> switch/dist-host
@@ -53,42 +31,48 @@ bash /mnt/c/ankiswitch/app/build_desktop.sh
 bash /mnt/c/ankiswitch/app/preview.sh                 # sample collection + screenshots -> app/dist/preview
 ```
 
+Host tests: `bash app/test_scripts.sh` (card JavaScript, custom scheduling,
+kana, right-to-left text, async; `tests/`). Check its output for compile
+errors as well as failures.
+
 ## Layout
 
 | Path | What |
 | --- | --- |
-| `src/main.cpp` | Startup, font fallbacks for cards, applet-mode warning, clean shutdown |
+| `src/main.cpp` | Startup, fonts, applet-mode warning, clean shutdown |
+| `src/app.cpp` | App-wide helpers: quit, the opening screen's hold on dialogs and notifications (`holdUi`, `whenShown`, `notify`) |
 | `src/anki/api.cpp` | `anki::call(cmd, json)` over the backend's `ankinx_call` |
-| `src/activity/deck_picker.cpp` | Deck list (`resources/xml/activity/deck_picker.xml`, `cells/deck_cell.xml`) |
-| `src/activity/reviewer.cpp` | Study screen (`resources/xml/activity/reviewer.xml`) |
-| `src/view/card_view.cpp` | litehtml `document_container` on NanoVG: text, images, borders, links, scrolling |
-| `src/activity/login.cpp` | AnkiWeb login screen (`resources/xml/activity/login.xml`) |
-| `src/util/keyboard.cpp` | System keyboard (libnx swkbd presets; borealis input dialog on desktop) |
-| `src/util/sync_flow.cpp` | Sync, full-sync conflict dialogs, media sync status |
-| `src/util/audio.cpp` | Card audio via SDL2_mixer (MP3, OGG, Opus, WAV) |
-| `resources/i18n/en-US/ankinx.json` | UI strings |
+| `src/activity/` | Screens: deck list (`deck_picker`), studying (`reviewer`), deck overview, deck options, browser, statistics, settings, profiles, login, full-screen forest, year recap |
+| `src/view/card_view.cpp` | litehtml's `document_container` on NanoVG: text, images, borders, links, scrolling, masks, the whiteboard |
+| `src/view/` (others) | Text shaping (`shaping`, `rtl_text`), statistics charts, the forest and its heatmap, the thumb keyboard, shadowed labels |
+| `src/script/card_script.cpp` | Card JavaScript: a QuickJS runtime per card on `resources/script/runtime.js` (built from `js/`) |
+| `src/forest/` | Memory Forest's canvas and script threads (see `forest/README.md`) |
+| `src/util/` | Sync flow and its dialogs, settings, controls and bindings, audio (SDL2_mixer, FFmpeg fallback), keyboard, kana, ruby, inline SVG, rumble, wake from sleep, updates |
+| `resources/i18n/` | Interface strings: `en-US`, `pt-BR`, `pt`, `es`, `es-419`, `ja`, `zh-Hans` (Settings offers five; Portugal and Latin America follow the console); `fr` and `ru` hold only borealis' own strings |
+| `resources/xml/` | borealis layouts |
 | `assets/logo.png` | App logo (source, not bundled). The hbmenu icon `resources/icon/icon.jpg` (256x256 JPEG) is made from it with `bash tools/py_tools.sh tools/logo_to_icon.py app/assets/logo.png app/resources/icon/icon.jpg` |
 
 ## Design notes
 
-- **Exit**: `main` calls the backend's `shutdown` before returning. It closes the
-  collection and stops the tokio runtime. Without it, borealis' `userAppExit`
-  tears down sockets while runtime threads are still polling, and the Switch
-  shows "The software was closed because an error occurred".
+- **Exit**: `main` calls the backend's `shutdown` before returning. It closes
+  the collection (with a backup) and stops the tokio runtime. Without it,
+  borealis' `userAppExit` tears down sockets while runtime threads are still
+  polling, and the Switch shows "The software was closed because an error
+  occurred". Closing from HOME closes the collection too.
 - **Login**: each field gets its own keyboard, opened from a row on the login
   screen. Opening two keyboards back to back, at a length of more than 32
   characters (which forces swkbd's box layout and hides its header), left the
   second keyboard with no input field on hardware.
-
-- **Why not the Web applet + localhost server** (the original guide's plan): the
-  applet covers the app and suspends its main thread, only exists in title
-  override, runs a 2016-era NetFront engine, and can't give a controller-first
-  UI. Native borealis plus an embedded HTML renderer avoids all of that.
-- **Card rendering limits**: no JavaScript, except that `{{hint:...}}` fields are
-  handled natively. MathJax is not rendered, gradients are simplified, and
-  bold/italic are synthetic (the Switch system fonts have one weight). See
-  [ROADMAP.md](ROADMAP.md) for the JavaScript evaluation.
+- **Why not the Web applet + localhost server** (the original guide's plan):
+  the applet covers the app and suspends its main thread, only exists in
+  title override, runs a 2016-era NetFront engine, and can't give a
+  controller-first interface. Native borealis plus an embedded HTML renderer
+  avoids all of that.
+- **Card rendering**: see the parity table in [ROADMAP.md](ROADMAP.md).
+  Maths is typeset natively (LaTeX → Typst → SVG, in the backend); card
+  JavaScript runs on linkedom with the real jQuery; CSS gaps (animations,
+  `filter`, some grid properties) are listed there.
 - **Fonts**: card text uses the Switch Standard font (Latin + Japanese) first,
-  then Chinese, Korean and symbol fonts, so Japanese kanji keep Japanese forms.
-- **Safety**: the collection is closed (with a backup) on every exit, including
-  closing the app from HOME. SQLite runs with a rollback journal.
+  then Chinese, Korean and symbol fonts, so Japanese kanji keep Japanese
+  forms; DejaVu and Noto fonts cover the rest, and a deck's own
+  `@font-face` fonts are used.

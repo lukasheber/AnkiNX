@@ -1,8 +1,10 @@
 # Anki for Nintendo Switch: native port
 
-Phase 2 output: Anki's Rust backend (`rslib`, Anki 26.09.4) cross-compiled for
-Horizon OS as a C static library, `dist/libanki_switch_core.a`, with
-`dist/anki_switch_core.h`.
+Anki's Rust backend (`rslib`, Anki 26.09.4, pinned in `tools/env.sh`)
+cross-compiled for Horizon OS as a C static library,
+`dist/libanki_switch_core.a`, with `dist/anki_switch_core.h`, plus the
+`anki_switch_core` crate the app talks to (a JSON API over Anki's
+`Collection`). It runs every AnkiNX release on hardware.
 
 ## Build
 
@@ -243,34 +245,35 @@ switch-mbedtls remain installed for the frontend if it needs them.
 **Translations.** `tools/fetch_ftl.sh` fetches `ftl/core-repo` and `ftl/qt-repo`
 at the commits pinned by the Anki 26.09.4 tag; source archives ship them empty.
 
-## JSON API for the frontend (Phase 3)
+## JSON API for the frontend
 
 `ankinx_call(cmd, json)` / `ankinx_free` (`anki_switch_core/src/api.rs`) is what
 the AnkiNX app uses: the library owns the `Collection` and mirrors Anki's own
-backend (reviewer queue, `backend/sync.rs`). Commands: `init`, `status`, `open`,
-`close` (backs up, then closes), `deck_tree`, `set_collapsed`, `select_deck`,
-`next_card` (rendered HTML/CSS, counts, interval labels, sound tags), `answer`,
-`undo`, `login`, `logout`, `sync`, `full_sync`, `media_sync_status`, `shutdown`.
-`bash switch/test_core_host.sh` runs `tests/api.rs` on the Linux host (study,
-answer, undo, collapse, errors, backup on close). The older `anki_backend_*`
-protobuf functions are still exported.
+backend (reviewer queue, `backend/sync.rs`). The commands cover profiles,
+backups and Check Database, the deck tree and overview, studying (`next_card`
+with rendered HTML/CSS, counts, interval labels and sound tags; `answer`,
+`undo`, `redo`, card actions, card info, custom scheduling states), deck
+options and presets, custom study, the browser, statistics, sync and media
+sync, updates and Memory Forest; the `match` in `api.rs` lists them. Beside
+it: `display_order.rs`, `easy_days.rs` and `presets.rs` (the desktop deck
+options page's logic), `scheduling.rs` (custom scheduling), `math.rs` and
+`mhchem.rs` (LaTeX → Typst → SVG), `occlusion.rs`, `forest.rs` and
+`weather.rs` (Memory Forest), `update.rs` (GitHub releases).
 
-## Status and known risks
+`bash switch/test_core_host.sh` runs `tests/api.rs` on the Linux host, plainly
+and under the Horizon filesystem emulation. `examples/` has the probes and
+generators: `sync_probe` (live AnkiWeb), `api_bench`, `make_sample` and
+`make_test_deck` (collections for the preview and the test deck),
+`make_forest_history`, `forest_dump` and `weather_probe` (Memory Forest). The
+older `anki_backend_*` protobuf functions are still exported.
 
-Verified: std and the full dependency graph compile; the libc ABI matches the
-headers; the archive has 0 unresolved symbols against libnx/newlib/libgcc;
-`probes/link_test` links with libnx into an `.nro` (`dist/anki_link_test.nro`).
+## Known limits
 
-**Nothing has run on hardware or an emulator yet.** To try the link test:
-copy `dist/anki_link_test.nro` to `sdmc:/switch/` and launch it through title
-override (hold R on a game) from hbmenu. Open points for Phases 3–5:
-
-- The frontend must initialise sockets **before** any backend call that starts
-  the async runtime (the mio waker binds a loopback UDP socket). AnkiNX gets this
-  from borealis' `switch_wrapper.c`; the link test was confirmed on hardware.
-- Unverified on device: libnx `fcntl(F_SETFL, O_NONBLOCK)` on sockets, `poll()`
-  wake-ups through the UDP waker, and thread limits under tokio + rayon.
-- A collection left in WAL mode (header version 2) can't be opened without WAL
-  support. Anki normally downgrades to DELETE mode on close; collections from
-  AnkiWeb downloads are fine.
+- The app must initialise sockets **before** any backend call that starts
+  the async runtime (the mio waker binds a loopback UDP socket); borealis'
+  `switch_wrapper.c` does.
 - `pread`/`pwrite` are not atomic (no current caller depends on that).
+- `rename` over an existing file deletes it first, so it isn't atomic
+  either; a file open for writing can't be opened again (see above).
+- No WAL: the rollback journal is used, and WAL headers are read as
+  rollback (see SQLite above).

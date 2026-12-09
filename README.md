@@ -210,7 +210,8 @@ Everyone else should use the regular `AnkiNX.nro`, which follows official Anki.
 
 AnkiNX keeps a log at `/switch/ankinx/ankinx.log` on the SD card; the previous
 run's is `ankinx.old.log`, which is the one to look at after a crash. Crash
-reports from Atmosphère are in `/atmosphere/crash_reports/`. Please attach both
+reports from Atmosphère are in `/atmosphere/crash_reports/`, and an error in
+Anki's backend that closes the app is written to `/switch/ankinx/crash.log`. Please attach both
 when you [open an issue](https://github.com/lukasheber/AnkiNX/issues).
 
 Your collection, media and backups live in `/switch/ankinx/`.
