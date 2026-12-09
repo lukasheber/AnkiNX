@@ -24,19 +24,13 @@
     "streak_other": "连续 {} 天",
     "none_studied": "今天还没有学习卡片",
     "overview": "概览",
-    "account": "AnkiWeb 账户",
     "empty": "还没有卡片。\n\n按 X 登录 AnkiWeb 并下载你的收藏，\n或将 Anki 电脑版的 collection.anki2 和 collection.media\n复制到 SD 卡的 /switch/ankinx/ 中。",
     "opening": "正在打开收藏…",
     "loading": "正在加载…",
     "open_failed": "无法打开收藏",
     "logged_in_as": "已登录 AnkiWeb：",
     "not_logged_in": "未登录 AnkiWeb。",
-    "login": "登录",
-    "logout": "退出登录",
-    "auto_sync_on": "开启自动同步",
-    "auto_sync_off": "关闭自动同步",
-    "auto_sync_enabled": "自动同步已开启：打开时、学习后以及按 + 退出时",
-    "auto_sync_disabled": "自动同步已关闭：按 X 同步"
+    "logout": "退出登录"
   },
   "review": {
     "show_answer": "显示答案",
@@ -62,7 +56,6 @@
     "draw": "绘图",
     "clear_drawing": "清除",
     "draw_hint": "可在卡片上任意位置绘图。绘图时暂停滚动。",
-    "zoom": "缩放",
     "error": "出了点问题",
     "card_menu": "卡片",
     "flag": "旗标",

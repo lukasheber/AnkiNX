@@ -24,19 +24,13 @@
     "streak_other": "{}日連続",
     "none_studied": "今日はまだ学習していません",
     "overview": "概要",
-    "account": "AnkiWebアカウント",
     "empty": "まだカードがありません。\n\nXを押してAnkiWebにログインし、コレクションをダウンロードするか、\nパソコン版Ankiのcollection.anki2とcollection.mediaを\nSDカードの/switch/ankinx/にコピーしてください。",
     "opening": "コレクションを開いています…",
     "loading": "読み込み中…",
     "open_failed": "コレクションを開けませんでした",
     "logged_in_as": "AnkiWebにログイン中:",
     "not_logged_in": "AnkiWebにログインしていません。",
-    "login": "ログイン",
-    "logout": "ログアウト",
-    "auto_sync_on": "自動同期をオンにする",
-    "auto_sync_off": "自動同期をオフにする",
-    "auto_sync_enabled": "自動同期オン: 起動時、学習後、+で終了するとき",
-    "auto_sync_disabled": "自動同期オフ: Xで同期します"
+    "logout": "ログアウト"
   },
   "review": {
     "show_answer": "解答を表示",
@@ -62,7 +56,6 @@
     "draw": "描く",
     "clear_drawing": "消去",
     "draw_hint": "カードのどこにでも描けます。描いている間はスクロールできません。",
-    "zoom": "ズーム",
     "error": "問題が発生しました",
     "card_menu": "カード",
     "flag": "フラグ",
