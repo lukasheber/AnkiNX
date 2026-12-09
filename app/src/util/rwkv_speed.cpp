@@ -5,15 +5,22 @@ namespace rwkv_speed
 
 Offer Watch::next(long waitMs, bool precompute, bool approximate)
 {
-    if (waitMs < slowMs)
+    if (count == window)
     {
-        run      = 0;
-        runTotal = 0;
-        return Offer::None;
+        for (int i = 1; i < window; i++)
+            waits[i - 1] = waits[i];
+        count--;
     }
-    run++;
-    runTotal += waitMs;
-    if (run < slowInARow)
+    waits[count++] = waitMs;
+    int slow       = 0;
+    long slowTotal = 0;
+    for (int i = 0; i < count; i++)
+        if (waits[i] >= slowMs)
+        {
+            slow++;
+            slowTotal += waits[i];
+        }
+    if (count < window || slow < slowOfWindow)
         return Offer::None;
     Offer offer = Offer::None;
     if (!precompute && !offeredPrecompute)
@@ -27,10 +34,11 @@ Offer Watch::next(long waitMs, bool precompute, bool approximate)
         offer              = Offer::Approximate;
         offeredApproximate = true;
     }
-    lastAverage = runTotal / run;
-    // A new run of slow answers for the next offer (after the option is on).
-    run      = 0;
-    runTotal = 0;
+    if (offer == Offer::None)
+        return offer;
+    lastAverage = slowTotal / slow;
+    // New answers for the next offer (after the option is on).
+    count = 0;
     return offer;
 }
 

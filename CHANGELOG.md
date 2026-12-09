@@ -8,6 +8,50 @@ features are still arriving). The version lives in `VERSION`: the `.nro`
 How to release: update `VERSION` and the crate version, add a section here,
 build, then commit and tag (`git tag v0.2.0`).
 
+## 0.13.3-fsrs7 (2026-12-08, experimental)
+
+0.12.5's smoother start and easier-to-read deck lists, in the FSRS-7
+edition, and fixes to the offer of faster RWKV options.
+
+### Changed
+
+- **A smooth start.** AnkiNX shows a loading screen until the deck list,
+  its counts and the forest are ready, then fades it in, instead of the
+  list jumping into place. The opening sync runs behind it, and its
+  messages appear once the list is up.
+- **Easier-to-read counts.** Over a forest, deck names, the New, Learn and
+  Due counts and the status line get a soft shadow, and the column colours
+  are adjusted to stand out on every scenery.
+
+### Fixed
+
+- **Menus no longer show battery, Wi-Fi and clock** in their corner, for
+  example when choosing the forest's scenery.
+- **The offer of faster RWKV options is readable.** Its text ran off the
+  screen on one line.
+- **The offer also comes when every other card waits.** With **Precompute
+  next card before this card answer** on, answering before RWKV is done
+  makes every other card wait; two slow answers out of the last three now
+  count, not only three in a row.
+
+## 0.12.5 (2026-12-08)
+
+A smoother start and easier-to-read deck lists.
+
+### Changed
+
+- **A smooth start.** AnkiNX shows a loading screen until the deck list,
+  its counts and the forest are ready, then fades it in, instead of the
+  list jumping into place. The opening sync runs behind it, and its
+  messages appear once the list is up.
+- **Easier-to-read counts.** Over a forest, deck names, the New, Learn and
+  Due counts and the status line get a soft shadow, and the column colours
+  are adjusted to stand out on every scenery.
+
+### Fixed
+
+- **Menus no longer show battery, Wi-Fi and clock** in their corner, for
+  example when choosing the forest's scenery.
 ## 0.13.2-fsrs7 (2026-12-08, experimental)
 
 The FSRS-7 edition catches up with the computer's FSRS-7 build 124, offers

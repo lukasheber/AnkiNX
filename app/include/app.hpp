@@ -26,6 +26,10 @@ bool isHandheld();
 // The same for a dropdown (which has its own frame); returns it, to push.
 brls::Dropdown* withoutStatus(brls::Dropdown* dropdown);
 
+// A dialog for a long text (a few sentences): borealis' own (Dialog(text))
+// leaves the text too narrow, and past its height lays it out on one line.
+brls::Dialog* longTextDialog(const std::string& text);
+
 // While the opening screen shows, nothing shows over it: dialogs and
 // notifications wait (whenShown) until releaseUi, in the order they came.
 void holdUi();

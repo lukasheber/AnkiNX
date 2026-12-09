@@ -474,7 +474,7 @@ void ReviewerActivity::offerRwkvSpeed(rwkv_speed::Offer offer, long averageMs)
                        precompute ? "precompute" : "approximate updates");
     char seconds[16];
     std::snprintf(seconds, sizeof seconds, "%.1f", averageMs / 1000.0);
-    auto* dialog = new brls::Dialog(brls::getStr(
+    auto* dialog = app::longTextDialog(brls::getStr(
         precompute ? "ankinx/review/rwkv_slow_precompute" : "ankinx/review/rwkv_slow_approximate", seconds));
     std::string option = precompute ? "rwkv_precompute_next_card" : "rwkv_candidate_refresh";
     dialog->addButton("ankinx/review/rwkv_slow_turn_on"_i18n, [option, id = deckId, token = alive] {

@@ -80,6 +80,22 @@ void notify(const std::string& text)
 
 brls::Event<std::string>* heldWorkEvent() { return &heldWork; }
 
+brls::Dialog* longTextDialog(const std::string& text)
+{
+    auto* label = new brls::Label();
+    label->setText(text);
+    label->setFontSize(20);
+    label->setSingleLine(false);
+    label->setHorizontalAlign(brls::HorizontalAlign::LEFT);
+    // (the dialog is 720 wide)
+    label->setWidth(720 - 2 * 48);
+    auto* box = new brls::Box(brls::Axis::COLUMN);
+    box->setAlignItems(brls::AlignItems::CENTER);
+    box->setPadding(36, 48, 36, 48);
+    box->addView(label);
+    return new brls::Dialog(box);
+}
+
 brls::Dropdown* withoutStatus(brls::Dropdown* dropdown)
 {
     hideStatus(dropdown);
