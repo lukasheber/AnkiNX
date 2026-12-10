@@ -297,6 +297,7 @@ void ReviewerActivity::onContentAvailable()
     }
     showAnswerBox->addGestureRecognizer(new brls::TapGestureRecognizer(showAnswerBox, [this] { showAnswer(); }));
     markIcon->setText(ICON_STAR);
+    cardView->setRoundedCorners(12);
     penIcon->setText(ICON_DRAW);
     penLabel->setText("ankinx/review/draw"_i18n);
     clearIcon->setText(ICON_CLEAR);
@@ -553,8 +554,7 @@ void ReviewerActivity::setWhiteboard(bool on)
     penButton->setBorderColor(on ? BLUE : GREY);
     penIcon->setTextColor(on ? nvgRGB(255, 255, 255) : GREY);
     penLabel->setTextColor(on ? nvgRGB(255, 255, 255) : GREY);
-    cardView->setBorderColor(BLUE);
-    cardView->setBorderThickness(on ? 3 : 0);
+    cardView->setOutline(BLUE, on ? 3 : 0);
     clearButton->setVisibility(on ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
     if (on && !explained)
     {

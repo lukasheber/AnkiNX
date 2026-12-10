@@ -2256,4 +2256,42 @@ void CardView::draw(NVGcontext* vg, float x, float y, float width, float height,
         nvgFillColor(vg, nvgRGBA(128, 128, 128, 160));
         nvgFill(vg);
     }
+    drawCorners(vg, x, y, width, height);
+}
+
+void CardView::drawCorners(NVGcontext* vg, float x, float y, float width, float height)
+{
+    float r = std::min({ corner, width / 2, height / 2 });
+    if (r > 0)
+    {
+        // Each corner: the square minus the quarter circle, in the screen's
+        // background. A hair of overlap hides the antialiased seam.
+        const float k = 0.5523f; // circle by Bézier curves
+        NVGcolor background = brls::Application::getTheme()["brls/background"];
+        auto mask = [&](float cx, float cy, float sx, float sy) {
+            // (cx, cy) the view's corner; (sx, sy) the directions into the view.
+            nvgBeginPath(vg);
+            nvgMoveTo(vg, cx - sx * 0.5f, cy - sy * 0.5f);
+            nvgLineTo(vg, cx + sx * r, cy - sy * 0.5f);
+            nvgLineTo(vg, cx + sx * r, cy);
+            nvgBezierTo(vg, cx + sx * r * (1 - k), cy, cx, cy + sy * r * (1 - k), cx, cy + sy * r);
+            nvgLineTo(vg, cx - sx * 0.5f, cy + sy * r);
+            nvgClosePath(vg);
+            nvgFillColor(vg, background);
+            nvgFill(vg);
+        };
+        mask(x, y, 1, 1);
+        mask(x + width, y, -1, 1);
+        mask(x, y + height, 1, -1);
+        mask(x + width, y + height, -1, -1);
+    }
+    if (outlineThickness > 0)
+    {
+        float t = outlineThickness;
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, x + t / 2, y + t / 2, width - t, height - t, std::max(0.0f, r - t / 2));
+        nvgStrokeColor(vg, outlineColor);
+        nvgStrokeWidth(vg, t);
+        nvgStroke(vg);
+    }
 }

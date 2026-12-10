@@ -23,8 +23,10 @@
                 visibility="gone" />
         </brls:Box>
 
-        <!-- A flagged card's colour along its top edge, as in AnkiDroid -->
-        <brls:Box id="flagBar" width="auto" height="4" marginLeft="24" marginRight="24" visibility="invisible" />
+        <!-- A flagged card's colour along its top edge, as in AnkiDroid (along the
+             straight part, between the rounded corners) -->
+        <brls:Box id="flagBar" width="auto" height="4" marginLeft="36" marginRight="36" cornerRadius="2"
+            visibility="invisible" />
 
         <brls:Box width="auto" height="auto" grow="1.0" axis="column" marginLeft="24" marginRight="24">
             <CardView
