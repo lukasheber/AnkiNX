@@ -55,8 +55,13 @@ class DeckPickerActivity : public brls::Activity
     void onResume() override;
 
     const std::vector<DeckEntry>& getEntries() const { return entries; }
-    // The row focused last, by the D-pad or touch, which refresh focuses again.
-    void rememberFocus(size_t index) { focusedIndex = index; }
+    // The row focused last, by the D-pad or touch, which a refresh, or the
+    // recycler reloading on its own, focuses again.
+    void rememberFocus(size_t index)
+    {
+        focusedIndex = index;
+        decks->setDefaultCellFocus(brls::IndexPath(0, index));
+    }
     void study(size_t index);
     void toggle(size_t index);
     // R: the deck overview (counts, description, options, custom study).
@@ -128,6 +133,7 @@ class DeckPickerActivity : public brls::Activity
     int refreshAwaited       = 0;
     void revealWhenReady();
     void reveal();
+    void focusList();
     void growForest();
     void openForest();
     void offerRecap(const forest::Recap& recap);
