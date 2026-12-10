@@ -62,10 +62,26 @@ std::string urlDecode(const std::string& in)
     return out;
 }
 
+// The whole file in one read: through a stream iterator it was many small
+// reads, each costly on the console's SD card and romfs (a 340 KB font took
+// 800 ms).
 std::string readFile(const std::string& path)
 {
-    std::ifstream in(path, std::ios::binary);
-    return std::string(std::istreambuf_iterator<char>(in), {});
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f)
+        return {};
+    std::string data;
+    if (std::fseek(f, 0, SEEK_END) == 0)
+    {
+        long size = std::ftell(f);
+        if (size > 0 && std::fseek(f, 0, SEEK_SET) == 0)
+        {
+            data.resize((size_t)size);
+            data.resize(std::fread(data.data(), 1, data.size(), f));
+        }
+    }
+    std::fclose(f);
+    return data;
 }
 
 // Payload of a "data:[<type>][;base64],<data>" URI; empty if malformed.
@@ -693,9 +709,11 @@ class NvgContainer : public document_container
         if (face.id != -2)
             return face.id;
         auto start = std::chrono::steady_clock::now();
+        faceReadMs = 0;
         int id     = loadFaceFiles(face);
         auto ms    = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
-        brls::Logger::info("card font {}: {} in {} ms", face.family, id >= 0 ? "loaded" : "not loaded", ms);
+        brls::Logger::info("card font {}: {} in {} ms (reading {} ms)", face.family, id >= 0 ? "loaded" : "not loaded", ms,
+                           faceReadMs);
         return id;
     }
 
@@ -708,6 +726,8 @@ class NvgContainer : public document_container
         std::snprintf(key, sizeof key, "card-font:%016zx", std::hash<std::string> {}(source));
         return key;
     }
+
+    long long faceReadMs = 0; // (for the log)
 
     int loadFaceFiles(FontFace& face)
     {
@@ -734,7 +754,9 @@ class NvgContainer : public document_container
                 struct stat st;
                 if (stat(path.c_str(), &st) != 0 || st.st_size > MAX_FONT_BYTES)
                     continue;
-                data = readFile(path);
+                auto read = std::chrono::steady_clock::now();
+                data      = readFile(path);
+                faceReadMs += std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - read).count();
             }
             if (int known = nvgFindFont(vg, name.c_str()); known >= 0)
                 return face.id = known;
