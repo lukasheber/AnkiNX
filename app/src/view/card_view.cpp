@@ -845,13 +845,17 @@ class NvgContainer : public document_container
         static std::map<std::string, Variant> loaded;
         if (auto it = loaded.find(file); it != loaded.end())
             return it->second.id >= 0 ? &it->second : nullptr;
+        auto start = std::chrono::steady_clock::now();
         Variant& v = loaded[file];
-        v.id       = bundledFont(file.c_str());
+        std::string data;
+        v.id = bundledFont(file.c_str(), &data);
         if (v.id < 0)
             return nullptr;
-        v.covers = coverage(v.id);
-        if (!v.covers)
+        v.covers = coverage(v.id, data);
+        if (!v.covers) // (loaded before, not here)
             v.covers = coverage(v.id, readFile(std::string(BRLS_ASSET("card_fonts/")) + file));
+        auto ms  = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+        brls::Logger::info("card fonts: {} loaded in {} ms", file, ms);
         return &v;
     }
 
@@ -874,7 +878,8 @@ class NvgContainer : public document_container
         return known[id] = set;
     }
 
-    int bundledFont(const char* file)
+    // (data: the file, when it is read here; for its coverage)
+    int bundledFont(const char* file, std::string* read = nullptr)
     {
         std::string name = std::string("ankinx-") + file;
         if (int id = nvgFindFont(vg, name.c_str()); id >= 0)
@@ -890,6 +895,8 @@ class NvgContainer : public document_container
         int id = nvgCreateFontMem(vg, name.c_str(), copy, (int)data.size(), 1); // NanoVG frees `copy`
         if (id >= 0)
             addFallbacks(id);
+        if (read)
+            *read = std::move(data);
         return id;
     }
 
@@ -1048,6 +1055,12 @@ class NvgContainer : public document_container
             if (run.shaped)
             {
                 out.push_back({ run.text, true, f->face, bold, f->italic });
+                continue;
+            }
+            // Characters not known (the system font): the run as one piece.
+            if (!f->covers)
+            {
+                out.push_back({ run.text, false, f->face, bold && !f->realBold, f->italic && !f->realItalic });
                 continue;
             }
             size_t i = 0;
