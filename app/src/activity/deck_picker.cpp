@@ -500,7 +500,7 @@ void DeckPickerActivity::refresh()
                 list.push_back(DeckEntry {
                     d["id"].get<int64_t>(), d["name"].get<std::string>(), d["level"].get<int>(),
                     d["collapsed"].get<bool>(), d["has_children"].get<bool>(), d["new"].get<int>(),
-                    d["learn"].get<int>(), d["review"].get<int>() });
+                    d["learn"].get<int>(), d["review"].get<int>(), d.value("filtered", false) });
             // Anki's offline check (no network): reviews or edits not uploaded.
             anki::json status    = anki::call("status");
             const auto& needed   = status["sync_needed"];
@@ -585,7 +585,7 @@ void DeckPickerActivity::overview(size_t index)
     focusedIndex = index;
     // Studying usually follows: refresh and sync on the way back, as after study.
     returningFromStudy = true;
-    brls::Application::pushActivity(new DeckOverviewActivity(entries[index].id));
+    brls::Application::pushActivity(new DeckOverviewActivity(entries[index].id, entries[index].filtered));
 }
 
 void DeckPickerActivity::toggle(size_t index)

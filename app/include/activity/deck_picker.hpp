@@ -19,6 +19,7 @@ struct DeckEntry
     int newCount;
     int learnCount;
     int reviewCount;
+    bool filtered;
 };
 
 class DeckCell : public brls::RecyclerCell
