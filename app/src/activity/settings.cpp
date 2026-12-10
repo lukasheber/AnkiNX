@@ -47,6 +47,21 @@ brls::DetailCell* detail(const std::string& title, const std::string& value)
     return cell;
 }
 
+// A value that is "Off" in the switches' grey (BooleanCell's), not the value
+// blue, in which it reads as on.
+void showOff(brls::DetailCell* cell, bool off)
+{
+    auto theme = brls::Application::getTheme();
+    cell->setDetailTextColor(off ? theme["brls/text_disabled"] : theme["brls/list/listItem_value_color"]);
+}
+
+// The same for a selector whose first choice is Off.
+void greyFirstChoice(brls::SelectorCell* cell)
+{
+    showOff(cell, cell->getSelection() == 0);
+    cell->getEvent()->subscribe([cell](int index) { showOff(cell, index == 0); });
+}
+
 // ---------- Memory Forest's Nature, and Customize (events.rules) ----------
 
 const char* NATURE_LEVELS[] = { "peaceful", "wild", "merciless" };
@@ -650,6 +665,7 @@ brls::View* SettingsActivity::studyTab()
                        if (index >= 0 && index < 3)
                            settings::set("tap_zones", ZONES[index]);
                    });
+    greyFirstChoice(tapZones);
     box->addView(tapZones);
     auto* rumble = new brls::BooleanCell();
     rumble->init("ankinx/settings/rumble"_i18n, settings::get("rumble") == true,
@@ -728,6 +744,7 @@ brls::View* SettingsActivity::backgroundTab()
                          if (index >= 0 && index < (int)keys.size())
                              settings::setForest(keys[index]);
                      });
+    greyFirstChoice(forestCell);
     box->addView(forestCell);
 
     // Nature: what missing days cost the forest, and a line on each, with its
@@ -774,9 +791,11 @@ brls::View* SettingsActivity::backgroundTab()
                            size_t a = text.find_first_not_of(' '), b = text.find_last_not_of(' ');
                            settings::set("forest_city", a == std::string::npos ? "" : text.substr(a, b - a + 1));
                            city->setDetailText(cityText());
+                           showOff(city, settings::forestCity().empty());
                        });
         return true;
     });
+    showOff(city, settings::forestCity().empty());
     box->addView(city);
     auto* weatherNote = new brls::Label();
     weatherNote->setFontSize(16);

@@ -514,6 +514,13 @@ void DeckPickerActivity::refresh(std::function<void()> then)
                 if (number < refreshShown)
                     return done();
                 refreshShown = number;
+                // Not rebuilt under another screen (onResume refreshes once the
+                // list shows again): a reload, or a new width, hands the cells out
+                // again for other rows, and the cell borealis gives the focus back
+                // to when that screen closes would show another deck.
+                bool onTop = brls::Application::getActivitiesStack().back() == this;
+                if (!onTop && decks->getVisibility() == brls::Visibility::VISIBLE)
+                    return done();
                 entries     = list;
                 secsPerCard = pace;
                 studiedToday->setText(studied.empty() ? "ankinx/decks/none_studied"_i18n : studied);
@@ -553,8 +560,8 @@ void DeckPickerActivity::refresh(std::function<void()> then)
                 decks->reloadData();
                 // The list was hidden while loading, so nothing had focus.
                 // (not under the splash: its highlight would draw over it)
-                if (!splash && brls::Application::getActivitiesStack().back() == this)
-                    brls::Application::giveFocus(decks);
+                if (!splash && onTop)
+                    focusList();
                 done();
             });
         }
@@ -575,7 +582,7 @@ void DeckPickerActivity::study(size_t index)
 {
     if (index >= entries.size())
         return;
-    focusedIndex = index;
+    rememberFocus(index);
     const DeckEntry& deck = entries[index];
     returningFromStudy    = true;
     brls::Application::pushActivity(new ReviewerActivity(deck.id, deck.name));
@@ -585,7 +592,7 @@ void DeckPickerActivity::overview(size_t index)
 {
     if (index >= entries.size())
         return;
-    focusedIndex = index;
+    rememberFocus(index);
     // Studying usually follows: refresh and sync on the way back, as after study.
     returningFromStudy = true;
     brls::Application::pushActivity(new DeckOverviewActivity(entries[index].id, entries[index].filtered));
@@ -595,7 +602,7 @@ void DeckPickerActivity::toggle(size_t index)
 {
     if (index >= entries.size() || !entries[index].hasChildren)
         return;
-    focusedIndex = index;
+    rememberFocus(index);
     int64_t id     = entries[index].id;
     bool collapsed = !entries[index].collapsed;
     brls::async([this, id, collapsed] {
@@ -825,7 +832,16 @@ void DeckPickerActivity::reveal()
     if (forestShown && !forestDrawn)
         forest->fadeIn = true;
     if (decks->getVisibility() == brls::Visibility::VISIBLE && brls::Application::getActivitiesStack().back() == this)
-        brls::Application::giveFocus(decks);
+        focusList();
+}
+
+// The focus on the remembered row's cell. (giveFocus(decks) alone takes the
+// cell the recycler noted last, another row's when the list was filled while
+// hidden under the splash.)
+void DeckPickerActivity::focusList()
+{
+    brls::View* cell = decks->getVisibleCell(brls::IndexPath(0, focusedIndex));
+    brls::Application::giveFocus(cell ? cell : decks);
 }
 
 void DeckPickerActivity::growForest()

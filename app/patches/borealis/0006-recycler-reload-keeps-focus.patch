@@ -1,0 +1,65 @@
+RecyclerFrame: a reload keeps the focus on the same row
+
+reloadData hands the cells out again, in another order (the reuse queue is
+last in, first out), so the focused cell came back showing another row and
+the highlight jumped: AnkiNX's deck list, refreshed after study or Settings,
+or re-laid out, moved the focus to its last deck. Now, when a cell had the
+focus, the default row's cell gets it after the reload. getVisibleCell finds
+the cell shown for a row (to focus a row without reloading).
+
+--- a/library/include/borealis/views/recycler.hpp
++++ b/library/include/borealis/views/recycler.hpp
+@@ -219,6 +219,11 @@
+     void selectRowAt(IndexPath indexPath, bool animated);
+ 
+     /*
++     * The cell shown for a row, or null when it is out of view.
++     */
++    RecyclerCell* getVisibleCell(IndexPath indexPath);
++
++    /*
+      * Used for initial recycler's frame calculation if rows autoscaling selected.
+      * To provide more accurate height implement DataSource->cellHeightForRow().
+      */
+--- a/library/lib/views/recycler.cpp
++++ b/library/lib/views/recycler.cpp
+@@ -237,6 +237,17 @@
+     if (!layouted)
+         return;
+ 
++    // The focus on one of the cells: they are handed out again below, maybe
++    // for other rows, and the focused one would then show another row. The
++    // focus goes to the default row's cell instead.
++    bool hadFocus = false;
++    for (View* view = Application::getCurrentFocus(); view; view = view->hasParent() ? view->getParent() : nullptr)
++        if (view == this->contentBox)
++        {
++            hadFocus = true;
++            break;
++        }
++
+     auto children = this->contentBox->getChildren();
+     for (auto const& child : children)
+     {
+@@ -268,7 +279,21 @@
+         }
+ 
+         selectRowAt(defaultCellFocus, false);
++        if (hadFocus)
++            if (RecyclerCell* cell = getVisibleCell(defaultCellFocus))
++                Application::giveFocus(cell);
++    }
++}
++
++RecyclerCell* RecyclerFrame::getVisibleCell(IndexPath indexPath)
++{
++    for (View* child : this->contentBox->getChildren())
++    {
++        auto* cell = dynamic_cast<RecyclerCell*>(child);
++        if (cell && cell->getIndexPath().section == indexPath.section && cell->getIndexPath().row == indexPath.row)
++            return cell;
+     }
++    return nullptr;
+ }
+ 
+ void RecyclerFrame::registerCell(std::string identifier, std::function<RecyclerCell*()> allocation)
