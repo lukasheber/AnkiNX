@@ -276,6 +276,8 @@ struct SharedProgress {
     /// Ask the operation running to stop (Anki's `want_abort`): it ends with
     /// [AnkiError::Interrupted] at its next progress update.
     abort: Box<dyn Fn() + Send + Sync>,
+    /// Forget the last progress (a new media sync starts from nothing).
+    clear: Box<dyn Fn() + Send + Sync>,
 }
 
 impl SharedProgress {
@@ -291,11 +293,17 @@ impl SharedProgress {
                 guard.want_abort = true;
             }
         });
+        let cleared = state.clone();
+        let clear = Box::new(move || {
+            if let Ok(mut guard) = cleared.lock() {
+                guard.last_progress = None;
+            }
+        });
         let read = Box::new(move || match state.lock() {
             Ok(guard) => format!("{:?}", guard.last_progress),
             Err(_) => String::new(),
         });
-        SharedProgress { attach, read, abort }
+        SharedProgress { attach, read, abort, clear }
     }
 
     /// The media sync's (downloaded files, downloaded deletions), if it is
@@ -308,6 +316,12 @@ impl SharedProgress {
     /// it is calibrating dynamic desired retention), if it reported last.
     fn optimizing(&self) -> Option<(i64, i64, i64, bool)> {
         optimizing(&(self.read)())
+    }
+
+    /// Files and deletions the media sync moved either way, if it is what
+    /// reported last.
+    fn media_transfers(&self) -> Option<i64> {
+        media_transfers(&(self.read)())
     }
 }
 
@@ -325,6 +339,18 @@ fn media_downloads(debug: &str) -> Option<(i64, i64)> {
         return None;
     }
     Some((debug_field(debug, "downloaded_files")?, debug_field(debug, "downloaded_deletions")?))
+}
+
+/// Downloads, deletions and uploads of a media sync's progress, together.
+/// Anki records them unthrottled, so the last progress has the final counts.
+fn media_transfers(debug: &str) -> Option<i64> {
+    if !debug.starts_with("Some(MediaSync(") {
+        return None;
+    }
+    ["downloaded_files", "downloaded_deletions", "uploaded_files", "uploaded_deletions"]
+        .iter()
+        .map(|name| debug_field(debug, name))
+        .sum()
 }
 
 /// Reads `Some(ComputeParams(ComputeParamsProgress { current_iteration: 3,
@@ -399,6 +425,8 @@ struct State {
     progress: SharedProgress,
     /// Error from the last finished media sync, reported once.
     media_error: Option<String>,
+    /// Whether the last finished media sync moved any file, reported once.
+    media_changed: bool,
     /// Typesets card maths; created when first needed (see math.rs).
     math: Option<crate::math::MathRenderer>,
     /// Streak and pace for the deck list, computed once per Anki day.
@@ -685,6 +713,7 @@ fn init(slot: &mut Option<State>, args: &Value) -> ApiResult {
         media_sync: None,
         progress: SharedProgress::new(),
         media_error: None,
+        media_changed: false,
         math: None,
         daily: None,
         forest: None,
@@ -1227,6 +1256,7 @@ impl State {
         self.profiles.current = id.to_string();
         self.synced = false;
         self.media_error = None;
+        self.media_changed = false;
         Ok(())
     }
 
@@ -2462,6 +2492,8 @@ impl State {
         let col = self.col()?;
         let manager = col.media().map_err(|e| ApiError::anki(e, &tr))?;
         let progress = col.new_progress_handler();
+        // (not the last sync's counts: this one may move nothing, and report nothing)
+        (self.progress.clear)();
         let (abort, registration) = AbortHandle::new_pair();
         let handle = self.runtime.handle().clone();
         let client = self.client.clone();
@@ -2498,7 +2530,10 @@ impl State {
     fn collect_media_sync(&mut self) {
         if self.media_sync.as_ref().is_some_and(|m| m.task.is_finished()) {
             let sync = self.media_sync.take().unwrap();
-            self.media_error = match sync.task.join() {
+            let joined = sync.task.join();
+            // (unknown, another operation having reported since: nothing to say)
+            self.media_changed = matches!(joined, Ok(Ok(()))) && self.progress.media_transfers().unwrap_or(0) > 0;
+            self.media_error = match joined {
                 Ok(Ok(())) | Ok(Err(AnkiError::Interrupted)) => None,
                 Ok(Err(e)) => Some(e.message(&self.tr)),
                 Err(_) => Some("media sync crashed".into()),
@@ -2688,6 +2723,8 @@ impl State {
         Ok(json!({
             "active": self.media_sync.is_some(),
             "error": self.media_error.take(),
+            // Files came or went: worth a notice (most syncs move none).
+            "changed": std::mem::take(&mut self.media_changed),
         }))
     }
 
@@ -3650,6 +3687,10 @@ mod test {
         assert_eq!(media_downloads("None"), None);
         // And the collection's shared state starts empty.
         assert_eq!(SharedProgress::new().media_downloads(), None);
+        assert_eq!(media_transfers(&format!("Some(MediaSync({progress:?}))")), Some(11240));
+        let nothing = MediaSyncProgress { checked: 40, ..Default::default() };
+        assert_eq!(media_transfers(&format!("Some(MediaSync({nothing:?}))")), Some(0));
+        assert_eq!(media_transfers("None"), None);
     }
 
     #[test]

@@ -336,9 +336,13 @@ void DeckPickerActivity::onContentAvailable()
             return;
         heldWorking = !text.empty();
         splashText->setText(heldWorking ? text : "ankinx/decks/loading"_i18n);
-        // Done: the list as the sync left it.
+        // Done: the list as the sync left it, and the splash waits for it
+        // (a list from before the sync would change under the user's eyes).
         if (!heldWorking)
+        {
             refresh();
+            refreshAwaited = refreshesStarted;
+        }
     });
     brls::sync([this] {
         if (splash)
@@ -475,6 +479,7 @@ void DeckPickerActivity::openCollection()
                 ready = true;
                 enterProfile(status);
                 refresh();
+                rwkvStarting = true;
                 watchRwkv();
                 // Bring in what was studied on other devices, as Anki desktop
                 // does on startup.
@@ -495,7 +500,8 @@ void DeckPickerActivity::openCollection()
 
 void DeckPickerActivity::refresh()
 {
-    brls::async([this] {
+    int number = ++refreshesStarted;
+    brls::async([this, number] {
         try
         {
             anki::json tree = anki::call("deck_tree");
@@ -513,7 +519,11 @@ void DeckPickerActivity::refresh()
             int streak          = tree.value("streak", 0);
             bool streakCapped   = tree.value("streak_capped", false);
             float pace          = tree.value("secs_per_card", 0.0f);
-            brls::sync([this, list, pending, studied, streak, streakCapped, pace] {
+            brls::sync([this, number, list, pending, studied, streak, streakCapped, pace] {
+                // (an older refresh that ends after a newer one: its counts are stale)
+                if (number < refreshShown)
+                    return;
+                refreshShown = number;
                 entries     = list;
                 secsPerCard = pace;
                 studiedToday->setText(studied.empty() ? "ankinx/decks/none_studied"_i18n : studied);
@@ -645,7 +655,8 @@ void DeckPickerActivity::watchRwkv()
 
 void DeckPickerActivity::pollRwkv()
 {
-    brls::delay(2000, [this] {
+    // (asked often under the splash: it waits for the answer)
+    brls::delay(splash ? 500 : 2000, [this] {
         brls::async([this] {
             anki::json status;
             try
@@ -673,6 +684,9 @@ void DeckPickerActivity::pollRwkv()
                     // own (the study screen's wait moves on by itself), and a
                     // sync reloads the state each time.
                     refresh();
+                    // (under the splash: it waits for these counts)
+                    if (splash)
+                        refreshAwaited = refreshesStarted;
                 }
                 else if (state == "off" && status.value("reason", "") != "not_used")
                 {
@@ -680,6 +694,11 @@ void DeckPickerActivity::pollRwkv()
                     // schedules them, as on clients without RWKV.
                     app::notify(status.value("reason", "") == "memory" ? "ankinx/decks/rwkv_off_memory"_i18n
                                                                                        : "ankinx/decks/rwkv_off"_i18n);
+                }
+                if (rwkvStarting)
+                {
+                    rwkvStarting = false;
+                    revealWhenReady();
                 }
             });
         });
@@ -855,7 +874,7 @@ void DeckPickerActivity::showMessage(const std::string& text)
 // new leaves the scene as it is), behind the list, with its tree count.
 void DeckPickerActivity::revealWhenReady()
 {
-    if (listShown && !heldWorking && (!forestShown || forestDrawn || forestWaitOver))
+    if (listShown && !heldWorking && !rwkvStarting && refreshShown >= refreshAwaited && (!forestShown || forestDrawn || forestWaitOver))
         reveal();
 }
 

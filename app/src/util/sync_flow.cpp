@@ -114,7 +114,8 @@ void pollMediaSync()
                 if (status["error"].is_string())
                     app::notify("ankinx/sync/media_failed"_i18n + ": " +
                                               status["error"].get<std::string>());
-                else
+                // (most syncs bring no media: no notice for nothing)
+                else if (status.value("changed", false))
                     app::notify("ankinx/sync/media_done"_i18n);
             });
         });
@@ -122,7 +123,8 @@ void pollMediaSync()
 }
 
 // A media sync started in the background (after a collection sync): show it
-// running, and report it once it ends. One watch at a time.
+// running, and report it once it ends (a failure, or files that came or
+// went). One watch at a time.
 void watchMediaSync()
 {
     setMediaActive(true);

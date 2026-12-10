@@ -114,6 +114,11 @@ class DeckPickerActivity : public brls::Activity
     bool forestWaitOver      = false;
     // (the opening sync, under the splash)
     bool heldWorking         = false;
+    // Refreshes started and the newest one shown; the one the splash waits
+    // for (the list as the opening sync left it, not an older one).
+    int refreshesStarted     = 0;
+    int refreshShown         = 0;
+    int refreshAwaited       = 0;
     void revealWhenReady();
     void reveal();
     void growForest();
@@ -141,6 +146,9 @@ class DeckPickerActivity : public brls::Activity
     // open (presets set to RWKV in Anki desktop): followed here, logged, and
     // the counts refreshed once it's ready (RWKV-Instant picks the reviews).
     bool rwkvWatching = false;
+    // Opening: the splash waits for RWKV's first answer too (its counts
+    // differ from the ones before it's ready), within the splash's limit.
+    bool rwkvStarting = false;
     void watchRwkv();
     void pollRwkv();
 };

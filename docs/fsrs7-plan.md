@@ -184,13 +184,17 @@ only. Don't propose it again without a much faster engine.
 
 ### At start
 
-- The opening splash does **not** wait for RWKV: it waits for the deck list,
-  the opening sync and the forest, 10 s at most. RWKV replays in the
-  background; the deck picker polls `rwkv_status` every 2 s (progress in
-  the log) and refreshes the list when ready. Decks without RWKV study at
-  once; an RWKV deck opened before then shows a wait with progress and
-  starts by itself. A changed model (Deck options › RWKV › Advanced) replays
-  the whole history at the next start, so that wait can be minutes long.
+- The opening splash waits for RWKV's first answer (ready, off or an
+  error) as well as the deck list as the opening sync left it, the sync
+  and the forest, 10 s at most: the deck counts change once RWKV is ready
+  (until then Anki counts without its scores), so a splash lifted before
+  it would show the list jumping. From the state file RWKV is ready in
+  ~5 s; the deck picker asks `rwkv_status` every 0.5 s under the splash,
+  every 2 s after (progress in the log), and refreshes the list when
+  ready. A full replay (first start, a changed model in Deck options ›
+  RWKV › Advanced) outlasts the 10 s: the list shows, decks without RWKV
+  study at once, an RWKV deck opened before then shows a wait with
+  progress and starts by itself, and the counts update when it is ready.
 - The "RWKV is off" notice goes through `app::notify`, so it shows once the
   splash is gone.
 - Memory given to homebrew depends on how the menu was opened: ~3 GB in
