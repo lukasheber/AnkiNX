@@ -429,11 +429,15 @@ class NvgContainer : public document_container
         bool italic;
         int decoration;
         font_metrics metrics;
-        // A bundled bold or italic face (variantFont): for the characters it has
-        // (covers), nothing synthetic; the others, from its fallbacks, still are.
-        bool realBold             = false;
-        bool realItalic           = false;
-        const hb_set_t* covers    = nullptr;
+        // Whether the face is really bold or italic, and the characters it has
+        // (null: not known, the system font): those need nothing synthetic.
+        bool realBold          = false;
+        bool realItalic        = false;
+        const hb_set_t* covers = nullptr;
+        // Bold text the face lacks characters for: BIZ UDPGothic Bold where it
+        // has them, before the face's (regular) fallbacks made bold.
+        int boldFace               = -1;
+        const hb_set_t* boldCovers = nullptr;
     };
 
     struct Image
@@ -744,6 +748,7 @@ class NvgContainer : public document_container
             if (id < 0)
                 continue;
             addFallbacks(id);
+            coverage(id, data);
             return face.id = id;
         }
         return -1;
@@ -831,8 +836,8 @@ class NvgContainer : public document_container
     // A bundled font and the characters it has, loaded once.
     struct Variant
     {
-        int id           = -1;
-        hb_set_t* covers = nullptr;
+        int id                 = -1;
+        const hb_set_t* covers = nullptr;
     };
 
     const Variant* variantFont(const std::string& file)
@@ -844,14 +849,29 @@ class NvgContainer : public document_container
         v.id       = bundledFont(file.c_str());
         if (v.id < 0)
             return nullptr;
-        std::string data = readFile(std::string(BRLS_ASSET("card_fonts/")) + file);
-        hb_blob_t* blob  = hb_blob_create(data.data(), (unsigned)data.size(), HB_MEMORY_MODE_READONLY, nullptr, nullptr);
-        hb_face_t* face  = hb_face_create(blob, 0);
-        v.covers         = hb_set_create();
-        hb_face_collect_unicodes(face, v.covers);
+        v.covers = coverage(v.id);
+        if (!v.covers)
+            v.covers = coverage(v.id, readFile(std::string(BRLS_ASSET("card_fonts/")) + file));
+        return &v;
+    }
+
+    // The characters of a loaded font (by NanoVG id), worked out from its file
+    // the first time; null if not known. Kept for the app's life, as NanoVG
+    // keeps its fonts.
+    static const hb_set_t* coverage(int id, const std::string& data = {})
+    {
+        static std::map<int, hb_set_t*> known;
+        if (auto it = known.find(id); it != known.end())
+            return it->second;
+        if (data.empty())
+            return nullptr;
+        hb_blob_t* blob = hb_blob_create(data.data(), (unsigned)data.size(), HB_MEMORY_MODE_READONLY, nullptr, nullptr);
+        hb_face_t* face = hb_face_create(blob, 0);
+        hb_set_t* set   = hb_set_create();
+        hb_face_collect_unicodes(face, set);
         hb_face_destroy(face);
         hb_blob_destroy(blob);
-        return &v;
+        return known[id] = set;
     }
 
     int bundledFont(const char* file)
@@ -952,17 +972,18 @@ class NvgContainer : public document_container
         FontFace* face = nullptr;
         if (int id = cardFont(descr.family, descr.weight, f->italic, &face); id >= 0)
         {
-            f->face = id;
-            // A real bold or italic face needs no synthetic one.
-            if (face->weight >= 600)
-                f->weight = 400;
-            if (face->italic)
-                f->italic = false;
+            f->face       = id;
+            f->realBold   = face->weight >= 600;
+            f->realItalic = face->italic;
+            f->covers     = coverage(id);
         }
         else
         {
             genericFont(descr.family, f);
         }
+        if (f->weight >= 600)
+            if (const Variant* v = variantFont("BIZUDPGothic-Bold.ttf"); v && v->id != f->face)
+                f->boldFace = v->id, f->boldCovers = v->covers;
 
         float ascender = 0, descender = 0, lineHeight = 0, bounds[4] = {};
         applyFont(f);
@@ -1004,50 +1025,75 @@ class NvgContainer : public document_container
         return { { logical, false } };
     }
 
+    // A piece of a word drawn in one font, as it is or made bold (overstruck)
+    // or italic (slanted) where that font isn't.
+    struct Piece
+    {
+        std::string text;
+        bool shaped; // (shaping.cpp, with its own fonts)
+        int face;
+        bool bold, italic;
+    };
+
+    // A word cut into pieces: shaped runs; the characters the font's face has
+    // (its own bold and italic where it has them); bold ones it lacks, from
+    // BIZ UDPGothic Bold where that has them; the rest from the face's
+    // fallbacks, made bold or slanted as asked.
+    std::vector<Piece> pieces(const std::string& logical, const Font* f)
+    {
+        bool bold = f->weight >= 600;
+        std::vector<Piece> out;
+        for (const auto& run : wordRuns(logical))
+        {
+            if (run.shaped)
+            {
+                out.push_back({ run.text, true, f->face, bold, f->italic });
+                continue;
+            }
+            size_t i = 0;
+            while (i < run.text.size())
+            {
+                unsigned char c = run.text[i];
+                size_t len      = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
+                len             = std::min(len, run.text.size() - i);
+                uint32_t cp     = len == 1 ? c : c & (0xFF >> (len + 1));
+                for (size_t k = 1; k < len; k++)
+                    cp = (cp << 6) | (run.text[i + k] & 0x3F);
+                Piece p { "", false, f->face, bold && !f->realBold, f->italic && !f->realItalic };
+                if (f->covers && !hb_set_has(f->covers, cp))
+                {
+                    if (bold && f->boldCovers && hb_set_has(f->boldCovers, cp))
+                        p = { "", false, f->boldFace, false, f->italic };
+                    else
+                        p = { "", false, f->face, bold, f->italic };
+                }
+                if (out.empty() || out.back().shaped || out.back().face != p.face || out.back().bold != p.bold ||
+                    out.back().italic != p.italic)
+                    out.push_back(p);
+                out.back().text.append(run.text, i, len);
+                i += len;
+            }
+        }
+        return out;
+    }
+
+    float pieceWidth(const Piece& p, const Font* f)
+    {
+        if (p.shaped)
+            return shaping::width(p.text, f->size);
+        nvgFontFaceId(vg, p.face);
+        float w = nvgTextBounds(vg, 0, 0, p.text.c_str(), nullptr, nullptr);
+        nvgFontFaceId(vg, f->face);
+        return w;
+    }
+
     // The font must be applied.
     float wordWidth(const std::string& logical, const Font* f)
     {
         float width = 0;
-        for (const auto& run : wordRuns(logical))
-            width += run.shaped ? shaping::width(run.text, f->size)
-                                : nvgTextBounds(vg, 0, 0, run.text.c_str(), nullptr, nullptr);
+        for (const Piece& p : pieces(logical, f))
+            width += pieceWidth(p, f);
         return width;
-    }
-
-    // A run of a word: shaped (shaping.cpp) or drawn by NanoVG as it is.
-    void drawPiece(const std::string& text, bool shaped, const Font* f, float x, float baseline)
-    {
-        if (shaped)
-            shaping::draw(vg, text, x, baseline, f->size);
-        else
-            nvgText(vg, x, baseline, text.c_str(), nullptr);
-    }
-
-    float pieceWidth(const std::string& text, bool shaped, const Font* f)
-    {
-        return shaped ? shaping::width(text, f->size) : nvgTextBounds(vg, 0, 0, text.c_str(), nullptr, nullptr);
-    }
-
-    // Text cut where it goes from characters in `covers` to ones not in it.
-    static std::vector<std::pair<std::string, bool>> coverageRuns(const std::string& text, const hb_set_t* covers)
-    {
-        std::vector<std::pair<std::string, bool>> runs;
-        size_t i = 0;
-        while (i < text.size())
-        {
-            unsigned char c = text[i];
-            size_t len      = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
-            len             = std::min(len, text.size() - i);
-            uint32_t cp     = len == 1 ? c : c & (0xFF >> (len + 1));
-            for (size_t k = 1; k < len; k++)
-                cp = (cp << 6) | (text[i + k] & 0x3F);
-            bool covered = hb_set_has(covers, cp);
-            if (runs.empty() || runs.back().second != covered)
-                runs.push_back({ "", covered });
-            runs.back().first.append(text, i, len);
-            i += len;
-        }
-        return runs;
     }
 
     pixel_t text_width(const char* logical, uint_ptr hFont) override
@@ -1064,45 +1110,32 @@ class NvgContainer : public document_container
         float baseline = pos.y + pos.height - f->metrics.descent;
         nvgFillColor(vg, toNvg(color));
 
-        // A piece drawn as it is (shaped or not), or made bold (overstruck) or
-        // italic (slanted around the baseline) where its face isn't.
-        auto paint = [&](const std::string& text, bool shaped, float x, bool bold, bool italic) {
+        float x = pos.x;
+        for (const Piece& p : pieces(logical, f))
+        {
+            nvgFontFaceId(vg, p.face);
             auto once = [&](float at) {
-                if (italic)
+                float y = baseline;
+                if (p.italic)
                 {
                     nvgSave(vg);
                     nvgTranslate(vg, at, baseline);
                     nvgSkewX(vg, -0.2f);
-                    drawPiece(text, shaped, f, 0, 0);
-                    nvgRestore(vg);
+                    at = y = 0;
                 }
+                if (p.shaped)
+                    shaping::draw(vg, p.text, at, y, f->size);
                 else
-                {
-                    drawPiece(text, shaped, f, at, baseline);
-                }
+                    nvgText(vg, at, y, p.text.c_str(), nullptr);
+                if (p.italic)
+                    nvgRestore(vg);
             };
             once(x);
-            if (bold)
+            if (p.bold)
                 once(x + std::max(0.6f, f->size / 28.0f));
-        };
-        bool wantBold = f->weight >= 600;
-        float x       = pos.x;
-        for (const auto& run : wordRuns(logical))
-        {
-            // (shaped runs use their own fonts: never the real face)
-            if (run.shaped || !f->covers || !(f->realBold || f->realItalic))
-            {
-                paint(run.text, run.shaped, x, wantBold, f->italic);
-                x += pieceWidth(run.text, run.shaped, f);
-                continue;
-            }
-            // Characters the face has, and the ones from its fallbacks.
-            for (const auto& [text, covered] : coverageRuns(run.text, f->covers))
-            {
-                paint(text, false, x, wantBold && !(f->realBold && covered), f->italic && !(f->realItalic && covered));
-                x += pieceWidth(text, false, f);
-            }
+            x += pieceWidth(p, f);
         }
+        nvgFontFaceId(vg, f->face);
 
         if (f->decoration & (text_decoration_line_underline | text_decoration_line_line_through))
         {
