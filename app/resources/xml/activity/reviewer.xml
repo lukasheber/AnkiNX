@@ -19,7 +19,7 @@
             <brls:Label id="timerLabel" width="auto" height="auto" fontSize="19" textColor="#888888" marginLeft="24"
                 visibility="gone" />
             <brls:Box id="flagIcon" width="14" height="14" cornerRadius="7" marginLeft="20" visibility="gone" />
-            <brls:Label id="markIcon" width="auto" height="auto" fontSize="21" textColor="#f5b400" marginLeft="14"
+            <brls:Label id="markIcon" width="auto" height="auto" fontSize="21" textColor="#f5b400" marginLeft="14" marginTop="5"
                 visibility="gone" />
         </brls:Box>
 
