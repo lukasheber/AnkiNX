@@ -71,7 +71,7 @@ interaction gets in the way of studying, whatever else works. Rules:
 | TTS tags (`{{tts ...}}`) | ⬜ | No TTS engine on Horizon; options: skip (current) or an offline engine such as eSpeak NG |
 | MathJax (`\(...\)`, `\[...\]`) | ✅ | See the parity table: Typst instead of MicroTeX |
 | Card JavaScript in general | ✅ | See the parity table |
-| Font weights | 🔶 | Synthetic bold/italic for the system font; a card font's own bold/italic faces (`@font-face`) are used when the deck has them |
+| Font weights | ✅ | Bold in the system font's design: BIZ UDPGothic Bold (Morisawa's open release of UD Shin Go, the console font; Latin and Japanese). DejaVu Serif and Sans Mono in their bold and italic faces for serif and monospace. Still synthetic: italic sans-serif (neither font has an italic) and characters a face lacks (Chinese-only, Korean). A card font's own bold/italic faces (`@font-face`) are used when the deck has them |
 
 ## 4. System integration and safety
 

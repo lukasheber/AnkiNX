@@ -21,6 +21,7 @@
 #include <webp/decode.h>
 
 #include <borealis/extern/nanovg/stb_image.h> // compiled into NanoVG (nanovg.c)
+#include <hb.h>
 
 #include "util/controls.hpp"
 #include "view/rtl_text.hpp"
@@ -428,6 +429,11 @@ class NvgContainer : public document_container
         bool italic;
         int decoration;
         font_metrics metrics;
+        // A bundled bold or italic face (variantFont): for the characters it has
+        // (covers), nothing synthetic; the others, from its fallbacks, still are.
+        bool realBold             = false;
+        bool realItalic           = false;
+        const hb_set_t* covers    = nullptr;
     };
 
     struct Image
@@ -756,10 +762,16 @@ class NvgContainer : public document_container
             nvgAddFallbackFontId(vg, id, f);
     }
 
-    // The bundled font for a font-family list's first generic family, or a
-    // common font name standing for one: DejaVu Sans Mono for monospace,
-    // DejaVu Serif for serif; -1 for sans-serif (the system font).
-    int genericFont(const std::string& families)
+    enum class Generic
+    {
+        Sans,
+        Serif,
+        Mono
+    };
+
+    // A font-family list's first generic family, or a common font name
+    // standing for one; sans-serif (the system font) when none is named.
+    static Generic genericFamily(const std::string& families)
     {
         static const std::set<std::string> MONO = { "monospace", "courier", "courier new", "consolas", "menlo",
                                                     "monaco", "lucida console", "dejavu sans mono", "source code pro" };
@@ -774,13 +786,72 @@ class NvgContainer : public document_container
             std::string name = lowerAscii(trimQuotes(families.substr(start, comma - start)));
             start            = comma == std::string::npos ? families.size() + 1 : comma + 1;
             if (MONO.count(name))
-                return bundledFont("DejaVuSansMono.ttf");
+                return Generic::Mono;
             if (SERIF.count(name))
-                return bundledFont("DejaVuSerif.ttf");
+                return Generic::Serif;
             if (SANS.count(name))
-                return -1;
+                return Generic::Sans;
         }
-        return -1;
+        return Generic::Sans;
+    }
+
+    // The bundled face for a generic family, weight and style (resources/card_fonts):
+    // DejaVu Serif and Sans Mono in their four faces; for sans-serif, the system
+    // font, or BIZ UDPGothic Bold, Morisawa's open release of the console font's
+    // design (UD Shin Go), for bold. It has no italic, nor has the console font:
+    // italic sans stays slanted. Sets the font's face and what it has for real;
+    // the system font is left as it is.
+    void genericFont(const std::string& families, Font* f)
+    {
+        bool bold      = f->weight >= 600;
+        Generic family = genericFamily(families);
+        std::string file;
+        if (family == Generic::Mono)
+            file = std::string("DejaVuSansMono") + (bold && f->italic ? "-BoldOblique" : bold ? "-Bold" : f->italic ? "-Oblique" : "");
+        else if (family == Generic::Serif)
+            file = std::string("DejaVuSerif") + (bold && f->italic ? "-BoldItalic" : bold ? "-Bold" : f->italic ? "-Italic" : "");
+        else if (bold)
+            file = "BIZUDPGothic-Bold";
+        if (file.empty())
+            return;
+        if (const Variant* v = variantFont(file + ".ttf"))
+        {
+            f->face       = v->id;
+            f->covers     = v->covers;
+            f->realBold   = bold;
+            f->realItalic = f->italic && family != Generic::Sans;
+            return;
+        }
+        // (a face missing: the regular one, made bold or slanted)
+        if (family != Generic::Sans)
+            if (const Variant* v = variantFont(family == Generic::Mono ? "DejaVuSansMono.ttf" : "DejaVuSerif.ttf"))
+                f->face = v->id;
+    }
+
+    // A bundled font and the characters it has, loaded once.
+    struct Variant
+    {
+        int id           = -1;
+        hb_set_t* covers = nullptr;
+    };
+
+    const Variant* variantFont(const std::string& file)
+    {
+        static std::map<std::string, Variant> loaded;
+        if (auto it = loaded.find(file); it != loaded.end())
+            return it->second.id >= 0 ? &it->second : nullptr;
+        Variant& v = loaded[file];
+        v.id       = bundledFont(file.c_str());
+        if (v.id < 0)
+            return nullptr;
+        std::string data = readFile(std::string(BRLS_ASSET("card_fonts/")) + file);
+        hb_blob_t* blob  = hb_blob_create(data.data(), (unsigned)data.size(), HB_MEMORY_MODE_READONLY, nullptr, nullptr);
+        hb_face_t* face  = hb_face_create(blob, 0);
+        v.covers         = hb_set_create();
+        hb_face_collect_unicodes(face, v.covers);
+        hb_face_destroy(face);
+        hb_blob_destroy(blob);
+        return &v;
     }
 
     int bundledFont(const char* file)
@@ -888,9 +959,9 @@ class NvgContainer : public document_container
             if (face->italic)
                 f->italic = false;
         }
-        else if (int generic = genericFont(descr.family); generic >= 0)
+        else
         {
-            f->face = generic;
+            genericFont(descr.family, f);
         }
 
         float ascender = 0, descender = 0, lineHeight = 0, bounds[4] = {};
@@ -943,21 +1014,40 @@ class NvgContainer : public document_container
         return width;
     }
 
-    void drawWord(const std::string& logical, const Font* f, float x, float baseline)
+    // A run of a word: shaped (shaping.cpp) or drawn by NanoVG as it is.
+    void drawPiece(const std::string& text, bool shaped, const Font* f, float x, float baseline)
     {
-        for (const auto& run : wordRuns(logical))
+        if (shaped)
+            shaping::draw(vg, text, x, baseline, f->size);
+        else
+            nvgText(vg, x, baseline, text.c_str(), nullptr);
+    }
+
+    float pieceWidth(const std::string& text, bool shaped, const Font* f)
+    {
+        return shaped ? shaping::width(text, f->size) : nvgTextBounds(vg, 0, 0, text.c_str(), nullptr, nullptr);
+    }
+
+    // Text cut where it goes from characters in `covers` to ones not in it.
+    static std::vector<std::pair<std::string, bool>> coverageRuns(const std::string& text, const hb_set_t* covers)
+    {
+        std::vector<std::pair<std::string, bool>> runs;
+        size_t i = 0;
+        while (i < text.size())
         {
-            if (run.shaped)
-            {
-                shaping::draw(vg, run.text, x, baseline, f->size);
-                x += shaping::width(run.text, f->size);
-            }
-            else
-            {
-                nvgText(vg, x, baseline, run.text.c_str(), nullptr);
-                x += nvgTextBounds(vg, 0, 0, run.text.c_str(), nullptr, nullptr);
-            }
+            unsigned char c = text[i];
+            size_t len      = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
+            len             = std::min(len, text.size() - i);
+            uint32_t cp     = len == 1 ? c : c & (0xFF >> (len + 1));
+            for (size_t k = 1; k < len; k++)
+                cp = (cp << 6) | (text[i + k] & 0x3F);
+            bool covered = hb_set_has(covers, cp);
+            if (runs.empty() || runs.back().second != covered)
+                runs.push_back({ "", covered });
+            runs.back().first.append(text, i, len);
+            i += len;
         }
+        return runs;
     }
 
     pixel_t text_width(const char* logical, uint_ptr hFont) override
@@ -974,24 +1064,45 @@ class NvgContainer : public document_container
         float baseline = pos.y + pos.height - f->metrics.descent;
         nvgFillColor(vg, toNvg(color));
 
-        auto drawRun = [&](float x) {
-            if (f->italic)
-            {
-                // No italic face: slant the regular one around the baseline.
-                nvgSave(vg);
-                nvgTranslate(vg, x, baseline);
-                nvgSkewX(vg, -0.2f);
-                drawWord(logical, f, 0, 0);
-                nvgRestore(vg);
-            }
-            else
-            {
-                drawWord(logical, f, x, baseline);
-            }
+        // A piece drawn as it is (shaped or not), or made bold (overstruck) or
+        // italic (slanted around the baseline) where its face isn't.
+        auto paint = [&](const std::string& text, bool shaped, float x, bool bold, bool italic) {
+            auto once = [&](float at) {
+                if (italic)
+                {
+                    nvgSave(vg);
+                    nvgTranslate(vg, at, baseline);
+                    nvgSkewX(vg, -0.2f);
+                    drawPiece(text, shaped, f, 0, 0);
+                    nvgRestore(vg);
+                }
+                else
+                {
+                    drawPiece(text, shaped, f, at, baseline);
+                }
+            };
+            once(x);
+            if (bold)
+                once(x + std::max(0.6f, f->size / 28.0f));
         };
-        drawRun(pos.x);
-        if (f->weight >= 600) // no bold face either: overstrike
-            drawRun(pos.x + std::max(0.6f, f->size / 28.0f));
+        bool wantBold = f->weight >= 600;
+        float x       = pos.x;
+        for (const auto& run : wordRuns(logical))
+        {
+            // (shaped runs use their own fonts: never the real face)
+            if (run.shaped || !f->covers || !(f->realBold || f->realItalic))
+            {
+                paint(run.text, run.shaped, x, wantBold, f->italic);
+                x += pieceWidth(run.text, run.shaped, f);
+                continue;
+            }
+            // Characters the face has, and the ones from its fallbacks.
+            for (const auto& [text, covered] : coverageRuns(run.text, f->covers))
+            {
+                paint(text, false, x, wantBold && !(f->realBold && covered), f->italic && !(f->realItalic && covered));
+                x += pieceWidth(text, false, f);
+            }
+        }
 
         if (f->decoration & (text_decoration_line_underline | text_decoration_line_line_through))
         {
