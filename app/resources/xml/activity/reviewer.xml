@@ -47,23 +47,26 @@
             justifyContent="center"
             alignItems="center">
 
-            <!-- The whiteboard (touch): Clear at the left edge while drawing,
-                 Draw at the right, where the thumbs are while holding the
-                 console, and off the card's text. Quiet icons, grey with no
-                 outline; Draw gets a blue tint while drawing. Each tap target
-                 fills the space between the card's edge and the buttons. -->
-            <brls:Box id="clearTarget" positionType="absolute" positionLeft="24" positionTop="0" width="112"
-                height="100" axis="column" justifyContent="center" alignItems="center" visibility="gone">
-                <brls:Box id="clearButton" width="48" height="48" axis="column" justifyContent="center"
-                    alignItems="center" cornerRadius="24">
-                    <brls:Label id="clearIcon" width="auto" height="auto" fontSize="26" />
+            <!-- The whiteboard (touch), at the bottom-right corner, where the
+                 right thumb is while holding the console, and off the card's
+                 text: Draw in the corner, Clear beside it while drawing. Quiet
+                 icons, grey with no outline; Draw gets a blue tint while
+                 drawing. Tap targets 64 px wide, the bar's height. -->
+            <brls:Box positionType="absolute" positionRight="24" positionTop="0" width="auto" height="100"
+                axis="row" alignItems="center">
+                <brls:Box id="clearTarget" width="64" height="100" axis="column" justifyContent="center"
+                    alignItems="center" visibility="gone">
+                    <brls:Box id="clearButton" width="48" height="48" axis="column" justifyContent="center"
+                        alignItems="center" cornerRadius="24">
+                        <brls:Label id="clearIcon" width="auto" height="auto" fontSize="26" />
+                    </brls:Box>
                 </brls:Box>
-            </brls:Box>
-            <brls:Box id="penTarget" positionType="absolute" positionRight="24" positionTop="0" width="112"
-                height="100" axis="column" justifyContent="center" alignItems="center">
-                <brls:Box id="penButton" width="48" height="48" axis="column" justifyContent="center"
-                    alignItems="center" cornerRadius="24">
-                    <brls:Label id="penIcon" width="auto" height="auto" fontSize="26" />
+                <brls:Box id="penTarget" width="64" height="100" axis="column" justifyContent="center"
+                    alignItems="center">
+                    <brls:Box id="penButton" width="48" height="48" axis="column" justifyContent="center"
+                        alignItems="center" cornerRadius="24">
+                        <brls:Label id="penIcon" width="auto" height="auto" fontSize="26" />
+                    </brls:Box>
                 </brls:Box>
             </brls:Box>
 
@@ -80,22 +83,22 @@
             </brls:Box>
 
             <brls:Box id="easeButtons" width="auto" height="auto" axis="row" visibility="gone">
-                <brls:Box id="ease1" width="236" height="72" marginLeft="8" marginRight="8" axis="column"
+                <brls:Box id="ease1" width="224" height="72" marginLeft="8" marginRight="8" axis="column"
                     justifyContent="center" alignItems="center" cornerRadius="10" backgroundColor="#e53935">
                     <brls:Label id="ease1Time" width="auto" height="auto" fontSize="16" textColor="#ffffff" />
                     <brls:Label id="ease1Name" width="auto" height="auto" fontSize="22" textColor="#ffffff" />
                 </brls:Box>
-                <brls:Box id="ease2" width="236" height="72" marginLeft="8" marginRight="8" axis="column"
+                <brls:Box id="ease2" width="224" height="72" marginLeft="8" marginRight="8" axis="column"
                     justifyContent="center" alignItems="center" cornerRadius="10" backgroundColor="#757575">
                     <brls:Label id="ease2Time" width="auto" height="auto" fontSize="16" textColor="#ffffff" />
                     <brls:Label id="ease2Name" width="auto" height="auto" fontSize="22" textColor="#ffffff" />
                 </brls:Box>
-                <brls:Box id="ease3" width="236" height="72" marginLeft="8" marginRight="8" axis="column"
+                <brls:Box id="ease3" width="224" height="72" marginLeft="8" marginRight="8" axis="column"
                     justifyContent="center" alignItems="center" cornerRadius="10" backgroundColor="#43a047">
                     <brls:Label id="ease3Time" width="auto" height="auto" fontSize="16" textColor="#ffffff" />
                     <brls:Label id="ease3Name" width="auto" height="auto" fontSize="22" textColor="#ffffff" />
                 </brls:Box>
-                <brls:Box id="ease4" width="236" height="72" marginLeft="8" marginRight="8" axis="column"
+                <brls:Box id="ease4" width="224" height="72" marginLeft="8" marginRight="8" axis="column"
                     justifyContent="center" alignItems="center" cornerRadius="10" backgroundColor="#1e88e5">
                     <brls:Label id="ease4Time" width="auto" height="auto" fontSize="16" textColor="#ffffff" />
                     <brls:Label id="ease4Name" width="auto" height="auto" fontSize="22" textColor="#ffffff" />

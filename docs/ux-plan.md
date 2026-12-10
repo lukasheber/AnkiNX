@@ -96,7 +96,7 @@ they read on every scenery.
   band of its colour along the card's top edge. The whiteboard (handheld) is
   a quiet grey brush icon at the bottom-right corner, beside the buttons and
   off the card's text, where the right thumb is; tinted blue while drawing,
-  with Clear as an icon at the bottom-left.
+  with Clear as an icon beside it.
 - **Card menu** (hold Y): a bottom-sheet list: flag (seven
   colours), mark, bury card/note, suspend card/note, forget, set due date
   (`0` = today, `3-7` = a random range, as in Anki), card info, previous
