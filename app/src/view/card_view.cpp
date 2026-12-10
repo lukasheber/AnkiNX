@@ -1813,7 +1813,11 @@ float CardView::maxScroll() const
 {
     if (!document)
         return 0;
-    return std::max(0.0f, (float)document->height() * scale() - viewHeight);
+    float height = (float)document->height() * scale();
+    // (text into the inset: enough scroll to lift it out)
+    if (height > viewHeight - bottomInset)
+        height += bottomInset;
+    return std::max(0.0f, height - viewHeight);
 }
 
 void CardView::scrollBy(float dy) { scroll = std::clamp(scroll + dy, 0.0f, maxScroll()); }
