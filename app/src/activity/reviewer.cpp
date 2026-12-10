@@ -280,9 +280,10 @@ void ReviewerActivity::onContentAvailable()
                 titleBox->setPaddingTop(0);
                 titleBox->setPaddingBottom(0);
                 title->setMarginTop(0);
+                title->setFontSize(24); // the card is the focus here, not the deck
                 if (auto* holder = dynamic_cast<brls::Box*>(headerInfo->getParent()))
                     holder->removeView(headerInfo, false);
-                headerInfo->setMarginTop(2);
+                headerInfo->setMarginTop(9); // clear of the name's descenders (g, p, y)
                 headerInfo->setVisibility(brls::Visibility::VISIBLE);
                 titleBox->addView(headerInfo);
             }
