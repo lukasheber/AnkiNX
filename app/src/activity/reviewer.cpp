@@ -527,8 +527,8 @@ void ReviewerActivity::showCardState()
     bool mark  = shown && card.value("marked", false);
     cardView->setTopBand(flag ? flagColor(flag) : nvgRGBA(0, 0, 0, 0), flag ? 5 : 0);
     markIcon->setVisibility(mark ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
-    // The whiteboard needs the touchscreen.
-    bool pen = shown && app::isHandheld();
+    // The whiteboard needs the touchscreen; Settings > Study can hide it.
+    bool pen = shown && app::isHandheld() && settings::get("draw_button") != false;
     if (!pen && cardView->getWhiteboard())
         setWhiteboard(false);
     penTarget->setVisibility(pen ? brls::Visibility::VISIBLE : brls::Visibility::GONE);

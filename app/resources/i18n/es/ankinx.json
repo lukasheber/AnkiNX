@@ -315,6 +315,7 @@
     "tab_study": "Estudio",
     "cards": "Tarjetas",
     "card_scripts": "Ejecutar scripts de tarjetas (JavaScript en plantillas)",
+    "draw_button": "Mostrar el botón Dibujar sobre la tarjeta (modo portátil)",
     "answering": "Responder",
     "swipe_answers": "Deslizar para responder (← Otra vez, ↓ Difícil, → Bien, ↑ Fácil)",
     "tap_zones": "Tocar la respuesta",

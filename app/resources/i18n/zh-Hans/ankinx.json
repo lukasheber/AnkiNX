@@ -315,6 +315,7 @@
     "tab_study": "学习",
     "cards": "卡片",
     "card_scripts": "运行卡片脚本（模板中的 JavaScript）",
+    "draw_button": "在卡片上显示“绘图”按钮（掌机模式）",
     "answering": "作答",
     "swipe_answers": "滑动作答（← 重来，↓ 困难，→ 良好，↑ 简单）",
     "tap_zones": "点按作答",

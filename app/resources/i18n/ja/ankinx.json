@@ -315,6 +315,7 @@
     "tab_study": "学習",
     "cards": "カード",
     "card_scripts": "カードのスクリプトを実行(テンプレートのJavaScript)",
+    "draw_button": "カードの上に「描く」ボタンを表示（携帯モード）",
     "answering": "回答",
     "swipe_answers": "スワイプで回答(← もう一度、↓ 難しい、→ 正解、↑ 簡単)",
     "tap_zones": "解答面のタップ",
