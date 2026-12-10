@@ -265,10 +265,19 @@ void ReviewerActivity::onContentAvailable()
         {
             title->setSingleLine(true);
             title->setShrink(1);
-            if (auto* titleBox = title->getParent())
+            if (auto* titleBox = dynamic_cast<brls::Box*>(title->getParent()))
             {
                 titleBox->setShrink(1);
                 titleBox->setMarginRight(24);
+                // The counts, timer, flag and mark follow the deck name, so the
+                // card starts right under the header.
+                titleBox->setAlignItems(brls::AlignItems::CENTER);
+                if (auto* holder = dynamic_cast<brls::Box*>(headerInfo->getParent()))
+                    holder->removeView(headerInfo, false);
+                headerInfo->setMarginLeft(28);
+                headerInfo->setMarginTop(brls::Application::getStyle()["brls/applet_frame/header_title_top_offset"]);
+                headerInfo->setVisibility(brls::Visibility::VISIBLE);
+                titleBox->addView(headerInfo);
             }
         }
     }
@@ -533,12 +542,9 @@ void ReviewerActivity::setWhiteboard(bool on)
 {
     static const NVGcolor BLUE = nvgRGB(59, 130, 246);
     static bool explained      = false;
-    NVGcolor text              = brls::Application::getTheme()["brls/text"];
     cardView->setWhiteboard(on);
-    penButton->setBackgroundColor(on ? BLUE : nvgRGBA(0, 0, 0, 0));
+    penButton->setBackgroundColor(on ? BLUE : nvgRGBA(43, 43, 43, 230)); // as Clear and ⋯, readable over the card
     penButton->setBorderColor(on ? BLUE : nvgRGB(140, 140, 140));
-    penIcon->setTextColor(on ? nvgRGB(255, 255, 255) : text);
-    penLabel->setTextColor(on ? nvgRGB(255, 255, 255) : text);
     cardView->setBorderColor(BLUE);
     cardView->setBorderThickness(on ? 3 : 0);
     clearButton->setVisibility(on ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
