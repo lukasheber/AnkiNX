@@ -61,7 +61,8 @@ class DeckPickerActivity : public brls::Activity
 
   private:
     void openCollection();
-    void refresh();
+    // (then: once the list is on screen, or the error in its place)
+    void refresh(std::function<void()> then = nullptr);
     void sync();
     void afterSync();
     void openSettings();
@@ -147,9 +148,6 @@ class DeckPickerActivity : public brls::Activity
     // open (presets set to RWKV in Anki desktop): followed here, logged, and
     // the counts refreshed once it's ready (RWKV-Instant picks the reviews).
     bool rwkvWatching = false;
-    // Opening: the splash waits for RWKV's first answer too (its counts
-    // differ from the ones before it's ready), within the splash's limit.
-    bool rwkvStarting = false;
     void watchRwkv();
     void pollRwkv();
 };
