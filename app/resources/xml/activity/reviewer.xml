@@ -49,23 +49,21 @@
 
             <!-- The whiteboard (touch): Clear at the left edge while drawing,
                  Draw at the right, where the thumbs are while holding the
-                 console, and off the card's text. Tiles as tall as the buttons
-                 beside them, outlined in grey; Draw is filled while drawing.
-                 Each is under a corner of the card, in line with its edge. -->
-            <brls:Box id="clearTarget" positionType="absolute" positionLeft="0" positionTop="0" width="152"
+                 console, and off the card's text. Quiet icons, grey with no
+                 outline; Draw gets a blue tint while drawing. Each tap target
+                 fills the space between the card's edge and the buttons. -->
+            <brls:Box id="clearTarget" positionType="absolute" positionLeft="24" positionTop="0" width="112"
                 height="100" axis="column" justifyContent="center" alignItems="center" visibility="gone">
-                <brls:Box id="clearButton" width="104" height="72" axis="column" justifyContent="center"
-                    alignItems="center" cornerRadius="10" borderThickness="1.5">
-                    <brls:Label id="clearIcon" width="auto" height="auto" fontSize="24" />
-                    <brls:Label id="clearLabel" width="auto" height="auto" fontSize="16" />
+                <brls:Box id="clearButton" width="48" height="48" axis="column" justifyContent="center"
+                    alignItems="center" cornerRadius="24">
+                    <brls:Label id="clearIcon" width="auto" height="auto" fontSize="26" />
                 </brls:Box>
             </brls:Box>
-            <brls:Box id="penTarget" positionType="absolute" positionRight="0" positionTop="0" width="152"
+            <brls:Box id="penTarget" positionType="absolute" positionRight="24" positionTop="0" width="112"
                 height="100" axis="column" justifyContent="center" alignItems="center">
-                <brls:Box id="penButton" width="104" height="72" axis="column" justifyContent="center"
-                    alignItems="center" cornerRadius="10" borderThickness="1.5">
-                    <brls:Label id="penIcon" width="auto" height="auto" fontSize="24" />
-                    <brls:Label id="penLabel" width="auto" height="auto" fontSize="16" />
+                <brls:Box id="penButton" width="48" height="48" axis="column" justifyContent="center"
+                    alignItems="center" cornerRadius="24">
+                    <brls:Label id="penIcon" width="auto" height="auto" fontSize="26" />
                 </brls:Box>
             </brls:Box>
 
