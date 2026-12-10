@@ -248,6 +248,9 @@ void ReviewerActivity::onContentAvailable()
 {
     frame->setTitle(deckName);
     app::hideStatus(frame); // no + to quit while studying (B goes back to the decks)
+    // The card's own edge separates it from the header: no rule above it.
+    if (auto* header = frame->getView("brls/applet_frame/header"))
+        header->setLineBottom(0);
     // No footer, to give the card the room: the button hints go on the right
     // of the header, beside the deck name (tappable, as in the footer).
     if (auto* hintBox = dynamic_cast<brls::Box*>(frame->getView("brls/applet_frame/hint_box")))
