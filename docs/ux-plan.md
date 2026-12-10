@@ -95,7 +95,8 @@ they read on every scenery.
   answer timer when the deck's options show it, and ★ when marked. A flag is a
   band of its colour along the card's top edge. The whiteboard pen (handheld)
   is a grey outlined pill over the card's bottom-right corner, where the
-  right thumb is and cards seldom have text, with a 64 px tall tap target.
+  right thumb is and cards seldom have text, with a 64 px tall tap target;
+  off until Settings › Study turns it on.
 - **Card menu** (hold Y): a bottom-sheet list: flag (seven
   colours), mark, bury card/note, suspend card/note, forget, set due date
   (`0` = today, `3-7` = a random range, as in Anki), card info, previous
