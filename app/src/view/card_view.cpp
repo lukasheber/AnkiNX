@@ -1813,7 +1813,11 @@ float CardView::maxScroll() const
 {
     if (!document)
         return 0;
-    return std::max(0.0f, (float)document->height() * scale() - viewHeight);
+    float height = (float)document->height() * scale();
+    // (text into the inset: enough scroll to lift it out)
+    if (height > viewHeight - bottomInset)
+        height += bottomInset;
+    return std::max(0.0f, height - viewHeight);
 }
 
 void CardView::scrollBy(float dy) { scroll = std::clamp(scroll + dy, 0.0f, maxScroll()); }
@@ -2267,12 +2271,15 @@ void CardView::draw(NVGcontext* vg, float x, float y, float width, float height,
     nvgRestore(vg);
     drawWhiteboard(vg, x, y);
 
-    // Scroll indicator when the card is taller than the screen.
-    float total = (float)document->height() * scale();
-    if (total > height + 1)
+    // Scroll indicator when the card scrolls: between the rounded corners,
+    // and above what is drawn over the bottom (the Draw button).
+    if (float range = maxScroll(); range > 1)
     {
-        float barH = std::max(40.0f, height * height / total);
-        float barY = y + (height - barH) * (scroll / maxScroll());
+        float top    = y + std::max(corner, 4.0f);
+        float bottom = y + height - (bottomInset > 0 ? bottomInset : std::max(corner, 4.0f));
+        float track  = bottom - top;
+        float barH   = std::max(40.0f, track * height / (height + range));
+        float barY   = top + (track - barH) * (scroll / range);
         nvgBeginPath(vg);
         nvgRoundedRect(vg, x + width - 6, barY, 4, barH, 2);
         nvgFillColor(vg, nvgRGBA(128, 128, 128, 160));

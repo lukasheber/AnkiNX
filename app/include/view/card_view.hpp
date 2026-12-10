@@ -127,6 +127,9 @@ class CardView : public brls::View
         bandColor     = color;
         bandThickness = thickness;
     }
+    // Room kept free at the bottom, under something drawn over the card (the
+    // Draw button): a card whose text reaches it scrolls that much further.
+    void setBottomInset(float inset) { bottomInset = inset; }
 
     void scrollBy(float dy);
     void setZoom(float zoom);
@@ -180,6 +183,7 @@ class CardView : public brls::View
     float outlineThickness = 0;
     NVGcolor bandColor     = nvgRGBA(0, 0, 0, 0);
     float bandThickness    = 0;
+    float bottomInset      = 0;
     void drawCorners(NVGcontext* vg, float x, float y, float width, float height);
     // Strokes in view coordinates (the drawing stays put when the card scrolls).
     std::vector<std::vector<brls::Point>> strokes;

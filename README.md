@@ -59,7 +59,7 @@ computer and the other way round.
     </td>
     <td valign="top">
       <h3>🎮 Made for the Switch</h3>
-      Answer with the shoulder buttons, play with one Joy-Con held sideways, rebind buttons, use touch and swipes in handheld mode, type answers on a keyboard under your thumbs (romaji to hiragana for Japanese readings), scribble on the whiteboard, and get larger text on a TV.
+      Answer with the shoulder buttons, play with one Joy-Con held sideways, rebind buttons, use touch and swipes in handheld mode, type answers on a keyboard under your thumbs (romaji to hiragana for Japanese readings), scribble on the whiteboard (turned on in Settings › Study), and get larger text on a TV.
     </td>
   </tr>
   <tr>

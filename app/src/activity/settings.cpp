@@ -629,9 +629,9 @@ brls::View* SettingsActivity::studyTab()
     scripts->init("ankinx/settings/card_scripts"_i18n, settings::cardScripts(),
                   [](bool on) { settings::setCardScripts(on); });
     box->addView(scripts);
-    // The whiteboard's Draw pill over the card (handheld), on by default.
+    // The whiteboard's Draw pill over the card (handheld), off by default.
     auto* drawButton = new brls::BooleanCell();
-    drawButton->init("ankinx/settings/draw_button"_i18n, settings::get("draw_button") != false,
+    drawButton->init("ankinx/settings/draw_button"_i18n, settings::get("draw_button") == true,
                      [](bool on) { settings::set("draw_button", on); });
     box->addView(drawButton);
 
