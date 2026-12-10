@@ -8,6 +8,49 @@ features are still arriving). The version lives in `VERSION`: the `.nro`
 How to release: update `VERSION` and the crate version, add a section here,
 build, then commit and tag (`git tag v0.2.0`).
 
+## 0.13.4-fsrs7 (2026-12-10, experimental)
+
+0.12.6's dependable start, larger heatmap and fewer sync messages, in the
+FSRS-7 edition.
+
+### Changed
+
+- **A larger heatmap.** In **Statistics**, Memory Forest's heatmap uses
+  the screen's whole width, at about twice its earlier size.
+- **Fewer media messages.** "Media sync complete" shows only when files
+  were downloaded, uploaded or deleted. Media sync errors are still
+  reported.
+
+### Fixed
+
+- **The deck list is ready when the loading screen closes.** With a slow
+  opening sync, the loading screen could close before the list had
+  loaded, and the list then appeared on its own. The list now loads
+  before the sync starts.
+- **Deck overview buttons appear together.** **Custom study** and
+  **Options** no longer show up after the other buttons.
+
+## 0.12.6 (2026-12-10)
+
+A dependable start, a larger heatmap and fewer sync messages.
+
+### Changed
+
+- **A larger heatmap.** In **Statistics**, Memory Forest's heatmap uses
+  the screen's whole width, at about twice its earlier size.
+- **Fewer media messages.** "Media sync complete" shows only when files
+  were downloaded, uploaded or deleted. Media sync errors are still
+  reported.
+
+### Fixed
+
+- **The deck list is ready when the loading screen closes.** With a slow
+  opening sync, the loading screen could close before the list had
+  loaded, and the list then appeared on its own. The list now loads
+  before the sync starts.
+- **Deck overview buttons appear together.** **Custom study** and
+  **Options** no longer show up after the other buttons.
+
 ## 0.13.3-fsrs7 (2026-12-08, experimental)
 
 0.12.5's smoother start and easier-to-read deck lists, in the FSRS-7
