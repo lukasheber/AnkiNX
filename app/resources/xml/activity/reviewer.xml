@@ -30,9 +30,9 @@
                 width="auto"
                 height="auto"
                 grow="1.0" />
-            <!-- Whiteboard hint, a toast over the top of the card (away
-                 from the Draw and Clear buttons at the bottom) -->
-            <brls:Box id="drawHint" positionType="absolute" positionLeft="0" positionRight="0" positionTop="18"
+            <!-- Whiteboard hint, a toast over the bottom of the card, where
+                 text seldom is, just above the Draw and Clear buttons -->
+            <brls:Box id="drawHint" positionType="absolute" positionLeft="0" positionRight="0" positionBottom="58"
                 width="auto" height="auto" axis="row" justifyContent="center" visibility="gone">
                 <brls:Box width="auto" height="auto" paddingTop="10" paddingBottom="10" paddingLeft="20"
                     paddingRight="20" cornerRadius="20" backgroundColor="#2b2b2be6">
