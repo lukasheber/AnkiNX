@@ -336,9 +336,13 @@ void DeckPickerActivity::onContentAvailable()
             return;
         heldWorking = !text.empty();
         splashText->setText(heldWorking ? text : "ankinx/decks/loading"_i18n);
-        // Done: the list as the sync left it.
+        // Done: the list as the sync left it, and the splash waits for it
+        // (a list from before the sync would change under the user's eyes).
         if (!heldWorking)
+        {
             refresh();
+            refreshAwaited = refreshesStarted;
+        }
     });
     brls::sync([this] {
         if (splash)
@@ -486,7 +490,8 @@ void DeckPickerActivity::openCollection()
 
 void DeckPickerActivity::refresh()
 {
-    brls::async([this] {
+    int number = ++refreshesStarted;
+    brls::async([this, number] {
         try
         {
             anki::json tree = anki::call("deck_tree");
@@ -504,7 +509,11 @@ void DeckPickerActivity::refresh()
             int streak          = tree.value("streak", 0);
             bool streakCapped   = tree.value("streak_capped", false);
             float pace          = tree.value("secs_per_card", 0.0f);
-            brls::sync([this, list, pending, studied, streak, streakCapped, pace] {
+            brls::sync([this, number, list, pending, studied, streak, streakCapped, pace] {
+                // (an older refresh that ends after a newer one: its counts are stale)
+                if (number < refreshShown)
+                    return;
+                refreshShown = number;
                 entries     = list;
                 secsPerCard = pace;
                 studiedToday->setText(studied.empty() ? "ankinx/decks/none_studied"_i18n : studied);
@@ -793,7 +802,7 @@ void DeckPickerActivity::showMessage(const std::string& text)
 // new leaves the scene as it is), behind the list, with its tree count.
 void DeckPickerActivity::revealWhenReady()
 {
-    if (listShown && !heldWorking && (!forestShown || forestDrawn || forestWaitOver))
+    if (listShown && !heldWorking && refreshShown >= refreshAwaited && (!forestShown || forestDrawn || forestWaitOver))
         reveal();
 }
 

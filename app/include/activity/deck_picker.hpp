@@ -114,6 +114,11 @@ class DeckPickerActivity : public brls::Activity
     bool forestWaitOver      = false;
     // (the opening sync, under the splash)
     bool heldWorking         = false;
+    // Refreshes started and the newest one shown; the one the splash waits
+    // for (the list as the opening sync left it, not an older one).
+    int refreshesStarted     = 0;
+    int refreshShown         = 0;
+    int refreshAwaited       = 0;
     void revealWhenReady();
     void reveal();
     void growForest();

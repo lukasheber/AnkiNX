@@ -264,6 +264,8 @@ struct MediaSync {
 struct SharedProgress {
     attach: Box<dyn Fn(&mut CollectionBuilder) + Send + Sync>,
     read: Box<dyn Fn() -> String + Send + Sync>,
+    /// Forget the last progress (a new media sync starts from nothing).
+    clear: Box<dyn Fn() + Send + Sync>,
 }
 
 impl SharedProgress {
@@ -273,11 +275,17 @@ impl SharedProgress {
         let attach = Box::new(move |builder: &mut CollectionBuilder| {
             builder.set_shared_progress_state(shared.clone());
         });
+        let cleared = state.clone();
+        let clear = Box::new(move || {
+            if let Ok(mut guard) = cleared.lock() {
+                guard.last_progress = None;
+            }
+        });
         let read = Box::new(move || match state.lock() {
             Ok(guard) => format!("{:?}", guard.last_progress),
             Err(_) => String::new(),
         });
-        SharedProgress { attach, read }
+        SharedProgress { attach, read, clear }
     }
 
     /// The media sync's (downloaded files, downloaded deletions), if it is
@@ -285,6 +293,19 @@ impl SharedProgress {
     fn media_downloads(&self) -> Option<(i64, i64)> {
         media_downloads(&(self.read)())
     }
+
+    /// Files and deletions the media sync moved either way, if it is what
+    /// reported last.
+    fn media_transfers(&self) -> Option<i64> {
+        media_transfers(&(self.read)())
+    }
+}
+
+/// A number in Anki's Debug form of a progress: `name: 12`.
+fn debug_field(debug: &str, name: &str) -> Option<i64> {
+    let rest = &debug[debug.find(&format!("{name}: "))? + name.len() + 2..];
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    digits.parse().ok()
 }
 
 /// Reads `Some(MediaSync(MediaSyncProgress { .., downloaded_files: 12,
@@ -293,12 +314,19 @@ fn media_downloads(debug: &str) -> Option<(i64, i64)> {
     if !debug.starts_with("Some(MediaSync(") {
         return None;
     }
-    let field = |name: &str| -> Option<i64> {
-        let rest = &debug[debug.find(&format!("{name}: "))? + name.len() + 2..];
-        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
-        digits.parse().ok()
-    };
-    Some((field("downloaded_files")?, field("downloaded_deletions")?))
+    Some((debug_field(debug, "downloaded_files")?, debug_field(debug, "downloaded_deletions")?))
+}
+
+/// Downloads, deletions and uploads of a media sync's progress, together.
+/// Anki records them unthrottled, so the last progress has the final counts.
+fn media_transfers(debug: &str) -> Option<i64> {
+    if !debug.starts_with("Some(MediaSync(") {
+        return None;
+    }
+    ["downloaded_files", "downloaded_deletions", "uploaded_files", "uploaded_deletions"]
+        .iter()
+        .map(|name| debug_field(debug, name))
+        .sum()
 }
 
 /// Ask AnkiWeb where its media history ends (the media sync's first
@@ -348,6 +376,8 @@ struct State {
     progress: SharedProgress,
     /// Error from the last finished media sync, reported once.
     media_error: Option<String>,
+    /// Whether the last finished media sync moved any file, reported once.
+    media_changed: bool,
     /// Typesets card maths; created when first needed (see math.rs).
     math: Option<crate::math::MathRenderer>,
     /// Streak and pace for the deck list, computed once per Anki day.
@@ -612,6 +642,7 @@ fn init(slot: &mut Option<State>, args: &Value) -> ApiResult {
         media_sync: None,
         progress: SharedProgress::new(),
         media_error: None,
+        media_changed: false,
         math: None,
         daily: None,
         forest: None,
@@ -1071,6 +1102,7 @@ impl State {
         self.profiles.current = id.to_string();
         self.synced = false;
         self.media_error = None;
+        self.media_changed = false;
         Ok(())
     }
 
@@ -2169,6 +2201,8 @@ impl State {
         let col = self.col()?;
         let manager = col.media().map_err(|e| ApiError::anki(e, &tr))?;
         let progress = col.new_progress_handler();
+        // (not the last sync's counts: this one may move nothing, and report nothing)
+        (self.progress.clear)();
         let (abort, registration) = AbortHandle::new_pair();
         let handle = self.runtime.handle().clone();
         let client = self.client.clone();
@@ -2205,7 +2239,10 @@ impl State {
     fn collect_media_sync(&mut self) {
         if self.media_sync.as_ref().is_some_and(|m| m.task.is_finished()) {
             let sync = self.media_sync.take().unwrap();
-            self.media_error = match sync.task.join() {
+            let joined = sync.task.join();
+            // (unknown, another operation having reported since: nothing to say)
+            self.media_changed = matches!(joined, Ok(Ok(()))) && self.progress.media_transfers().unwrap_or(0) > 0;
+            self.media_error = match joined {
                 Ok(Ok(())) | Ok(Err(AnkiError::Interrupted)) => None,
                 Ok(Err(e)) => Some(e.message(&self.tr)),
                 Err(_) => Some("media sync crashed".into()),
@@ -2395,6 +2432,8 @@ impl State {
         Ok(json!({
             "active": self.media_sync.is_some(),
             "error": self.media_error.take(),
+            // Files came or went: worth a notice (most syncs move none).
+            "changed": std::mem::take(&mut self.media_changed),
         }))
     }
 
@@ -2871,6 +2910,10 @@ mod test {
         assert_eq!(media_downloads("None"), None);
         // And the collection's shared state starts empty.
         assert_eq!(SharedProgress::new().media_downloads(), None);
+        assert_eq!(media_transfers(&format!("Some(MediaSync({progress:?}))")), Some(11240));
+        let nothing = MediaSyncProgress { checked: 40, ..Default::default() };
+        assert_eq!(media_transfers(&format!("Some(MediaSync({nothing:?}))")), Some(0));
+        assert_eq!(media_transfers("None"), None);
     }
 
     #[test]
