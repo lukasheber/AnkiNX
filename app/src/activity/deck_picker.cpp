@@ -665,7 +665,8 @@ void DeckPickerActivity::watchRwkv()
 
 void DeckPickerActivity::pollRwkv()
 {
-    brls::delay(2000, [this] {
+    // (often while it loads: the counts change once it's ready)
+    brls::delay(rwkvLoading ? 500 : 2000, [this] {
         brls::async([this] {
             anki::json status;
             try
@@ -678,10 +679,14 @@ void DeckPickerActivity::pollRwkv()
             }
             brls::sync([this, status] {
                 std::string state = status.value("state", "");
+                rwkvLoading = state == "loading";
                 if (state == "loading")
                 {
-                    brls::Logger::info("RWKV: loading, {} of {} reviews replayed", status.value("done", 0),
-                                       status.value("total", 0));
+                    // (logged every 2 s, as before the faster polling)
+                    static int polls = 0;
+                    if (polls++ % 4 == 0)
+                        brls::Logger::info("RWKV: loading, {} of {} reviews replayed", status.value("done", 0),
+                                           status.value("total", 0));
                     pollRwkv();
                     return;
                 }

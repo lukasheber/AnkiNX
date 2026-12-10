@@ -148,6 +148,7 @@ class DeckPickerActivity : public brls::Activity
     // open (presets set to RWKV in Anki desktop): followed here, logged, and
     // the counts refreshed once it's ready (RWKV-Instant picks the reviews).
     bool rwkvWatching = false;
+    bool rwkvLoading  = false;
     void watchRwkv();
     void pollRwkv();
 };

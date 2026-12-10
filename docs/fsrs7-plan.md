@@ -187,7 +187,7 @@ only. Don't propose it again without a much faster engine.
 - The opening splash does **not** wait for RWKV: it waits for the deck list
   (loaded before the opening sync starts, so it is there whatever the sync
   takes), the sync and the forest, 10 s at most. RWKV replays in the
-  background; the deck picker polls `rwkv_status` every 2 s (progress in
+  background; the deck picker polls `rwkv_status` every 0.5 s while it loads (progress in
   the log) and refreshes the list when ready, so the counts can change
   once after the splash (the user is fine with that: what must not happen
   is the table itself coming in after it). From the state file the model
