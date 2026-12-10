@@ -159,7 +159,8 @@ void DeckOverviewActivity::openCustomStudy()
                                 default: break;
                             }
                         });
-                    });
+                    },
+                    -1); // (choices, none current: none ticked)
                 brls::Application::pushActivity(new brls::Activity(app::withoutStatus(dropdown)));
             });
         }
@@ -199,10 +200,10 @@ void DeckOverviewActivity::chooseCram(const anki::json& defaults)
                     if (*token)
                         askNumber(t("cram_prompt"), 100, KINDS[state], include);
                 });
-            });
+            }, -1);
             brls::Application::pushActivity(new brls::Activity(app::withoutStatus(tagMenu)));
         });
-    });
+    }, -1); // (choices, none current: none ticked)
     brls::Application::pushActivity(new brls::Activity(app::withoutStatus(dropdown)));
 }
 
@@ -285,9 +286,10 @@ void DeckOverviewActivity::load()
                 optionsButton->setVisibility(filtered ? brls::Visibility::GONE : brls::Visibility::VISIBLE);
                 customButton->setVisibility(filtered ? brls::Visibility::GONE : brls::Visibility::VISIBLE);
                 frame->setTitle(deckName);
-                newCount->setText(std::to_string(overview.value("new", 0)));
-                learnCount->setText(std::to_string(overview.value("learn", 0)));
-                reviewCount->setText(std::to_string(overview.value("review", 0)));
+                // (the deck list's colours, which suit the light theme too)
+                app::setCount(newCount, overview.value("new", 0), app::CountQueue::New);
+                app::setCount(learnCount, overview.value("learn", 0), app::CountQueue::Learn);
+                app::setCount(reviewCount, overview.value("review", 0), app::CountQueue::Review);
                 totalNewCount->setText(std::to_string(overview.value("total_new", 0)));
                 totalCount->setText(std::to_string(overview.value("total_cards", 0)));
                 std::string text = overview.value("description", "");

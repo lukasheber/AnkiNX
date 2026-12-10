@@ -26,22 +26,6 @@ using namespace brls::literals;
 namespace
 {
 
-// The counts' colours (Anki's blue, red and green): lighter tints on the dark
-// theme, deeper ones on the light theme, so they stand out of a picture
-// behind the list as well as the plain background.
-bool darkTheme() { return brls::Application::getThemeVariant() == brls::ThemeVariant::DARK; }
-NVGcolor colorNew() { return darkTheme() ? nvgRGB(100, 181, 246) : nvgRGB(30, 136, 229); }
-NVGcolor colorLearn() { return darkTheme() ? nvgRGB(239, 115, 115) : nvgRGB(229, 57, 53); }
-NVGcolor colorReview() { return darkTheme() ? nvgRGB(129, 199, 132) : nvgRGB(67, 160, 71); }
-// (a zero recedes, but stays legible)
-NVGcolor colorZero() { return darkTheme() ? nvgRGBA(255, 255, 255, 165) : nvgRGBA(0, 0, 0, 140); }
-
-void setCount(brls::Label* label, int count, NVGcolor color)
-{
-    label->setText(std::to_string(count));
-    label->setTextColor(count > 0 ? color : colorZero());
-}
-
 const char* ICON_SYNC     = "\xEE\x98\xA7"; // Material sync
 const char* ICON_SETTINGS = "\xEE\xA2\xB8"; // Material settings
 const char* ICON_EXIT     = "\xEE\xA1\xB9"; // Material exit_to_app
@@ -188,6 +172,7 @@ class DeckDataSource : public brls::RecyclerDataSource
         cell->setHideHighlightBackground(activity->forestOn());
         cell->onToggle   = [this, row] { activity->toggle(row); };
         cell->onOverview = [this, row] { activity->overview(row); };
+        cell->onFocused  = [this, row] { activity->rememberFocus(row); };
         return cell;
     }
 
@@ -198,6 +183,13 @@ class DeckDataSource : public brls::RecyclerDataSource
 };
 
 } // namespace
+
+void DeckCell::onFocusGained()
+{
+    brls::RecyclerCell::onFocusGained();
+    if (onFocused)
+        onFocused();
+}
 
 DeckCell::DeckCell()
 {
@@ -228,9 +220,9 @@ void DeckCell::bind(const DeckEntry& deck)
     arrow->setMarginLeft((float)(deck.level - 1) * 32.0f);
     arrow->setText(deck.hasChildren ? (deck.collapsed ? "▶" : "▼") : "");
     name->setText(deck.name);
-    setCount(newCount, deck.newCount, colorNew());
-    setCount(learnCount, deck.learnCount, colorLearn());
-    setCount(reviewCount, deck.reviewCount, colorReview());
+    app::setCount(newCount, deck.newCount, app::CountQueue::New);
+    app::setCount(learnCount, deck.learnCount, app::CountQueue::Learn);
+    app::setCount(reviewCount, deck.reviewCount, app::CountQueue::Review);
     // Y says what it would do here; greyed out on decks without subdecks.
     this->updateActionHint(brls::BUTTON_Y,
                            deck.hasChildren && !deck.collapsed ? "ankinx/decks/collapse"_i18n
@@ -265,9 +257,9 @@ void DeckPickerActivity::onContentAvailable()
             titleBox->addView(dueLabel);
         }
     }
-    colNew->setTextColor(colorNew());
-    colLearn->setTextColor(colorLearn());
-    colDue->setTextColor(colorReview());
+    colNew->setTextColor(app::countColor(app::CountQueue::New));
+    colLearn->setTextColor(app::countColor(app::CountQueue::Learn));
+    colDue->setTextColor(app::countColor(app::CountQueue::Review));
     account->setTextColor(mutedColor());
     studiedToday->setTextColor(mutedColor());
     streakLabel->setTextColor(mutedColor());
@@ -531,9 +523,9 @@ void DeckPickerActivity::refresh(std::function<void()> then)
                 updateSyncDot(pending);
                 updateDueLabel();
                 // (the theme may have changed in Settings)
-                colNew->setTextColor(colorNew());
-                colLearn->setTextColor(colorLearn());
-                colDue->setTextColor(colorReview());
+                colNew->setTextColor(app::countColor(app::CountQueue::New));
+                colLearn->setTextColor(app::countColor(app::CountQueue::Learn));
+                colDue->setTextColor(app::countColor(app::CountQueue::Review));
                 fitTable();
                 if (!listShown)
                 {

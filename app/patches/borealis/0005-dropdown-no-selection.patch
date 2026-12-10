@@ -1,0 +1,18 @@
+Dropdown: selected -1 for an action menu, with no row ticked
+
+A list of actions (AnkiNX's card menu) has no current value, but the
+dropdown ticks row `selected`, 0 by default, so the first action looked
+chosen. With -1 no row is ticked and the first one has the focus.
+
+--- a/library/lib/views/dropdown.cpp
++++ b/library/lib/views/dropdown.cpp
+@@ -117,7 +117,8 @@
+         cell->setHeight(Application::getStyle()["brls/dropdown/listItemHeight"]);
+         cell->title->setFontSize(Application::getStyle()["brls/dropdown/listItemTextSize"]);
+         return cell; });
+-    recycler->setDefaultCellFocus(IndexPath(0, selected));
++    // (selected -1: an action menu, no row ticked; the first has the focus)
++    recycler->setDefaultCellFocus(IndexPath(0, selected < 0 ? 0 : selected));
+     recycler->setDataSource(this, false);
+ 
+     Style style = Application::getStyle();

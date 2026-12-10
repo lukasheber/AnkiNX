@@ -329,7 +329,7 @@ void DeckOptionsActivity::presetActions()
                     break;
             }
         });
-    });
+    }, -1); // (actions: none ticked)
     brls::Application::pushActivity(new brls::Activity(app::withoutStatus(dropdown)));
 }
 
