@@ -300,12 +300,8 @@ void ReviewerActivity::onContentAvailable()
     markIcon->setText(ICON_STAR);
     cardView->setRoundedCorners(12);
     penIcon->setText(ICON_DRAW);
-    penLabel->setText("ankinx/review/draw"_i18n);
     clearIcon->setText(ICON_CLEAR);
-    clearLabel->setText("ankinx/review/clear_drawing"_i18n);
-    clearButton->setBorderColor(nvgRGB(140, 140, 140));
     clearIcon->setTextColor(nvgRGB(140, 140, 140));
-    clearLabel->setTextColor(nvgRGB(140, 140, 140));
     setWhiteboard(false);
     // A tap gives focus to what was tapped: hand it back to the card, whose
     // D-pad scrolling and highlight depend on it.
@@ -612,7 +608,7 @@ void ReviewerActivity::showCardState()
 }
 
 // As AnkiDroid's whiteboard: drawing over the card (touch), kept until the
-// next card. A mode, so it looks like one: Draw is filled while on and the
+// next card. A mode, so it looks like one: Draw is tinted while on and the
 // card gets a blue outline (the whole card is the canvas); the first time,
 // a notice says so.
 void ReviewerActivity::setWhiteboard(bool on)
@@ -620,15 +616,12 @@ void ReviewerActivity::setWhiteboard(bool on)
     static const NVGcolor BLUE = nvgRGB(59, 130, 246);
     static bool explained      = false;
     cardView->setWhiteboard(on);
-    // Off, an outline in grey (on light and dark themes alike), not to pull the
-    // eye from the card; on, the blue of the card's outline, tinted rather than
-    // filled: beside the answer buttons, a filled tile would read as a fifth.
+    // Off, a grey icon (on light and dark themes alike), not to pull the eye
+    // from the card or the answer buttons; on, in the blue of the card's
+    // outline, on a tint of it.
     static const NVGcolor GREY = nvgRGB(140, 140, 140);
-    penButton->setBackgroundColor(on ? nvgRGBA(59, 130, 246, 40) : nvgRGBA(0, 0, 0, 0));
-    penButton->setBorderColor(on ? BLUE : GREY);
-    penButton->setBorderThickness(on ? 2.5f : 1.5f);
+    penButton->setBackgroundColor(on ? nvgRGBA(59, 130, 246, 46) : nvgRGBA(0, 0, 0, 0));
     penIcon->setTextColor(on ? BLUE : GREY);
-    penLabel->setTextColor(on ? BLUE : GREY);
     cardView->setOutline(BLUE, on ? 3 : 0);
     clearTarget->setVisibility(on ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
     if (on && !explained)
