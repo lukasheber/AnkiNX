@@ -606,7 +606,8 @@ void ReviewerActivity::openCardMenu()
     // No auto advance under the menu (it resumes on the next side).
     ++advanceGeneration;
     std::vector<Item> items = {
-        { "ankinx/review/flag"_i18n + "  \xE2\x96\xB8", [this] { chooseFlag(); } },
+        // Material's chevron_right: the console's font has no U+25B8 (▸)
+        { "ankinx/review/flag"_i18n + "  \xEE\x97\x8C", [this] { chooseFlag(); } },
         { card.value("marked", false) ? "ankinx/review/unmark"_i18n : "ankinx/review/mark"_i18n,
           [this] { cardAction("toggle_mark", anki::json::object(), ""); } },
         { "ankinx/review/bury_card"_i18n,
