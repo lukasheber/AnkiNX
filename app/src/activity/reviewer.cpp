@@ -266,18 +266,23 @@ void ReviewerActivity::onContentAvailable()
         if (auto* title = dynamic_cast<brls::Label*>(frame->getView("brls/applet_frame/title_label")))
         {
             title->setSingleLine(true);
-            title->setShrink(1);
             if (auto* titleBox = dynamic_cast<brls::Box*>(title->getParent()))
             {
                 titleBox->setShrink(1);
                 titleBox->setMarginRight(24);
-                // The counts, timer, flag and mark follow the deck name, so the
-                // card starts right under the header.
-                titleBox->setAlignItems(brls::AlignItems::CENTER);
+                // A second, smaller line under the deck name, as on the deck
+                // list: the counts, timer, flag and mark, always in the same
+                // place whatever the name's length. The card starts right
+                // under the header.
+                titleBox->setAxis(brls::Axis::COLUMN);
+                titleBox->setJustifyContent(brls::JustifyContent::CENTER);
+                titleBox->setAlignItems(brls::AlignItems::STRETCH);
+                titleBox->setPaddingTop(0);
+                titleBox->setPaddingBottom(0);
+                title->setMarginTop(0);
                 if (auto* holder = dynamic_cast<brls::Box*>(headerInfo->getParent()))
                     holder->removeView(headerInfo, false);
-                headerInfo->setMarginLeft(28);
-                headerInfo->setMarginTop(brls::Application::getStyle()["brls/applet_frame/header_title_top_offset"]);
+                headerInfo->setMarginTop(2);
                 headerInfo->setVisibility(brls::Visibility::VISIBLE);
                 titleBox->addView(headerInfo);
             }

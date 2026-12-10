@@ -11,16 +11,15 @@
 
         <!-- New / learning / due counts (the current card's queue is underlined),
              the answer timer (deck option) and the card's flag and mark: moved
-             into the header, beside the deck name, when the screen opens -->
-        <brls:Box id="headerInfo" width="auto" height="auto" axis="row" alignItems="center" shrink="0"
-            visibility="gone">
-            <brls:Label id="countNew" width="auto" height="auto" fontSize="22" textColor="#42a5f5" marginRight="22" />
-            <brls:Label id="countLearn" width="auto" height="auto" fontSize="22" textColor="#ef5350" marginRight="22" />
-            <brls:Label id="countReview" width="auto" height="auto" fontSize="22" textColor="#66bb6a" />
-            <brls:Label id="timerLabel" width="auto" height="auto" fontSize="22" textColor="#888888" marginLeft="28"
+             into the header, a line under the deck name, when the screen opens -->
+        <brls:Box id="headerInfo" width="auto" height="auto" axis="row" alignItems="center" visibility="gone">
+            <brls:Label id="countNew" width="auto" height="auto" fontSize="19" textColor="#42a5f5" marginRight="18" />
+            <brls:Label id="countLearn" width="auto" height="auto" fontSize="19" textColor="#ef5350" marginRight="18" />
+            <brls:Label id="countReview" width="auto" height="auto" fontSize="19" textColor="#66bb6a" />
+            <brls:Label id="timerLabel" width="auto" height="auto" fontSize="19" textColor="#888888" marginLeft="24"
                 visibility="gone" />
-            <brls:Box id="flagIcon" width="18" height="18" cornerRadius="9" marginLeft="24" visibility="gone" />
-            <brls:Label id="markIcon" width="auto" height="auto" fontSize="26" textColor="#f5b400" marginLeft="18"
+            <brls:Box id="flagIcon" width="14" height="14" cornerRadius="7" marginLeft="20" visibility="gone" />
+            <brls:Label id="markIcon" width="auto" height="auto" fontSize="21" textColor="#f5b400" marginLeft="14"
                 visibility="gone" />
         </brls:Box>
 

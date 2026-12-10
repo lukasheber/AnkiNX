@@ -79,7 +79,8 @@ they read on every scenery.
 ### Studying
 
 ```
-┌ Japanese::Kanji  3  0  12  0:12  🚩 ★    ⊖ Undo  Ⓨ Hold: card options  Ⓑ Back ┐
+┌ Japanese::Kanji                          ⊖ Undo  Ⓨ Hold: card options  Ⓑ Back ┐
+│ 3  0  12  0:12  🚩 ★                                                         │
 │                                                                   (✎ Draw)  │
 │                                     学                                      │
 │                              ─────────────────                              │
@@ -90,7 +91,8 @@ they read on every scenery.
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- Header: beside the deck name (a long one ends in "..."), the counts, the
+- Header: on a second line under the deck name (a long one ends in "..."),
+  as on the deck list, so they never move: the counts, the
   answer timer when the deck's options show it, and flag and ★ when set (the
   flag also colours the card's top edge). The whiteboard pen (handheld) is a
   grey outlined pill over the card's top-right corner.
