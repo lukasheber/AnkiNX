@@ -120,6 +120,13 @@ class CardView : public brls::View
         outlineColor     = color;
         outlineThickness = thickness;
     }
+    // A band of colour along the top edge, inside the corners (the card's
+    // flag); 0 thick for none.
+    void setTopBand(NVGcolor color, float thickness)
+    {
+        bandColor     = color;
+        bandThickness = thickness;
+    }
 
     void scrollBy(float dy);
     void setZoom(float zoom);
@@ -171,6 +178,8 @@ class CardView : public brls::View
     float corner           = 0;
     NVGcolor outlineColor  = nvgRGBA(0, 0, 0, 0);
     float outlineThickness = 0;
+    NVGcolor bandColor     = nvgRGBA(0, 0, 0, 0);
+    float bandThickness    = 0;
     void drawCorners(NVGcontext* vg, float x, float y, float width, float height);
     // Strokes in view coordinates (the drawing stays put when the card scrolls).
     std::vector<std::vector<brls::Point>> strokes;

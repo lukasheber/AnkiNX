@@ -10,25 +10,21 @@
         grow="1.0">
 
         <!-- New / learning / due counts (the current card's queue is underlined),
-             the answer timer (deck option) and the card's flag and mark: moved
-             into the header, a line under the deck name, when the screen opens -->
-        <brls:Box id="headerInfo" width="auto" height="auto" axis="row" alignItems="center" visibility="gone">
+             the answer timer (deck option) and the card's mark: moved into the
+             header, a line under the deck name, when the screen opens. The flag
+             is a band along the card's top edge (a dot here read as a count). -->
+        <brls:Box id="headerInfo" width="auto" height="22" axis="row" alignItems="center" visibility="gone">
             <brls:Label id="countNew" width="auto" height="auto" fontSize="19" textColor="#42a5f5" marginRight="18" />
             <brls:Label id="countLearn" width="auto" height="auto" fontSize="19" textColor="#ef5350" marginRight="18" />
             <brls:Label id="countReview" width="auto" height="auto" fontSize="19" textColor="#66bb6a" />
             <brls:Label id="timerLabel" width="auto" height="auto" fontSize="19" textColor="#888888" marginLeft="24"
                 visibility="gone" />
-            <brls:Box id="flagIcon" width="14" height="14" cornerRadius="7" marginLeft="20" visibility="gone" />
             <brls:Label id="markIcon" width="auto" height="auto" fontSize="21" textColor="#f5b400" marginLeft="14" marginTop="5"
                 visibility="gone" />
         </brls:Box>
 
-        <!-- A flagged card's colour along its top edge, as in AnkiDroid (along the
-             straight part, between the rounded corners) -->
-        <brls:Box id="flagBar" width="auto" height="4" marginLeft="36" marginRight="36" cornerRadius="2"
-            visibility="invisible" />
-
-        <brls:Box width="auto" height="auto" grow="1.0" axis="column" marginLeft="24" marginRight="24">
+        <brls:Box width="auto" height="auto" grow="1.0" axis="column" marginTop="4" marginLeft="24"
+            marginRight="24">
             <CardView
                 id="card"
                 width="auto"
@@ -45,18 +41,25 @@
             </brls:Box>
             <!-- Over the card's top-right corner, the whiteboard (touch): grey
                  outlined pills, a mode toggle (filled while drawing) and Clear
-                 while it is on. The card menu is Y held. -->
-            <brls:Box id="cardTools" positionType="absolute" positionTop="8" positionRight="8" width="auto"
-                height="auto" axis="row" alignItems="center">
-                <brls:Box id="clearButton" width="auto" height="34" axis="row" alignItems="center" paddingLeft="12"
-                    paddingRight="14" cornerRadius="17" borderThickness="1.5" marginRight="8" visibility="gone">
-                    <brls:Label id="clearIcon" width="auto" height="auto" fontSize="22" marginRight="6" />
-                    <brls:Label id="clearLabel" width="auto" height="auto" fontSize="18" />
+                 while it is on. The card menu is Y held. Each pill sits in a
+                 transparent target, 64 px tall, so a finger finds it. -->
+            <brls:Box id="cardTools" positionType="absolute" positionTop="0" positionRight="0" width="auto"
+                height="auto" axis="row" alignItems="flexStart">
+                <brls:Box id="clearTarget" width="auto" height="auto" paddingTop="8" paddingBottom="22"
+                    paddingLeft="16" visibility="gone">
+                    <brls:Box id="clearButton" width="auto" height="34" axis="row" alignItems="center" paddingLeft="12"
+                        paddingRight="14" cornerRadius="17" borderThickness="1.5">
+                        <brls:Label id="clearIcon" width="auto" height="auto" fontSize="22" marginRight="6" />
+                        <brls:Label id="clearLabel" width="auto" height="auto" fontSize="18" />
+                    </brls:Box>
                 </brls:Box>
-                <brls:Box id="penButton" width="auto" height="34" axis="row" alignItems="center" paddingLeft="12"
-                    paddingRight="14" cornerRadius="17" borderThickness="1.5">
-                    <brls:Label id="penIcon" width="auto" height="auto" fontSize="22" marginRight="6" />
-                    <brls:Label id="penLabel" width="auto" height="auto" fontSize="18" />
+                <brls:Box id="penTarget" width="auto" height="auto" paddingTop="8" paddingBottom="22"
+                    paddingLeft="10" paddingRight="8">
+                    <brls:Box id="penButton" width="auto" height="34" axis="row" alignItems="center" paddingLeft="12"
+                        paddingRight="14" cornerRadius="17" borderThickness="1.5">
+                        <brls:Label id="penIcon" width="auto" height="auto" fontSize="22" marginRight="6" />
+                        <brls:Label id="penLabel" width="auto" height="auto" fontSize="18" />
+                    </brls:Box>
                 </brls:Box>
             </brls:Box>
         </brls:Box>

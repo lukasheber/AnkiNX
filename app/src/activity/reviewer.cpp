@@ -283,7 +283,7 @@ void ReviewerActivity::onContentAvailable()
                 title->setFontSize(24); // the card is the focus here, not the deck
                 if (auto* holder = dynamic_cast<brls::Box*>(headerInfo->getParent()))
                     holder->removeView(headerInfo, false);
-                headerInfo->setMarginTop(9); // clear of the name's descenders (g, p, y)
+                headerInfo->setMarginTop(8); // clear of the name's descenders (g, p, y)
                 headerInfo->setVisibility(brls::Visibility::VISIBLE);
                 titleBox->addView(headerInfo);
             }
@@ -309,11 +309,11 @@ void ReviewerActivity::onContentAvailable()
     setWhiteboard(false);
     // A tap gives focus to what was tapped: hand it back to the card, whose
     // D-pad scrolling and highlight depend on it.
-    penButton->addGestureRecognizer(new brls::TapGestureRecognizer(penButton, [this] {
+    penTarget->addGestureRecognizer(new brls::TapGestureRecognizer(penTarget, [this] {
         setWhiteboard(!cardView->getWhiteboard());
         brls::Application::giveFocus(cardView);
     }));
-    clearButton->addGestureRecognizer(new brls::TapGestureRecognizer(clearButton, [this] {
+    clearTarget->addGestureRecognizer(new brls::TapGestureRecognizer(clearTarget, [this] {
         cardView->clearWhiteboard();
         brls::Application::giveFocus(cardView);
     }));
@@ -518,25 +518,20 @@ void ReviewerActivity::showQuestion()
     runCustomScheduling();
 }
 
-// Flag and mark of the shown card, in the header and as the flag bar.
+// Mark of the shown card in the header; its flag as a band along the card's
+// top edge, as AnkiDroid colours the card's top.
 void ReviewerActivity::showCardState()
 {
     bool shown = state == State::Question || state == State::Answer;
     int flag   = shown ? card.value("flag", 0) : 0;
     bool mark  = shown && card.value("marked", false);
-    flagIcon->setVisibility(flag ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
-    flagBar->setVisibility(flag ? brls::Visibility::VISIBLE : brls::Visibility::INVISIBLE);
-    if (flag)
-    {
-        flagIcon->setBackgroundColor(flagColor(flag));
-        flagBar->setBackgroundColor(flagColor(flag));
-    }
+    cardView->setTopBand(flag ? flagColor(flag) : nvgRGBA(0, 0, 0, 0), flag ? 5 : 0);
     markIcon->setVisibility(mark ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
     // The whiteboard needs the touchscreen.
     bool pen = shown && app::isHandheld();
     if (!pen && cardView->getWhiteboard())
         setWhiteboard(false);
-    penButton->setVisibility(pen ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
+    penTarget->setVisibility(pen ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
 }
 
 // As AnkiDroid's whiteboard: drawing over the card (touch), kept until the
@@ -556,7 +551,7 @@ void ReviewerActivity::setWhiteboard(bool on)
     penIcon->setTextColor(on ? nvgRGB(255, 255, 255) : GREY);
     penLabel->setTextColor(on ? nvgRGB(255, 255, 255) : GREY);
     cardView->setOutline(BLUE, on ? 3 : 0);
-    clearButton->setVisibility(on ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
+    clearTarget->setVisibility(on ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
     if (on && !explained)
     {
         explained = true;

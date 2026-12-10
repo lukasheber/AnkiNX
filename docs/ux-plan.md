@@ -80,7 +80,7 @@ they read on every scenery.
 
 ```
 ┌ Japanese::Kanji                          ⊖ Undo  Ⓨ Hold: card options  Ⓑ Back ┐
-│ 3  0  12  0:12  🚩 ★                                                         │
+│ 3  0  12  0:12  ★                                                            │
 │                                                                   (✎ Draw)  │
 │                                     学                                      │
 │                              ─────────────────                              │
@@ -93,9 +93,10 @@ they read on every scenery.
 
 - Header: on a second line under the deck name (a long one ends in "..."),
   as on the deck list, so they never move: the counts, the
-  answer timer when the deck's options show it, and flag and ★ when set (the
-  flag also colours the card's top edge). The whiteboard pen (handheld) is a
-  grey outlined pill over the card's top-right corner.
+  answer timer when the deck's options show it, and ★ when marked. A flag is a
+  band of its colour along the card's top edge. The whiteboard pen (handheld)
+  is a grey outlined pill over the card's top-right corner, with a 64 px tall
+  tap target.
 - **Card menu** (hold Y): a bottom-sheet list: flag (seven
   colours), mark, bury card/note, suspend card/note, forget, set due date
   (`0` = today, `3-7` = a random range, as in Anki), card info, previous

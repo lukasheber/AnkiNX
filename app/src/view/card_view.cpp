@@ -2262,6 +2262,17 @@ void CardView::draw(NVGcontext* vg, float x, float y, float width, float height,
 void CardView::drawCorners(NVGcontext* vg, float x, float y, float width, float height)
 {
     float r = std::min({ corner, width / 2, height / 2 });
+    if (bandThickness > 0)
+    {
+        // The card's own shape, cut to its top: the band follows the corners.
+        nvgSave(vg);
+        nvgIntersectScissor(vg, x, y, width, bandThickness);
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, x, y, width, height, r);
+        nvgFillColor(vg, bandColor);
+        nvgFill(vg);
+        nvgRestore(vg);
+    }
     if (r > 0)
     {
         // Each corner: the square minus the quarter circle, in the screen's
