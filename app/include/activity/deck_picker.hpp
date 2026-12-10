@@ -61,7 +61,8 @@ class DeckPickerActivity : public brls::Activity
 
   private:
     void openCollection();
-    void refresh();
+    // (then: once the list is on screen, or the error in its place)
+    void refresh(std::function<void()> then = nullptr);
     void sync();
     void afterSync();
     void openSettings();

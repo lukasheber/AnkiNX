@@ -470,11 +470,15 @@ void DeckPickerActivity::openCollection()
             brls::sync([this, status] {
                 ready = true;
                 enterProfile(status);
-                refresh();
-                // Bring in what was studied on other devices, as Anki desktop
-                // does on startup.
-                sync_flow::autoSync([this] { afterSync(); }, sync_flow::Mode::Automatic, true);
-                update::checkInBackground();
+                // The list first, then the opening sync: the backend answers one call at a
+                // time, so a list asked for with the sync started could wait for all of it,
+                // longer than the splash waits, and the table would come in after it.
+                refresh([this] {
+                    // Bring in what was studied on other devices, as Anki desktop
+                    // does on startup.
+                    sync_flow::autoSync([this] { afterSync(); }, sync_flow::Mode::Automatic, true);
+                    update::checkInBackground();
+                });
             });
         }
         catch (const anki::Error& e)
@@ -488,10 +492,10 @@ void DeckPickerActivity::openCollection()
     });
 }
 
-void DeckPickerActivity::refresh()
+void DeckPickerActivity::refresh(std::function<void()> then)
 {
     int number = ++refreshesStarted;
-    brls::async([this, number] {
+    brls::async([this, number, then] {
         try
         {
             anki::json tree = anki::call("deck_tree");
@@ -509,10 +513,14 @@ void DeckPickerActivity::refresh()
             int streak          = tree.value("streak", 0);
             bool streakCapped   = tree.value("streak_capped", false);
             float pace          = tree.value("secs_per_card", 0.0f);
-            brls::sync([this, number, list, pending, studied, streak, streakCapped, pace] {
+            brls::sync([this, number, then, list, pending, studied, streak, streakCapped, pace] {
+                auto done = [then] {
+                    if (then)
+                        then();
+                };
                 // (an older refresh that ends after a newer one: its counts are stale)
                 if (number < refreshShown)
-                    return;
+                    return done();
                 refreshShown = number;
                 entries     = list;
                 secsPerCard = pace;
@@ -544,7 +552,7 @@ void DeckPickerActivity::refresh()
                     // (where to copy a collection to: each profile has its folder)
                     showMessage(profile.empty() ? "ankinx/decks/empty"_i18n
                                                 : brls::getStr("ankinx/profiles/empty", profileDir));
-                    return;
+                    return done();
                 }
                 message->setVisibility(brls::Visibility::GONE);
                 decks->setVisibility(brls::Visibility::VISIBLE);
@@ -555,14 +563,17 @@ void DeckPickerActivity::refresh()
                 // (not under the splash: its highlight would draw over it)
                 if (!splash && brls::Application::getActivitiesStack().back() == this)
                     brls::Application::giveFocus(decks);
+                done();
             });
         }
         catch (const anki::Error& e)
         {
             std::string text = e.what();
-            brls::sync([this, text] {
+            brls::sync([this, text, then] {
                 showMessage(text);
                 reveal();
+                if (then)
+                    then();
             });
         }
     });
