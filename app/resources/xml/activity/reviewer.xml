@@ -30,36 +30,12 @@
                 width="auto"
                 height="auto"
                 grow="1.0" />
-            <!-- Whiteboard hint, a toast over the bottom of the card (away
-                 from the Draw and Clear buttons at the top) -->
+            <!-- Whiteboard hint, a toast over the bottom of the card -->
             <brls:Box id="drawHint" positionType="absolute" positionLeft="0" positionRight="0" positionBottom="18"
                 width="auto" height="auto" axis="row" justifyContent="center" visibility="gone">
                 <brls:Box width="auto" height="auto" paddingTop="10" paddingBottom="10" paddingLeft="20"
                     paddingRight="20" cornerRadius="20" backgroundColor="#2b2b2be6">
                     <brls:Label id="drawHintLabel" width="auto" height="auto" fontSize="19" textColor="#ffffff" />
-                </brls:Box>
-            </brls:Box>
-            <!-- Over the card's top-right corner, the whiteboard (touch): grey
-                 outlined pills, a mode toggle (filled while drawing) and Clear
-                 while it is on. The card menu is Y held. Each pill sits in a
-                 transparent target, 64 px tall, so a finger finds it. -->
-            <brls:Box id="cardTools" positionType="absolute" positionTop="0" positionRight="0" width="auto"
-                height="auto" axis="row" alignItems="flexStart">
-                <brls:Box id="clearTarget" width="auto" height="auto" paddingTop="8" paddingBottom="22"
-                    paddingLeft="16" visibility="gone">
-                    <brls:Box id="clearButton" width="auto" height="34" axis="row" alignItems="center" paddingLeft="12"
-                        paddingRight="14" cornerRadius="17" borderThickness="1.5">
-                        <brls:Label id="clearIcon" width="auto" height="auto" fontSize="22" marginRight="6" />
-                        <brls:Label id="clearLabel" width="auto" height="auto" fontSize="18" />
-                    </brls:Box>
-                </brls:Box>
-                <brls:Box id="penTarget" width="auto" height="auto" paddingTop="8" paddingBottom="22"
-                    paddingLeft="10" paddingRight="8">
-                    <brls:Box id="penButton" width="auto" height="34" axis="row" alignItems="center" paddingLeft="12"
-                        paddingRight="14" cornerRadius="17" borderThickness="1.5">
-                        <brls:Label id="penIcon" width="auto" height="auto" fontSize="22" marginRight="6" />
-                        <brls:Label id="penLabel" width="auto" height="auto" fontSize="18" />
-                    </brls:Box>
                 </brls:Box>
             </brls:Box>
         </brls:Box>
@@ -70,6 +46,28 @@
             axis="row"
             justifyContent="center"
             alignItems="center">
+
+            <!-- The whiteboard (touch): Clear at the left edge while drawing,
+                 Draw at the right, where the thumbs are while holding the
+                 console, and off the card's text. Tiles as tall as the buttons
+                 beside them, outlined in grey; Draw is filled while drawing.
+                 Each is under a corner of the card, in line with its edge. -->
+            <brls:Box id="clearTarget" positionType="absolute" positionLeft="0" positionTop="0" width="152"
+                height="100" axis="column" justifyContent="center" alignItems="center" visibility="gone">
+                <brls:Box id="clearButton" width="104" height="72" axis="column" justifyContent="center"
+                    alignItems="center" cornerRadius="10" borderThickness="1.5">
+                    <brls:Label id="clearIcon" width="auto" height="auto" fontSize="24" />
+                    <brls:Label id="clearLabel" width="auto" height="auto" fontSize="16" />
+                </brls:Box>
+            </brls:Box>
+            <brls:Box id="penTarget" positionType="absolute" positionRight="0" positionTop="0" width="152"
+                height="100" axis="column" justifyContent="center" alignItems="center">
+                <brls:Box id="penButton" width="104" height="72" axis="column" justifyContent="center"
+                    alignItems="center" cornerRadius="10" borderThickness="1.5">
+                    <brls:Label id="penIcon" width="auto" height="auto" fontSize="24" />
+                    <brls:Label id="penLabel" width="auto" height="auto" fontSize="16" />
+                </brls:Box>
+            </brls:Box>
 
             <brls:Box
                 id="showAnswer"

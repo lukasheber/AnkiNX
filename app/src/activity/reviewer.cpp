@@ -620,13 +620,15 @@ void ReviewerActivity::setWhiteboard(bool on)
     static const NVGcolor BLUE = nvgRGB(59, 130, 246);
     static bool explained      = false;
     cardView->setWhiteboard(on);
-    // Off, an outline in grey (on light and dark cards alike), not to pull the
-    // eye from the card; on, filled.
+    // Off, an outline in grey (on light and dark themes alike), not to pull the
+    // eye from the card; on, the blue of the card's outline, tinted rather than
+    // filled: beside the answer buttons, a filled tile would read as a fifth.
     static const NVGcolor GREY = nvgRGB(140, 140, 140);
-    penButton->setBackgroundColor(on ? BLUE : nvgRGBA(0, 0, 0, 0));
+    penButton->setBackgroundColor(on ? nvgRGBA(59, 130, 246, 40) : nvgRGBA(0, 0, 0, 0));
     penButton->setBorderColor(on ? BLUE : GREY);
-    penIcon->setTextColor(on ? nvgRGB(255, 255, 255) : GREY);
-    penLabel->setTextColor(on ? nvgRGB(255, 255, 255) : GREY);
+    penButton->setBorderThickness(on ? 2.5f : 1.5f);
+    penIcon->setTextColor(on ? BLUE : GREY);
+    penLabel->setTextColor(on ? BLUE : GREY);
     cardView->setOutline(BLUE, on ? 3 : 0);
     clearTarget->setVisibility(on ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
     if (on && !explained)
