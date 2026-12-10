@@ -29,8 +29,9 @@ bool nightMode() { return brls::Application::getThemeVariant() == brls::ThemeVar
 
 } // namespace
 
-DeckOverviewActivity::DeckOverviewActivity(int64_t deckId)
+DeckOverviewActivity::DeckOverviewActivity(int64_t deckId, bool filtered)
     : deckId(deckId)
+    , filtered(filtered)
 {
 }
 
@@ -53,6 +54,10 @@ void DeckOverviewActivity::onContentAvailable()
         label->setTextColor(muted);
     for (brls::Box* button : std::initializer_list<brls::Box*> { customButton, optionsButton, browseButton, statsButton })
         button->setBorderColor(night ? nvgRGB(120, 120, 120) : nvgRGB(160, 160, 160));
+    // In the first frame with the others, not once the deck has loaded (filtered decks have
+    // neither: the deck list said which this is).
+    optionsButton->setVisibility(filtered ? brls::Visibility::GONE : brls::Visibility::VISIBLE);
+    customButton->setVisibility(filtered ? brls::Visibility::GONE : brls::Visibility::VISIBLE);
     newCaption->setText("ankinx/overview/new"_i18n);
     learnCaption->setText("ankinx/overview/learning"_i18n);
     reviewCaption->setText("ankinx/overview/to_review"_i18n);

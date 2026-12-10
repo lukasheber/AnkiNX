@@ -191,8 +191,9 @@ void StatsView::draw(NVGcontext* vg, float x, float y, float width, float height
     float top = y + 80, h = height - 90, left = x + 40, w = width - 80;
     if (current() == Panel::Forest)
     {
+        // (the screen's whole width, nearly: its ten months then fit at twice their size)
         if (forest)
-            forest->draw(vg, left, top, w, h);
+            forest->draw(vg, x + 12, top, width - 24, h);
         return;
     }
     if (data.is_null())

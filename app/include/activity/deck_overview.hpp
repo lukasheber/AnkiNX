@@ -14,7 +14,8 @@
 class DeckOverviewActivity : public brls::Activity
 {
   public:
-    explicit DeckOverviewActivity(int64_t deckId);
+    // (filtered: known from the deck list, so its buttons are right from the start)
+    DeckOverviewActivity(int64_t deckId, bool filtered);
     ~DeckOverviewActivity() override;
 
     CONTENT_FROM_XML_RES("activity/deck_overview.xml");

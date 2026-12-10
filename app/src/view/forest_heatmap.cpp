@@ -261,7 +261,10 @@ void ForestHeatmap::draw(NVGcontext* vg, float x, float y, float width, float he
     // whole pixels: the add-on's tiles are pixel art
     // (the year's: the whole height, its streaks' lengths under it, no tooltip)
     float share = year ? 1.0f : SHARE, under = year ? 24.0f : 0.0f;
-    k  = std::max(1.0f, std::floor(std::min((width - DAYS_ROOM) / W, (height * share - MONTHS_ROOM - under) / H)));
+    float fit = std::min((width - DAYS_ROOM) / W, (height * share - MONTHS_ROOM - under) / H);
+    // Whole steps keep the tiles even; short of twice the size, the statistics' heatmap
+    // takes the room it has rather than drop back to its pixels' own size.
+    k = fit >= 2 || year ? std::max(1.0f, std::floor(fit)) : std::max(1.0f, fit);
     ox = x + DAYS_ROOM + std::floor((width - DAYS_ROOM - W * k) / 2);
     oy = y + MONTHS_ROOM;
     nvgSave(vg);
