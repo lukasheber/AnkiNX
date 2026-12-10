@@ -79,6 +79,10 @@ shot 02_question
 press Return            # show answer
 shot 03_answer
 press Escape            # back to the deck list
+goto_deck 1             # Fonts: card fonts, bundled serif faces, the system font's bold
+press Return 3
+shot 15_fonts
+press Escape
 goto_deck 2             # Geography (rows: Biology, Fonts, Geography, Japanese, Furigana, Kanji, Vocabulary, Maths, Media, ...)
 press Return 3
 shot 04_question_geo

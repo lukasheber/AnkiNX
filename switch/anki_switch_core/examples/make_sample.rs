@@ -153,7 +153,9 @@ fn main() {
             "", "", "B", "Canberra was purpose-built as a compromise between Sydney and Melbourne."],
     );
     // Card fonts from the media folder via @font-face (app/preview.sh copies
-    // the font files); the Japanese falls back to the system font.
+    // the font files); the Japanese falls back to the system font, or to BIZ
+    // UDPGothic Bold in bold. Then the bundled serif faces and the system
+    // font's bold (Korean: still overstruck).
     add(
         "Fonts",
         &basic,
@@ -162,7 +164,9 @@ fn main() {
              url(\"_cardmono.ttf\"); } @font-face { font-family: 'Card Mono'; font-weight: bold; \
              src: url(_cardmono-bold.ttf); }</style>\
              <div style=\"font-family: 'Card Mono', monospace\">A monospaced card font, <b>its bold face</b>, \
-             and 日本語 from the system font.</div>",
+             and 日本語 from the system font; <b>bold 日本語</b> in BIZ UDPGothic Bold.</div><hr>\
+             <div style=\"font-family: serif\">Serif: <b>bold</b>, <i>italic</i>, <b><i>both</i></b>.</div>\
+             <div>System font: <b>bold 太字</b>, <i>italic</i>, <b>한국어 漢字</b>.</div>",
             "Loaded from the media folder",
         ],
     );
