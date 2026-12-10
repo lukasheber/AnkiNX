@@ -170,8 +170,6 @@ class ReviewerActivity : public brls::Activity
     BRLS_BIND(brls::Label, countReview, "countReview");
     BRLS_BIND(brls::Box, flagIcon, "flagIcon");
     BRLS_BIND(brls::Label, markIcon, "markIcon");
-    BRLS_BIND(brls::Label, menuIcon, "menuIcon");
-    BRLS_BIND(brls::Box, menuButton, "menuButton");
     BRLS_BIND(brls::Box, flagBar, "flagBar");
     BRLS_BIND(brls::Label, timerLabel, "timerLabel");
     BRLS_BIND(brls::Box, penButton, "penButton");

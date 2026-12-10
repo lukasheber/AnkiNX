@@ -51,7 +51,6 @@ const char* EASE_KEYS[4]   = { "ankinx/review/again", "ankinx/review/hard", "ank
 // Material icons (resources/material): star, more_horiz. (The flag is a
 // coloured dot: Material's flag codepoint is taken by the Switch symbol font.)
 const char* ICON_STAR = "\xEE\xA0\xB8";
-const char* ICON_MORE   = "\xEE\x97\x93";
 // brush, not gesture (U+E155): the Switch font has its own glyphs there.
 const char* ICON_DRAW   = "\xEE\x8E\xAE"; // brush: drawing (whiteboard)
 const char* ICON_CLEAR  = "\xEE\x94\xBC"; // layers_clear: clear the drawing
@@ -290,12 +289,13 @@ void ReviewerActivity::onContentAvailable()
     }
     showAnswerBox->addGestureRecognizer(new brls::TapGestureRecognizer(showAnswerBox, [this] { showAnswer(); }));
     markIcon->setText(ICON_STAR);
-    menuIcon->setText(ICON_MORE);
     penIcon->setText(ICON_DRAW);
     penLabel->setText("ankinx/review/draw"_i18n);
     clearIcon->setText(ICON_CLEAR);
     clearLabel->setText("ankinx/review/clear_drawing"_i18n);
     clearButton->setBorderColor(nvgRGB(140, 140, 140));
+    clearIcon->setTextColor(nvgRGB(140, 140, 140));
+    clearLabel->setTextColor(nvgRGB(140, 140, 140));
     setWhiteboard(false);
     // A tap gives focus to what was tapped: hand it back to the card, whose
     // D-pad scrolling and highlight depend on it.
@@ -306,10 +306,6 @@ void ReviewerActivity::onContentAvailable()
     clearButton->addGestureRecognizer(new brls::TapGestureRecognizer(clearButton, [this] {
         cardView->clearWhiteboard();
         brls::Application::giveFocus(cardView);
-    }));
-    menuButton->addGestureRecognizer(new brls::TapGestureRecognizer(menuButton, [this] {
-        if (menuAvailable())
-            openCardMenu();
     }));
 
     // A tap on the question shows the answer. On the answer, Settings > Study
@@ -531,7 +527,6 @@ void ReviewerActivity::showCardState()
     if (!pen && cardView->getWhiteboard())
         setWhiteboard(false);
     penButton->setVisibility(pen ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
-    menuButton->setVisibility(shown ? brls::Visibility::VISIBLE : brls::Visibility::INVISIBLE);
 }
 
 // As AnkiDroid's whiteboard: drawing over the card (touch), kept until the
@@ -543,8 +538,13 @@ void ReviewerActivity::setWhiteboard(bool on)
     static const NVGcolor BLUE = nvgRGB(59, 130, 246);
     static bool explained      = false;
     cardView->setWhiteboard(on);
-    penButton->setBackgroundColor(on ? BLUE : nvgRGBA(43, 43, 43, 230)); // as Clear and ⋯, readable over the card
-    penButton->setBorderColor(on ? BLUE : nvgRGB(140, 140, 140));
+    // Off, an outline in grey (on light and dark cards alike), not to pull the
+    // eye from the card; on, filled.
+    static const NVGcolor GREY = nvgRGB(140, 140, 140);
+    penButton->setBackgroundColor(on ? BLUE : nvgRGBA(0, 0, 0, 0));
+    penButton->setBorderColor(on ? BLUE : GREY);
+    penIcon->setTextColor(on ? nvgRGB(255, 255, 255) : GREY);
+    penLabel->setTextColor(on ? nvgRGB(255, 255, 255) : GREY);
     cardView->setBorderColor(BLUE);
     cardView->setBorderThickness(on ? 3 : 0);
     clearButton->setVisibility(on ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
