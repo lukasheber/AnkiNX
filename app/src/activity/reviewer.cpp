@@ -298,6 +298,9 @@ void ReviewerActivity::onContentAvailable()
     }
     showAnswerBox->addGestureRecognizer(new brls::TapGestureRecognizer(showAnswerBox, [this] { showAnswer(); }));
     markIcon->setText(ICON_STAR);
+    // (a deeper amber on the light theme, where the dark theme's yellow is faint)
+    if (brls::Application::getThemeVariant() != brls::ThemeVariant::DARK)
+        markIcon->setTextColor(nvgRGB(205, 135, 0));
     cardView->setRoundedCorners(12);
     penIcon->setText(ICON_DRAW);
     penLabel->setText("ankinx/review/draw"_i18n);
@@ -726,7 +729,8 @@ void ReviewerActivity::openCardMenu()
                                                 if (*token)
                                                     action();
                                             });
-                                        });
+                                        },
+                                        -1); // (actions: none ticked, patches/borealis/0005)
     brls::Application::pushActivity(new brls::Activity(app::withoutStatus(dropdown)));
 }
 
@@ -1517,6 +1521,8 @@ void ReviewerActivity::showError(const std::string& message)
     dialog->open();
 }
 
+// The counts in the deck list's colours (app::countColor), the current queue's
+// underlined.
 void ReviewerActivity::updateCounts(const anki::json& counts, const std::string& queue)
 {
     struct
@@ -1524,11 +1530,13 @@ void ReviewerActivity::updateCounts(const anki::json& counts, const std::string&
         brls::Label* label;
         const char* key;
         const char* queueName;
-    } items[3] = { { countNew, "new", "New" }, { countLearn, "learn", "Learning" },
-                   { countReview, "review", "Review" } };
+        app::CountQueue countQueue;
+    } items[3] = { { countNew, "new", "New", app::CountQueue::New },
+                   { countLearn, "learn", "Learning", app::CountQueue::Learn },
+                   { countReview, "review", "Review", app::CountQueue::Review } };
     for (auto& item : items)
     {
-        item.label->setText(std::to_string(counts.value(item.key, 0)));
+        app::setCount(item.label, counts.value(item.key, 0), item.countQueue);
         bool current = queue == item.queueName;
         item.label->setLineColor(item.label->getTextColor());
         item.label->setLineBottom(current ? 2.0f : 0.0f);

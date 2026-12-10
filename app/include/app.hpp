@@ -30,6 +30,16 @@ brls::Dropdown* withoutStatus(brls::Dropdown* dropdown);
 // leaves the text too narrow, and past its height lays it out on one line.
 brls::Dialog* longTextDialog(const std::string& text);
 
+// The due counts' colours (Anki's blue, red and green), shared by the deck
+// list, the overview and the study screen: lighter tints on the dark theme,
+// deeper ones on the light theme, where the dark theme's would be faint.
+enum class CountQueue { New, Learn, Review };
+NVGcolor countColor(CountQueue queue);
+// A zero count: it recedes, but stays legible.
+NVGcolor zeroCountColor();
+// Shows a count in its queue's colour, or in the zero colour.
+void setCount(brls::Label* label, int count, CountQueue queue);
+
 // While the opening screen shows, nothing shows over it: dialogs and
 // notifications wait (whenShown) until releaseUi, in the order they came.
 void holdUi();

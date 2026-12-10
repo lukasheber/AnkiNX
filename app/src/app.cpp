@@ -43,6 +43,30 @@ bool isHandheld()
 #endif
 }
 
+NVGcolor countColor(CountQueue queue)
+{
+    bool dark = brls::Application::getThemeVariant() == brls::ThemeVariant::DARK;
+    switch (queue)
+    {
+        case CountQueue::New: return dark ? nvgRGB(100, 181, 246) : nvgRGB(30, 136, 229);
+        case CountQueue::Learn: return dark ? nvgRGB(239, 115, 115) : nvgRGB(229, 57, 53);
+        case CountQueue::Review: break;
+    }
+    return dark ? nvgRGB(129, 199, 132) : nvgRGB(67, 160, 71);
+}
+
+NVGcolor zeroCountColor()
+{
+    return brls::Application::getThemeVariant() == brls::ThemeVariant::DARK ? nvgRGBA(255, 255, 255, 165)
+                                                                           : nvgRGBA(0, 0, 0, 140);
+}
+
+void setCount(brls::Label* label, int count, CountQueue queue)
+{
+    label->setText(std::to_string(count));
+    label->setTextColor(count > 0 ? countColor(queue) : zeroCountColor());
+}
+
 namespace
 {
 bool held = false;

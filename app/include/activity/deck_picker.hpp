@@ -31,6 +31,9 @@ class DeckCell : public brls::RecyclerCell
     void bind(const DeckEntry& deck);
     std::function<void()> onToggle;
     std::function<void()> onOverview;
+    // (the row the list gives the focus back to, after a refresh)
+    std::function<void()> onFocused;
+    void onFocusGained() override;
 
   private:
     BRLS_BIND(brls::Label, arrow, "arrow");
@@ -52,6 +55,8 @@ class DeckPickerActivity : public brls::Activity
     void onResume() override;
 
     const std::vector<DeckEntry>& getEntries() const { return entries; }
+    // The row focused last, by the D-pad or touch, which refresh focuses again.
+    void rememberFocus(size_t index) { focusedIndex = index; }
     void study(size_t index);
     void toggle(size_t index);
     // R: the deck overview (counts, description, options, custom study).

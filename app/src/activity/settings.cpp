@@ -974,7 +974,7 @@ brls::View* SettingsActivity::collectionTab()
                 });
                 dialog->open();
             });
-        });
+        }, -1); // (a backup to choose, none current: none ticked)
         brls::Application::pushActivity(new brls::Activity(app::withoutStatus(dropdown)));
         return true;
     });
