@@ -845,13 +845,17 @@ class NvgContainer : public document_container
         static std::map<std::string, Variant> loaded;
         if (auto it = loaded.find(file); it != loaded.end())
             return it->second.id >= 0 ? &it->second : nullptr;
+        auto start = std::chrono::steady_clock::now();
         Variant& v = loaded[file];
-        v.id       = bundledFont(file.c_str());
+        std::string data;
+        v.id = bundledFont(file.c_str(), &data);
         if (v.id < 0)
             return nullptr;
-        v.covers = coverage(v.id);
-        if (!v.covers)
+        v.covers = coverage(v.id, data);
+        if (!v.covers) // (loaded before, not here)
             v.covers = coverage(v.id, readFile(std::string(BRLS_ASSET("card_fonts/")) + file));
+        auto ms  = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+        brls::Logger::info("card fonts: {} loaded in {} ms", file, ms);
         return &v;
     }
 
@@ -874,7 +878,8 @@ class NvgContainer : public document_container
         return known[id] = set;
     }
 
-    int bundledFont(const char* file)
+    // (data: the file, when it is read here; for its coverage)
+    int bundledFont(const char* file, std::string* read = nullptr)
     {
         std::string name = std::string("ankinx-") + file;
         if (int id = nvgFindFont(vg, name.c_str()); id >= 0)
@@ -890,6 +895,8 @@ class NvgContainer : public document_container
         int id = nvgCreateFontMem(vg, name.c_str(), copy, (int)data.size(), 1); // NanoVG frees `copy`
         if (id >= 0)
             addFallbacks(id);
+        if (read)
+            *read = std::move(data);
         return id;
     }
 
@@ -1048,6 +1055,12 @@ class NvgContainer : public document_container
             if (run.shaped)
             {
                 out.push_back({ run.text, true, f->face, bold, f->italic });
+                continue;
+            }
+            // Characters not known (the system font): the run as one piece.
+            if (!f->covers)
+            {
+                out.push_back({ run.text, false, f->face, bold && !f->realBold, f->italic && !f->realItalic });
                 continue;
             }
             size_t i = 0;
@@ -2242,5 +2255,54 @@ void CardView::draw(NVGcontext* vg, float x, float y, float width, float height,
         nvgRoundedRect(vg, x + width - 6, barY, 4, barH, 2);
         nvgFillColor(vg, nvgRGBA(128, 128, 128, 160));
         nvgFill(vg);
+    }
+    drawCorners(vg, x, y, width, height);
+}
+
+void CardView::drawCorners(NVGcontext* vg, float x, float y, float width, float height)
+{
+    float r = std::min({ corner, width / 2, height / 2 });
+    if (bandThickness > 0)
+    {
+        // The card's own shape, cut to its top: the band follows the corners.
+        nvgSave(vg);
+        nvgIntersectScissor(vg, x, y, width, bandThickness);
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, x, y, width, height, r);
+        nvgFillColor(vg, bandColor);
+        nvgFill(vg);
+        nvgRestore(vg);
+    }
+    if (r > 0)
+    {
+        // Each corner: the square minus the quarter circle, in the screen's
+        // background. A hair of overlap hides the antialiased seam.
+        const float k = 0.5523f; // circle by Bézier curves
+        NVGcolor background = brls::Application::getTheme()["brls/background"];
+        auto mask = [&](float cx, float cy, float sx, float sy) {
+            // (cx, cy) the view's corner; (sx, sy) the directions into the view.
+            nvgBeginPath(vg);
+            nvgMoveTo(vg, cx - sx * 0.5f, cy - sy * 0.5f);
+            nvgLineTo(vg, cx + sx * r, cy - sy * 0.5f);
+            nvgLineTo(vg, cx + sx * r, cy);
+            nvgBezierTo(vg, cx + sx * r * (1 - k), cy, cx, cy + sy * r * (1 - k), cx, cy + sy * r);
+            nvgLineTo(vg, cx - sx * 0.5f, cy + sy * r);
+            nvgClosePath(vg);
+            nvgFillColor(vg, background);
+            nvgFill(vg);
+        };
+        mask(x, y, 1, 1);
+        mask(x + width, y, -1, 1);
+        mask(x, y + height, 1, -1);
+        mask(x + width, y + height, -1, -1);
+    }
+    if (outlineThickness > 0)
+    {
+        float t = outlineThickness;
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, x + t / 2, y + t / 2, width - t, height - t, std::max(0.0f, r - t / 2));
+        nvgStrokeColor(vg, outlineColor);
+        nvgStrokeWidth(vg, t);
+        nvgStroke(vg);
     }
 }

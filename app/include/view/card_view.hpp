@@ -110,6 +110,24 @@ class CardView : public brls::View
     bool getWhiteboard() const { return whiteboard; }
     void clearWhiteboard() { strokes.clear(); }
 
+    // Rounded corners (the study card): the corners outside the radius are
+    // painted in the screen's background over the drawn card, since NanoVG
+    // only clips to rectangles. The outline (the whiteboard's, 0 for none)
+    // follows the same corners.
+    void setRoundedCorners(float radius) { corner = radius; }
+    void setOutline(NVGcolor color, float thickness)
+    {
+        outlineColor     = color;
+        outlineThickness = thickness;
+    }
+    // A band of colour along the top edge, inside the corners (the card's
+    // flag); 0 thick for none.
+    void setTopBand(NVGcolor color, float thickness)
+    {
+        bandColor     = color;
+        bandThickness = thickness;
+    }
+
     void scrollBy(float dy);
     void setZoom(float zoom);
     float getZoom() const { return zoom; }
@@ -157,6 +175,12 @@ class CardView : public brls::View
     int focusSerial = 0;
     std::vector<litehtml::element::ptr> focusList; // focusables() after layout
     bool whiteboard = false;
+    float corner           = 0;
+    NVGcolor outlineColor  = nvgRGBA(0, 0, 0, 0);
+    float outlineThickness = 0;
+    NVGcolor bandColor     = nvgRGBA(0, 0, 0, 0);
+    float bandThickness    = 0;
+    void drawCorners(NVGcontext* vg, float x, float y, float width, float height);
     // Strokes in view coordinates (the drawing stays put when the card scrolls).
     std::vector<std::vector<brls::Point>> strokes;
     bool strokeOpen = false;

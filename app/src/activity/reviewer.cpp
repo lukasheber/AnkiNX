@@ -51,7 +51,6 @@ const char* EASE_KEYS[4]   = { "ankinx/review/again", "ankinx/review/hard", "ank
 // Material icons (resources/material): star, more_horiz. (The flag is a
 // coloured dot: Material's flag codepoint is taken by the Switch symbol font.)
 const char* ICON_STAR = "\xEE\xA0\xB8";
-const char* ICON_MORE   = "\xEE\x97\x93";
 // brush, not gesture (U+E155): the Switch font has its own glyphs there.
 const char* ICON_DRAW   = "\xEE\x8E\xAE"; // brush: drawing (whiteboard)
 const char* ICON_CLEAR  = "\xEE\x94\xBC"; // layers_clear: clear the drawing
@@ -249,6 +248,9 @@ void ReviewerActivity::onContentAvailable()
 {
     frame->setTitle(deckName);
     app::hideStatus(frame); // no + to quit while studying (B goes back to the decks)
+    // The card's own edge separates it from the header: no rule above it.
+    if (auto* header = frame->getView("brls/applet_frame/header"))
+        header->setLineBottom(0);
     // No footer, to give the card the room: the button hints go on the right
     // of the header, beside the deck name (tappable, as in the footer).
     if (auto* hintBox = dynamic_cast<brls::Box*>(frame->getView("brls/applet_frame/hint_box")))
@@ -264,11 +266,26 @@ void ReviewerActivity::onContentAvailable()
         if (auto* title = dynamic_cast<brls::Label*>(frame->getView("brls/applet_frame/title_label")))
         {
             title->setSingleLine(true);
-            title->setShrink(1);
-            if (auto* titleBox = title->getParent())
+            if (auto* titleBox = dynamic_cast<brls::Box*>(title->getParent()))
             {
                 titleBox->setShrink(1);
                 titleBox->setMarginRight(24);
+                // A second, smaller line under the deck name, as on the deck
+                // list: the counts, timer, flag and mark, always in the same
+                // place whatever the name's length. The card starts right
+                // under the header.
+                titleBox->setAxis(brls::Axis::COLUMN);
+                titleBox->setJustifyContent(brls::JustifyContent::CENTER);
+                titleBox->setAlignItems(brls::AlignItems::STRETCH);
+                titleBox->setPaddingTop(0);
+                titleBox->setPaddingBottom(0);
+                title->setMarginTop(0);
+                title->setFontSize(24); // the card is the focus here, not the deck
+                if (auto* holder = dynamic_cast<brls::Box*>(headerInfo->getParent()))
+                    holder->removeView(headerInfo, false);
+                headerInfo->setMarginTop(8); // clear of the name's descenders (g, p, y)
+                headerInfo->setVisibility(brls::Visibility::VISIBLE);
+                titleBox->addView(headerInfo);
             }
         }
     }
@@ -281,26 +298,24 @@ void ReviewerActivity::onContentAvailable()
     }
     showAnswerBox->addGestureRecognizer(new brls::TapGestureRecognizer(showAnswerBox, [this] { showAnswer(); }));
     markIcon->setText(ICON_STAR);
-    menuIcon->setText(ICON_MORE);
+    cardView->setRoundedCorners(12);
     penIcon->setText(ICON_DRAW);
     penLabel->setText("ankinx/review/draw"_i18n);
     clearIcon->setText(ICON_CLEAR);
     clearLabel->setText("ankinx/review/clear_drawing"_i18n);
     clearButton->setBorderColor(nvgRGB(140, 140, 140));
+    clearIcon->setTextColor(nvgRGB(140, 140, 140));
+    clearLabel->setTextColor(nvgRGB(140, 140, 140));
     setWhiteboard(false);
     // A tap gives focus to what was tapped: hand it back to the card, whose
     // D-pad scrolling and highlight depend on it.
-    penButton->addGestureRecognizer(new brls::TapGestureRecognizer(penButton, [this] {
+    penTarget->addGestureRecognizer(new brls::TapGestureRecognizer(penTarget, [this] {
         setWhiteboard(!cardView->getWhiteboard());
         brls::Application::giveFocus(cardView);
     }));
-    clearButton->addGestureRecognizer(new brls::TapGestureRecognizer(clearButton, [this] {
+    clearTarget->addGestureRecognizer(new brls::TapGestureRecognizer(clearTarget, [this] {
         cardView->clearWhiteboard();
         brls::Application::giveFocus(cardView);
-    }));
-    menuButton->addGestureRecognizer(new brls::TapGestureRecognizer(menuButton, [this] {
-        if (menuAvailable())
-            openCardMenu();
     }));
 
     // A tap on the question shows the answer. On the answer, Settings > Study
@@ -580,26 +595,20 @@ void ReviewerActivity::showQuestion()
     runCustomScheduling();
 }
 
-// Flag and mark of the shown card, in the header and as the flag bar.
+// Mark of the shown card in the header; its flag as a band along the card's
+// top edge, as AnkiDroid colours the card's top.
 void ReviewerActivity::showCardState()
 {
     bool shown = state == State::Question || state == State::Answer;
     int flag   = shown ? card.value("flag", 0) : 0;
     bool mark  = shown && card.value("marked", false);
-    flagIcon->setVisibility(flag ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
-    flagBar->setVisibility(flag ? brls::Visibility::VISIBLE : brls::Visibility::INVISIBLE);
-    if (flag)
-    {
-        flagIcon->setBackgroundColor(flagColor(flag));
-        flagBar->setBackgroundColor(flagColor(flag));
-    }
+    cardView->setTopBand(flag ? flagColor(flag) : nvgRGBA(0, 0, 0, 0), flag ? 5 : 0);
     markIcon->setVisibility(mark ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
-    // The whiteboard needs the touchscreen.
-    bool pen = shown && app::isHandheld();
+    // The whiteboard needs the touchscreen; Settings > Study can hide it.
+    bool pen = shown && app::isHandheld() && settings::get("draw_button") != false;
     if (!pen && cardView->getWhiteboard())
         setWhiteboard(false);
-    penButton->setVisibility(pen ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
-    menuButton->setVisibility(shown ? brls::Visibility::VISIBLE : brls::Visibility::INVISIBLE);
+    penTarget->setVisibility(pen ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
 }
 
 // As AnkiDroid's whiteboard: drawing over the card (touch), kept until the
@@ -610,15 +619,16 @@ void ReviewerActivity::setWhiteboard(bool on)
 {
     static const NVGcolor BLUE = nvgRGB(59, 130, 246);
     static bool explained      = false;
-    NVGcolor text              = brls::Application::getTheme()["brls/text"];
     cardView->setWhiteboard(on);
+    // Off, an outline in grey (on light and dark cards alike), not to pull the
+    // eye from the card; on, filled.
+    static const NVGcolor GREY = nvgRGB(140, 140, 140);
     penButton->setBackgroundColor(on ? BLUE : nvgRGBA(0, 0, 0, 0));
-    penButton->setBorderColor(on ? BLUE : nvgRGB(140, 140, 140));
-    penIcon->setTextColor(on ? nvgRGB(255, 255, 255) : text);
-    penLabel->setTextColor(on ? nvgRGB(255, 255, 255) : text);
-    cardView->setBorderColor(BLUE);
-    cardView->setBorderThickness(on ? 3 : 0);
-    clearButton->setVisibility(on ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
+    penButton->setBorderColor(on ? BLUE : GREY);
+    penIcon->setTextColor(on ? nvgRGB(255, 255, 255) : GREY);
+    penLabel->setTextColor(on ? nvgRGB(255, 255, 255) : GREY);
+    cardView->setOutline(BLUE, on ? 3 : 0);
+    clearTarget->setVisibility(on ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
     if (on && !explained)
     {
         explained = true;
@@ -673,7 +683,8 @@ void ReviewerActivity::openCardMenu()
     // No auto advance under the menu (it resumes on the next side).
     ++advanceGeneration;
     std::vector<Item> items = {
-        { "ankinx/review/flag"_i18n + "  \xE2\x96\xB8", [this] { chooseFlag(); } },
+        // Material's chevron_right: the console's font has no U+25B8 (▸)
+        { "ankinx/review/flag"_i18n + "  \xEE\x97\x8C", [this] { chooseFlag(); } },
         { card.value("marked", false) ? "ankinx/review/unmark"_i18n : "ankinx/review/mark"_i18n,
           [this] { cardAction("toggle_mark", anki::json::object(), ""); } },
         { "ankinx/review/bury_card"_i18n,

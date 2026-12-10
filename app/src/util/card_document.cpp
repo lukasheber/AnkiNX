@@ -58,14 +58,16 @@ input[type=button], input[type=submit], input[type=reset] { display: inline-bloc
 
 } // namespace
 
+// The card a few steps lighter than the screen behind it (#2d2d2d), as the
+// white card stands on the light grey: a raised surface, its edge visible.
 const char* NIGHT_CSS = R"CSS(
-.card.nightMode { color: #e6e6e6; background-color: #2c2c2c; }
+.card.nightMode { color: #e6e6e6; background-color: #3a3a3a; }
 .nightMode a { color: #8ab4f8; }
-.nightMode button { background-color: #3a3a3a; color: #e6e6e6; border-color: #666666; }
-.nightMode input[type=checkbox], .nightMode input[type=radio] { background-color: #5a5a5a; }
+.nightMode button { background-color: #4a4a4a; color: #e6e6e6; border-color: #666666; }
+.nightMode input[type=checkbox], .nightMode input[type=radio] { background-color: #686868; }
 .nightMode input[type=checkbox][checked], .nightMode input[type=radio][checked] { background-color: #42a5f5; }
 .nightMode input[type=text], .nightMode input:not([type]), .nightMode textarea, .nightMode select {
-    background-color: #3a3a3a; color: #e6e6e6; border-color: #666666; }
+    background-color: #4a4a4a; color: #e6e6e6; border-color: #666666; }
 )CSS";
 
 bool nightMode() { return brls::Application::getThemeVariant() == brls::ThemeVariant::DARK; }

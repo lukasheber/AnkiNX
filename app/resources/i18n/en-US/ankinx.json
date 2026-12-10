@@ -361,6 +361,7 @@
     "tab_study": "Study",
     "cards": "Cards",
     "card_scripts": "Run card scripts (JavaScript in templates)",
+    "draw_button": "Show the Draw button over the card (handheld)",
     "answering": "Answering",
     "swipe_answers": "Swipe to answer (← Again, ↓ Hard, → Good, ↑ Easy)",
     "tap_zones": "Tap the answer",
