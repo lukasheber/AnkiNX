@@ -217,6 +217,9 @@ pub struct Run {
     ready_after: Option<std::time::Duration>,
     /// Last progress logged: (replayed, when).
     logged: (u64, Instant),
+    /// The CPU boosted while the model state loads (until a status says
+    /// it's ready).
+    boost: Option<crate::boost::Boost>,
 }
 
 /// Start RWKV for the open collection at `collection`, with the models in
@@ -268,6 +271,7 @@ pub fn start(
         }
     }
     let started = Instant::now();
+    let boost = crate::boost::hold();
     let prepared = SchedulerService::rwkv_prepare_offline(
         col,
         RwkvPrepareOfflineRequest {
@@ -290,7 +294,14 @@ pub fn start(
                 memory = %sysinfo::memory_text(),
                 "RWKV: prepare called (the model state loads on its own thread)"
             );
-            Ok(Run { started, collection: collection.into(), size, ready_after: None, logged: (0, Instant::now()) })
+            Ok(Run {
+                started,
+                collection: collection.into(),
+                size,
+                ready_after: None,
+                logged: (0, Instant::now()),
+                boost: Some(boost),
+            })
         }
         Err(e) => {
             tracing::warn!(error = ?e, "RWKV: prepare failed; FSRS schedules RWKV presets");
@@ -322,6 +333,7 @@ impl Run {
             }
         };
         if progress.available {
+            self.boost = None;
             if self.ready_after.is_none() {
                 let took = self.started.elapsed();
                 self.ready_after = Some(took);
@@ -341,6 +353,8 @@ impl Run {
                 "secs": self.ready_after.map(|d| d.as_secs_f32()),
             });
         }
+        // (again for a rebuild: an undo, a sync, a learning restart)
+        self.boost.get_or_insert_with(crate::boost::hold);
         let (done, total) = (progress.replay_done, progress.replay_total);
         let step = (total / 10).max(1);
         if total > 0 && (done / step != self.logged.0 / step || self.logged.1.elapsed().as_secs() >= 60) {

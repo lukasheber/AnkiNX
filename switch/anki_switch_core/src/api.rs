@@ -2960,6 +2960,7 @@ impl State {
         }
         let tr = self.tr.clone();
         let started = Instant::now();
+        let _boost = crate::boost::hold();
         let refreshed = self.col()?.rwkv_offline_refresh_pending_queue().map_err(|e| ApiError::anki(e, &tr))?;
         let ms = started.elapsed().as_millis() as u64;
         if refreshed {
