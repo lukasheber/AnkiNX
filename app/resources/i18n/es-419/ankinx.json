@@ -346,6 +346,7 @@
     "language": "Idioma",
     "language_auto": "Igual que la consola",
     "language_restart": "Reinicia AnkiNX para cambiar el idioma",
+    "theme_restart": "Reinicia AnkiNX para cambiar el tema",
     "theme": "Tema",
     "theme_system": "Igual que la consola",
     "theme_light": "Claro",

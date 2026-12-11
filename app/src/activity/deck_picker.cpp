@@ -529,7 +529,7 @@ void DeckPickerActivity::refresh(std::function<void()> then)
                 fitStatusLine();
                 updateSyncDot(pending);
                 updateDueLabel();
-                // (the theme may have changed in Settings)
+                // (the column headers in the counts' colours of the theme in use)
                 colNew->setTextColor(app::countColor(app::CountQueue::New));
                 colLearn->setTextColor(app::countColor(app::CountQueue::Learn));
                 colDue->setTextColor(app::countColor(app::CountQueue::Review));

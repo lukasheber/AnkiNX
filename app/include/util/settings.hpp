@@ -32,11 +32,14 @@ float tvCardScale();
 void setCardScripts(bool enabled);
 
 // Light or dark (Settings > About): "system" follows the console, else
-// "light" or "dark". applyTheme() sets it for borealis; the first call, at
-// start, remembers the console's own theme.
+// "light" or "dark". applyTheme() sets it for borealis, once, at start (and
+// remembers the console's own theme): views keep the colours they were made
+// with, so a theme chosen in Settings applies at the next launch.
 std::string theme();
 void setTheme(const std::string& value);
 void applyTheme();
+// Another theme chosen since the app opened: Settings says to restart.
+bool themeChangePending();
 
 // Memory Forest behind the deck list (Settings > Background): a scenery's
 // key (resources/forest/presets.json), "daily" (Surprise me daily), or ""

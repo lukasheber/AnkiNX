@@ -1028,7 +1028,8 @@ brls::View* SettingsActivity::aboutTab()
     });
     box->addView(language);
 
-    // Light or dark: the console's, or always one of them.
+    // Light or dark: the console's, or always one of them. Applied at start
+    // (views keep the colours they were made with), so after a restart.
     static const char* THEMES[] = { "system", "light", "dark" };
     std::string theme = settings::theme();
     auto* themeCell   = new brls::SelectorCell();
@@ -1036,8 +1037,11 @@ brls::View* SettingsActivity::aboutTab()
                     { "ankinx/settings/theme_system"_i18n, "ankinx/settings/theme_light"_i18n,
                       "ankinx/settings/theme_dark"_i18n },
                     theme == "light" ? 1 : theme == "dark" ? 2 : 0, [](int index) {
-                        if (index >= 0 && index < 3)
-                            settings::setTheme(THEMES[index]);
+                        if (index < 0 || index >= 3)
+                            return;
+                        settings::setTheme(THEMES[index]);
+                        if (settings::themeChangePending())
+                            brls::Application::notify("ankinx/settings/theme_restart"_i18n);
                     });
     box->addView(themeCell);
 

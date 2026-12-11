@@ -346,6 +346,7 @@
     "language": "语言",
     "language_auto": "与主机相同",
     "language_restart": "重新启动 AnkiNX 以更改语言",
+    "theme_restart": "重新启动 AnkiNX 以更改主题",
     "theme": "主题",
     "theme_system": "与主机相同",
     "theme_light": "浅色",

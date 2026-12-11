@@ -346,6 +346,7 @@
     "language": "言語",
     "language_auto": "本体の設定と同じ",
     "language_restart": "言語の変更はAnkiNXの再起動後に反映されます",
+    "theme_restart": "テーマの変更はAnkiNXの再起動後に反映されます",
     "theme": "テーマ",
     "theme_system": "本体の設定と同じ",
     "theme_light": "ライト",
