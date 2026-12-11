@@ -393,6 +393,7 @@
     "language": "Language",
     "language_auto": "Same as the console",
     "language_restart": "Restart AnkiNX to change the language",
+    "theme_restart": "Restart AnkiNX to change the theme",
     "theme": "Theme",
     "theme_system": "Same as the console",
     "theme_light": "Light",

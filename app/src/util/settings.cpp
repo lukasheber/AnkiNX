@@ -107,17 +107,27 @@ std::string theme()
     return value == "light" || value == "dark" ? value : "system";
 }
 
+namespace
+{
+std::string themeAtStart; // (applyTheme's, for themeChangePending)
+}
+
 void setTheme(const std::string& value)
 {
     values()["theme"] = value;
     save();
-    applyTheme();
+}
+
+bool themeChangePending()
+{
+    return theme() != themeAtStart;
 }
 
 void applyTheme()
 {
     static brls::ThemeVariant console = brls::Application::getPlatform()->getThemeVariant();
     std::string value                 = theme();
+    themeAtStart                      = value;
     brls::ThemeVariant variant        = value == "light" ? brls::ThemeVariant::LIGHT
                                         : value == "dark" ? brls::ThemeVariant::DARK
                                                           : console;
