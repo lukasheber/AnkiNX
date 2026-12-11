@@ -43,9 +43,10 @@ bool isHandheld()
 #endif
 }
 
-NVGcolor countColor(CountQueue queue)
+bool darkTheme() { return brls::Application::getThemeVariant() == brls::ThemeVariant::DARK; }
+
+NVGcolor countColor(CountQueue queue, bool dark)
 {
-    bool dark = brls::Application::getThemeVariant() == brls::ThemeVariant::DARK;
     switch (queue)
     {
         case CountQueue::New: return dark ? nvgRGB(100, 181, 246) : nvgRGB(30, 136, 229);
@@ -55,16 +56,44 @@ NVGcolor countColor(CountQueue queue)
     return dark ? nvgRGB(129, 199, 132) : nvgRGB(67, 160, 71);
 }
 
-NVGcolor zeroCountColor()
-{
-    return brls::Application::getThemeVariant() == brls::ThemeVariant::DARK ? nvgRGBA(255, 255, 255, 165)
-                                                                           : nvgRGBA(0, 0, 0, 140);
-}
+NVGcolor countColor(CountQueue queue) { return countColor(queue, darkTheme()); }
 
-void setCount(brls::Label* label, int count, CountQueue queue)
+NVGcolor zeroCountColor(bool dark) { return dark ? nvgRGBA(255, 255, 255, 165) : nvgRGBA(0, 0, 0, 140); }
+
+NVGcolor zeroCountColor() { return zeroCountColor(darkTheme()); }
+
+void setCount(brls::Label* label, int count, CountQueue queue, bool dark)
 {
     label->setText(std::to_string(count));
-    label->setTextColor(count > 0 ? countColor(queue) : zeroCountColor());
+    label->setTextColor(count > 0 ? countColor(queue, dark) : zeroCountColor(dark));
+}
+
+void setCount(brls::Label* label, int count, CountQueue queue) { setCount(label, count, queue, darkTheme()); }
+
+namespace
+{
+bool sameColor(NVGcolor a, NVGcolor b) { return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a; }
+
+void recolourIn(brls::View* view, brls::Theme& from, brls::Theme& to)
+{
+    if (auto* label = dynamic_cast<brls::Label*>(view))
+        for (const char* key : { "brls/text", "brls/text_disabled", "brls/list/listItem_value_color" })
+            if (sameColor(label->getTextColor(), from[key]))
+            {
+                label->setTextColor(to[key]);
+                break;
+            }
+    if (auto* box = dynamic_cast<brls::Box*>(view))
+        for (brls::View* child : box->getChildren())
+            recolourIn(child, from, to);
+}
+} // namespace
+
+void recolour(brls::View* view, bool dark)
+{
+    if (view)
+        recolourIn(view, dark ? brls::Theme::getLightTheme() : brls::Theme::getDarkTheme(),
+                   dark ? brls::Theme::getDarkTheme() : brls::Theme::getLightTheme());
 }
 
 namespace

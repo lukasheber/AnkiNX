@@ -7,12 +7,13 @@ void HaloLabel::draw(NVGcontext* vg, float x, float y, float width, float height
 {
     if (backdrop && !getFullText().empty())
     {
-        // Dark letters (light theme) get a light halo, light letters a dark one:
-        // a dense core hugging the letters, then a wider, softer glow.
-        bool dark      = brls::Application::getThemeVariant() == brls::ThemeVariant::DARK;
-        NVGcolor color = getTextColor();
-        float size     = getFontSize();
-        setTextColor(dark ? nvgRGBA(0, 0, 0, 255) : nvgRGBA(255, 255, 255, 255));
+        // Light letters get a dark halo, dark letters a light one (by the
+        // letters, not the theme: the deck list over the forest is always
+        // dark): a dense core hugging the letters, then a wider, softer glow.
+        NVGcolor color  = getTextColor();
+        bool lightText  = 0.299f * color.r + 0.587f * color.g + 0.114f * color.b > 0.5f;
+        float size      = getFontSize();
+        setTextColor(lightText ? nvgRGBA(0, 0, 0, 255) : nvgRGBA(255, 255, 255, 255));
         nvgSave(vg);
         nvgFontBlur(vg, size * 0.4f);
         brls::Label::draw(vg, x, y, width, height, style, ctx);

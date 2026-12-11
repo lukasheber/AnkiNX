@@ -26,6 +26,7 @@ class DeckCell : public brls::RecyclerCell
 {
   public:
     DeckCell();
+    ~DeckCell() override;
     static DeckCell* create();
 
     void bind(const DeckEntry& deck);
@@ -34,6 +35,13 @@ class DeckCell : public brls::RecyclerCell
     // (the row the list gives the focus back to, after a refresh)
     std::function<void()> onFocused;
     void onFocusGained() override;
+    void onFocusLost() override;
+    // The deck list's look (DeckPickerActivity::applyLook): dark over the
+    // forest whatever the theme. Cells take it when bound and focused.
+    static bool darkLook;
+    // The separator under the row, in the look's colour (none while focused
+    // with buttons, as borealis has it).
+    void showSeparator();
 
   private:
     BRLS_BIND(brls::Label, arrow, "arrow");
@@ -43,6 +51,9 @@ class DeckCell : public brls::RecyclerCell
     BRLS_BIND(brls::Label, reviewCount, "review");
     BRLS_BIND(brls::Box, more, "more");
     BRLS_BIND(brls::Label, moreIcon, "moreIcon");
+    // (borealis repaints the line in the theme's colour when the input
+    // changes: then in the look's)
+    brls::Event<brls::InputType>::Subscription inputChanged;
 };
 
 // Main screen: the deck list with due counts, like AnkiDroid's DeckPicker.
@@ -52,6 +63,7 @@ class DeckPickerActivity : public brls::Activity
     CONTENT_FROM_XML_RES("activity/deck_picker.xml");
 
     void onContentAvailable() override;
+    void onPause() override { covered = true; }
     void onResume() override;
 
     const std::vector<DeckEntry>& getEntries() const { return entries; }
@@ -133,6 +145,9 @@ class DeckPickerActivity : public brls::Activity
     int refreshAwaited       = 0;
     void revealWhenReady();
     void reveal();
+    // Over Memory Forest the list is always dark, as a picture needs (light
+    // letters with dark halos, over a dark veil), else in the app's theme.
+    void applyLook();
     void focusList();
     void growForest();
     void openForest();
@@ -148,6 +163,8 @@ class DeckPickerActivity : public brls::Activity
     std::vector<DeckEntry> entries;
     size_t focusedIndex = 0;
     bool ready          = false;
+    // Another screen (or a dialog) over this one: from onPause to onResume.
+    bool covered = false;
     // Back from the study screen: sync the reviews (closing from HOME can't).
     bool returningFromStudy = false;
     bool returningFromSettings = false;

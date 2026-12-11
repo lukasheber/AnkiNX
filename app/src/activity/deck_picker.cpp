@@ -49,13 +49,16 @@ float textWidth(const std::string& text, float fontSize)
     return bounds[2] - bounds[0];
 }
 
+bool darkTheme() { return brls::Application::getThemeVariant() == brls::ThemeVariant::DARK; }
+
 // Secondary text, readable on both themes (borealis' disabled grey is too
-// dark on the dark background).
-NVGcolor mutedColor()
+// dark on the dark background). dark: the look's (applyLook).
+NVGcolor mutedColor(bool dark)
 {
-    bool dark = brls::Application::getThemeVariant() == brls::ThemeVariant::DARK;
     return dark ? nvgRGB(185, 185, 185) : nvgRGB(110, 110, 110);
 }
+
+brls::Theme& lookTheme(bool dark) { return dark ? brls::Theme::getDarkTheme() : brls::Theme::getLightTheme(); }
 
 } // namespace
 
@@ -168,6 +171,9 @@ class DeckDataSource : public brls::RecyclerDataSource
         auto* cell = (DeckCell*)recycler->dequeueReusableCell("Deck");
         size_t row = index.row;
         cell->bind(activity->getEntries()[row]);
+        // (a cell made, or last coloured, in the other look)
+        app::recolour(cell, DeckCell::darkLook);
+        cell->showSeparator();
         // (over the forest, the highlighted row shows it through: only its frame is drawn)
         cell->setHideHighlightBackground(activity->forestOn());
         cell->onToggle   = [this, row] { activity->toggle(row); };
@@ -184,11 +190,27 @@ class DeckDataSource : public brls::RecyclerDataSource
 
 } // namespace
 
+bool DeckCell::darkLook = false;
+
+void DeckCell::showSeparator()
+{
+    // (isFocused: in onFocusLost the focus is not moved yet)
+    bool hidden = isFocused() && brls::Application::getInputType() != brls::InputType::TOUCH;
+    setLineColor(hidden ? brls::TRANSPARENT : lookTheme(darkLook)["brls/sidebar/separator"]);
+}
+
 void DeckCell::onFocusGained()
 {
     brls::RecyclerCell::onFocusGained();
+    showSeparator();
     if (onFocused)
         onFocused();
+}
+
+void DeckCell::onFocusLost()
+{
+    brls::RecyclerCell::onFocusLost();
+    showSeparator();
 }
 
 DeckCell::DeckCell()
@@ -210,6 +232,12 @@ DeckCell::DeckCell()
         if (onOverview)
             onOverview();
     }));
+    inputChanged = brls::Application::getGlobalInputTypeChangeEvent()->subscribe([this](brls::InputType) { showSeparator(); });
+}
+
+DeckCell::~DeckCell()
+{
+    brls::Application::getGlobalInputTypeChangeEvent()->unsubscribe(inputChanged);
 }
 
 DeckCell* DeckCell::create() { return new DeckCell(); }
@@ -220,9 +248,9 @@ void DeckCell::bind(const DeckEntry& deck)
     arrow->setMarginLeft((float)(deck.level - 1) * 32.0f);
     arrow->setText(deck.hasChildren ? (deck.collapsed ? "▶" : "▼") : "");
     name->setText(deck.name);
-    app::setCount(newCount, deck.newCount, app::CountQueue::New);
-    app::setCount(learnCount, deck.learnCount, app::CountQueue::Learn);
-    app::setCount(reviewCount, deck.reviewCount, app::CountQueue::Review);
+    app::setCount(newCount, deck.newCount, app::CountQueue::New, darkLook);
+    app::setCount(learnCount, deck.learnCount, app::CountQueue::Learn, darkLook);
+    app::setCount(reviewCount, deck.reviewCount, app::CountQueue::Review, darkLook);
     // Y says what it would do here; greyed out on decks without subdecks.
     this->updateActionHint(brls::BUTTON_Y,
                            deck.hasChildren && !deck.collapsed ? "ankinx/decks/collapse"_i18n
@@ -232,6 +260,7 @@ void DeckCell::bind(const DeckEntry& deck)
 
 void DeckPickerActivity::onContentAvailable()
 {
+    DeckCell::darkLook = darkTheme(); // (until the forest is known: applyLook)
     decks->estimatedRowHeight = 64;
     decks->registerCell("Deck", [] { return DeckCell::create(); });
     decks->setDataSource(new DeckDataSource(this));
@@ -252,17 +281,14 @@ void DeckPickerActivity::onContentAvailable()
             dueLabel = new HaloLabel();
             dueLabel->setFontSize(16);
             dueLabel->setMarginTop(2);
-            dueLabel->setTextColor(mutedColor());
+            dueLabel->setTextColor(mutedColor(darkTheme()));
             dueLabel->setVisibility(brls::Visibility::INVISIBLE);
             titleBox->addView(dueLabel);
         }
     }
-    colNew->setTextColor(app::countColor(app::CountQueue::New));
-    colLearn->setTextColor(app::countColor(app::CountQueue::Learn));
-    colDue->setTextColor(app::countColor(app::CountQueue::Review));
-    account->setTextColor(mutedColor());
-    studiedToday->setTextColor(mutedColor());
-    streakLabel->setTextColor(mutedColor());
+    account->setTextColor(mutedColor(darkTheme()));
+    studiedToday->setTextColor(mutedColor(darkTheme()));
+    streakLabel->setTextColor(mutedColor(darkTheme()));
     streakIcon->setText(ICON_STREAK);
     // The forest behind it all, if one is chosen (Settings > Background): first,
     // so the header, the list and the footer draw over it. Grown at each
@@ -312,7 +338,7 @@ void DeckPickerActivity::onContentAvailable()
     splashText = new brls::Label();
     splashText->setText("ankinx/decks/loading"_i18n);
     splashText->setFontSize(20);
-    splashText->setTextColor(mutedColor());
+    splashText->setTextColor(mutedColor(darkTheme())); // (the splash is in the theme)
     splashText->setMarginTop(28);
     splash->addView(splashText);
     // Its own buttons come first: none of the header's (sync, settings,
@@ -343,7 +369,7 @@ void DeckPickerActivity::onContentAvailable()
     // (never longer than this, whatever is slow: the opening message shows)
     brls::delay(10000, [this] { reveal(); });
     forestIcon->setText(ICON_FOREST);
-    forestLabel->setTextColor(mutedColor());
+    forestLabel->setTextColor(mutedColor(darkTheme()));
     forestBox->addGestureRecognizer(new brls::TapGestureRecognizer([this](brls::TapGestureStatus status, brls::Sound*) {
         if (status.state == brls::GestureState::END)
             openForest();
@@ -383,7 +409,7 @@ void DeckPickerActivity::onContentAvailable()
         mediaLabel       = new brls::Label();
         mediaLabel->setFontSize(17);
         mediaLabel->setSingleLine(true);
-        mediaLabel->setTextColor(mutedColor());
+        mediaLabel->setTextColor(mutedColor(darkTheme()));
         mediaLabel->setMarginRight(10);
         mediaLabel->setVisibility(brls::Visibility::GONE);
         syncButton->addView(mediaLabel, 0);
@@ -393,6 +419,12 @@ void DeckPickerActivity::onContentAvailable()
         hintBox->addView(headerButton(brls::BUTTON_BACK, ICON_SETTINGS, [this] { openSettings(); }));
         hintBox->addView(headerButton(brls::BUTTON_START, ICON_EXIT, [] { app::quit(); }));
     }
+    // The footer's hints are made again at each focus change, in the theme's
+    // colours: then in the list's look. (after the footer's own handler, which
+    // subscribed when the frame was made)
+    brls::Application::getGlobalHintsUpdateEvent()->subscribe([this] {
+        app::recolour(this->getView("brls/applet_frame/footer"), DeckCell::darkLook);
+    });
 
     // Woken from sleep: the day may have turned and other devices may have
     // synced. Refresh and pull their changes (if automatic sync is on) once
@@ -422,6 +454,7 @@ void DeckPickerActivity::wakeSync()
 void DeckPickerActivity::onResume()
 {
     // Also called when a dialog closes (dialogs are activities).
+    covered = false;
     if (!ready)
         return;
     if (returningFromSettings)
@@ -517,8 +550,9 @@ void DeckPickerActivity::refresh(std::function<void()> then)
                 // Not rebuilt under another screen (onResume refreshes once the
                 // list shows again): a reload, or a new width, hands the cells out
                 // again for other rows, and the cell borealis gives the focus back
-                // to when that screen closes would show another deck.
-                bool onTop = brls::Application::getActivitiesStack().back() == this;
+                // to when that screen closes would show another deck. (covered,
+                // not the stack's top: a closing screen is on it until it fades)
+                bool onTop = !covered;
                 if (!onTop && decks->getVisibility() == brls::Visibility::VISIBLE)
                     return done();
                 entries     = list;
@@ -529,10 +563,6 @@ void DeckPickerActivity::refresh(std::function<void()> then)
                 fitStatusLine();
                 updateSyncDot(pending);
                 updateDueLabel();
-                // (the column headers in the counts' colours of the theme in use)
-                colNew->setTextColor(app::countColor(app::CountQueue::New));
-                colLearn->setTextColor(app::countColor(app::CountQueue::Learn));
-                colDue->setTextColor(app::countColor(app::CountQueue::Review));
                 fitTable();
                 if (!listShown)
                 {
@@ -844,11 +874,37 @@ void DeckPickerActivity::focusList()
     brls::Application::giveFocus(cell ? cell : decks);
 }
 
+void DeckPickerActivity::applyLook()
+{
+    bool dark          = darkTheme() || forestShown;
+    DeckCell::darkLook = dark;
+    brls::Theme& theme = lookTheme(dark);
+    auto* frame        = (brls::AppletFrame*)this->getView("frame");
+    // What borealis draws from the theme (the highlight, the veil over the
+    // forest), then what it coloured when it made the views.
+    frame->overrideTheme(&theme);
+    app::recolour(frame, dark);
+    if (brls::View* header = frame->getView("brls/applet_frame/header"))
+        header->setLineColor(theme["brls/applet_frame/separator"]);
+    if (auto* footer = dynamic_cast<brls::Box*>(frame->getView("brls/applet_frame/footer")))
+        if (!footer->getChildren().empty())
+            footer->getChildren()[0]->setLineColor(theme["brls/applet_frame/separator"]); // (its top line)
+    decks->setLineColor(theme["brls/sidebar/separator"]);
+    for (brls::Label* label : { dueLabel, (brls::Label*)account, (brls::Label*)studiedToday, (brls::Label*)streakLabel,
+                                (brls::Label*)forestLabel, mediaLabel })
+        if (label)
+            label->setTextColor(mutedColor(dark));
+    colNew->setTextColor(app::countColor(app::CountQueue::New, dark));
+    colLearn->setTextColor(app::countColor(app::CountQueue::Learn, dark));
+    colDue->setTextColor(app::countColor(app::CountQueue::Review, dark));
+}
+
 void DeckPickerActivity::growForest()
 {
     const forest::Scenery* scenery = forest::forToday();
     forestShown          = scenery != nullptr;
     HaloLabel::backdrop = forestShown;
+    applyLook();
     if (!scenery)
     {
         forestData.clear();
