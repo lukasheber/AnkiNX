@@ -33,12 +33,22 @@ brls::Dialog* longTextDialog(const std::string& text);
 // The due counts' colours (Anki's blue, red and green), shared by the deck
 // list, the overview and the study screen: lighter tints on the dark theme,
 // deeper ones on the light theme, where the dark theme's would be faint.
+// (dark: the dark theme's, as the deck list over Memory Forest always is)
 enum class CountQueue { New, Learn, Review };
+NVGcolor countColor(CountQueue queue, bool dark);
 NVGcolor countColor(CountQueue queue);
 // A zero count: it recedes, but stays legible.
+NVGcolor zeroCountColor(bool dark);
 NVGcolor zeroCountColor();
 // Shows a count in its queue's colour, or in the zero colour.
+void setCount(brls::Label* label, int count, CountQueue queue, bool dark);
 void setCount(brls::Label* label, int count, CountQueue queue);
+
+// The text of a view and what it holds in the dark (or light) theme's
+// colours, from the other's: borealis gives a label the theme's colour when
+// it is made. For a screen with its own look (the deck list over Memory
+// Forest, always dark); colours of the app's own are left as they are.
+void recolour(brls::View* view, bool dark);
 
 // While the opening screen shows, nothing shows over it: dialogs and
 // notifications wait (whenShown) until releaseUi, in the order they came.

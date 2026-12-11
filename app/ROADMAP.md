@@ -131,7 +131,7 @@ or decided against; the screens are described in
 | --- | --- | --- |
 | Interface translations (Portuguese, Spanish, Japanese, Chinese, ...) | ✅ | Portuguese (Brazil; also used for Portugal), Spanish (also Latin America), Japanese, Simplified Chinese (asked for in issue #1; Memory Forest in Chinese too); follows the console, or Settings > About > Language (after a restart). Anki's own strings come from rslib |
 | Docked/TV layout: larger card text and buttons at 1080p | ✅ | borealis already renders at 1080p docked; card text is scaled up on a TV (Settings > Study > On a TV: 100/125/150%, default 125%), on top of the deck's zoom, switching live on dock/undock |
-| In-app theme choice (light/dark/follow system) | ✅ | Settings > About > Theme: same as the console, light or dark; applies after a restart (open screens keep their colours) |
+| In-app theme choice (light/dark/follow system) | ✅ | Settings > About > Theme: same as the console, light or dark; applies after a restart (open screens keep their colours); the deck list over a Memory Forest stays dark, for legibility |
 | Resume after sleep: keep the current card, sync on wake if automatic sync is on | ✅ | The study screen stays on its card; 5 s after waking (Wi-Fi back) the deck list refreshes and syncs, or when you return to it. Needs an on-console check |
 
 ## JavaScript evaluation (historical)
