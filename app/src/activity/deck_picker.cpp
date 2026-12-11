@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <chrono>
 #include <functional>
+#include <utility>
 
 using namespace brls::literals;
 
@@ -457,6 +458,9 @@ void DeckPickerActivity::onResume()
     covered = false;
     if (!ready)
         return;
+    // (a rebuild the study screen waited for, left before it ended: followed
+    // from here, so that the forest moves and the CPU boost ends with it)
+    watchRwkv(true);
     if (returningFromSettings)
     {
         // The account may have changed there.
@@ -684,11 +688,14 @@ void DeckPickerActivity::afterSync()
         sync_flow::autoSync([this] { afterSync(); }, sync_flow::Mode::Automatic, true);
 }
 
-void DeckPickerActivity::watchRwkv()
+void DeckPickerActivity::watchRwkv(bool quiet)
 {
+    if (!quiet)
+        rwkvQuiet = false;
     if (rwkvWatching)
         return;
     rwkvWatching = true;
+    rwkvQuiet    = quiet;
     pollRwkv();
 }
 
@@ -712,6 +719,8 @@ void DeckPickerActivity::pollRwkv()
                 ForestView::hold(rwkvLoading);
                 if (state == "loading")
                 {
+                    // (a rebuild: its end is news, quiet or not)
+                    rwkvQuiet = false;
                     // (logged every 2 s, as before the faster polling)
                     static int polls = 0;
                     if (polls++ % 4 == 0)
@@ -721,6 +730,8 @@ void DeckPickerActivity::pollRwkv()
                     return;
                 }
                 rwkvWatching = false;
+                if (std::exchange(rwkvQuiet, false))
+                    return;
                 brls::Logger::info("RWKV: {}", status.dump());
                 if (state == "ready")
                 {

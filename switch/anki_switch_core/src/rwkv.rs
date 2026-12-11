@@ -326,6 +326,8 @@ impl Run {
                 match SchedulerService::rwkv_offline_instant_pass_step(col, request) {
                     Ok(progress) => progress,
                     Err(e) => {
+                        // (no work left to boost: FSRS schedules meanwhile)
+                        self.boost = None;
                         tracing::warn!(error = ?e, "RWKV: status failed");
                         return json!({ "state": "failed", "error": format!("{e:?}") });
                     }

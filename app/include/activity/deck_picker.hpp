@@ -175,8 +175,12 @@ class DeckPickerActivity : public brls::Activity
     // RWKV loads its model state in the background once a collection is
     // open (presets set to RWKV in Anki desktop): followed here, logged, and
     // the counts refreshed once it's ready (RWKV-Instant picks the reviews).
+    // `quiet` (back on this screen): only a rebuild started elsewhere (the
+    // study screen, left while it waited) is followed, so that its end is
+    // seen; when nothing loads, nothing is said or refreshed.
     bool rwkvWatching = false;
     bool rwkvLoading  = false;
-    void watchRwkv();
+    bool rwkvQuiet    = false;
+    void watchRwkv(bool quiet = false);
     void pollRwkv();
 };
