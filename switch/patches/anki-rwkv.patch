@@ -1598,7 +1598,7 @@ index 15f98406a..52fbbcc78 100644
          // With undo
          let notes: Vec<anki_proto::notes::Note> = col
 diff --git a/rslib/src/rwkv/bulk.rs b/rslib/src/rwkv/bulk.rs
-index 79f5bfff3..5d3870071 100644
+index 79f5bfff3..729e80658 100644
 --- a/rslib/src/rwkv/bulk.rs
 +++ b/rslib/src/rwkv/bulk.rs
 @@ -30,8 +30,7 @@ use std::sync::Mutex;
@@ -1611,7 +1611,68 @@ index 79f5bfff3..5d3870071 100644
  
  #[derive(Clone, Copy)]
  #[cfg_attr(not(test), allow(dead_code))]
-@@ -373,7 +372,7 @@ fn warm_up_reviews_bulk_impl(
+@@ -236,6 +235,7 @@ fn warm_up_reviews_bulk_impl(
+     // Feature prepass, in review order. Query features are assigned before
+     // answer features for each review so first-seen ID encodings keep the
+     // same benchmark-compatible order as the per-review path.
++    let phase_started = std::time::Instant::now();
+     let mut original_indices = Vec::new();
+     let mut inputs = Vec::new();
+     let mut answer_features: Vec<f32> = Vec::new();
+@@ -275,6 +275,8 @@ fn warm_up_reviews_bulk_impl(
+     }
+ 
+     let model = inference.model.clone();
++    let features_ms = phase_started.elapsed().as_millis() as u64;
++    let phase_started = std::time::Instant::now();
+ 
+     // Trunk activations for every row: answer lane, plus a query lane that
+     // reads the same pre-review states but never advances them.
+@@ -284,6 +286,8 @@ fn warm_up_reviews_bulk_impl(
+     let mut x_query = record_predictions.then(|| feature_mlp_rows(&model, &query_features, rows));
+     #[cfg(test)]
+     rwkv_warmup_profile_record(RwkvWarmupProfileBucket::FeatureMlp, profile_started);
++    let mlp_ms = phase_started.elapsed().as_millis() as u64;
++    let phase_started = std::time::Instant::now();
+ 
+     if SMALL_MODEL {
+         run_interleaved(
+@@ -322,6 +326,9 @@ fn warm_up_reviews_bulk_impl(
+         )?;
+     }
+ 
++    let layers_ms = phase_started.elapsed().as_millis() as u64;
++    let phase_started = std::time::Instant::now();
++
+     // Recall curves: the per-review path stores one curve per answered
+     // review, keyed by card, so only each card's chronologically last row
+     // survives.
+@@ -331,6 +338,7 @@ fn warm_up_reviews_bulk_impl(
+     for (row, input) in inputs.iter().enumerate() {
+         last_row_by_card.insert(input.card_id, row);
+     }
++    let cards = last_row_by_card.len();
+     #[cfg(test)]
+     if let Some(captured) = &mut inference.captured_curves {
+         *captured = (0..rows)
+@@ -354,6 +362,16 @@ fn warm_up_reviews_bulk_impl(
+     for input in &inputs {
+         inference.warm_up_states.mark_dirty(input);
+     }
++    tracing::info!(
++        target: "anki::scheduler::rwkv::bulk",
++        rows,
++        cards,
++        features_ms,
++        mlp_ms,
++        layers_ms,
++        curves_ms = phase_started.elapsed().as_millis() as u64,
++        "RWKV bulk warm-up phases"
++    );
+ 
+     let Some(x_query) = x_query else {
+         #[cfg(test)]
+@@ -373,7 +391,7 @@ fn warm_up_reviews_bulk_impl(
  }
  
  #[cfg(test)]
@@ -1620,7 +1681,7 @@ index 79f5bfff3..5d3870071 100644
      match module_id {
          0 => RwkvWarmupProfileBucket::ModuleCard,
          1 => RwkvWarmupProfileBucket::ModuleDeck,
-@@ -617,9 +616,9 @@ fn take_stream_state(
+@@ -617,9 +635,9 @@ fn take_stream_state(
      key: i64,
  ) -> Option<ModuleState> {
      match module_id {
@@ -1632,7 +1693,7 @@ index 79f5bfff3..5d3870071 100644
          3 => states.preset.remove(&key),
          _ => states.global.take(),
      }
-@@ -628,13 +627,13 @@ fn take_stream_state(
+@@ -628,13 +646,13 @@ fn take_stream_state(
  fn put_stream_state(states: &mut ReviewStateMaps, module_id: usize, key: i64, state: ModuleState) {
      match module_id {
          0 => {
@@ -1648,7 +1709,7 @@ index 79f5bfff3..5d3870071 100644
          }
          3 => {
              states.preset.insert(key, state);
-@@ -746,6 +745,85 @@ fn layer_states(initial: Option<ModuleState>, layer_count: usize) -> io::Result<
+@@ -746,6 +764,85 @@ fn layer_states(initial: Option<ModuleState>, layer_count: usize) -> io::Result<
      Ok(layers)
  }
  
@@ -1734,7 +1795,7 @@ index 79f5bfff3..5d3870071 100644
  #[allow(clippy::too_many_arguments)]
  fn run_module(
      module: &RwkvModule,
-@@ -757,55 +835,18 @@ fn run_module(
+@@ -757,55 +854,18 @@ fn run_module(
      chunk_size: usize,
      query_recurrence: QueryRecurrence,
  ) -> io::Result<()> {
@@ -7028,10 +7089,10 @@ index 78e0bad97..7e2b1f5d8 100644
          add_review(&mut col, second.id, 1, 2, RevlogReviewKind::Learning)?;
 diff --git a/rslib/src/scheduler/rwkv/offline.rs b/rslib/src/scheduler/rwkv/offline.rs
 new file mode 100644
-index 000000000..78e76aa8a
+index 000000000..53c75ee7f
 --- /dev/null
 +++ b/rslib/src/scheduler/rwkv/offline.rs
-@@ -0,0 +1,2343 @@
+@@ -0,0 +1,2351 @@
 +// Copyright: Ankitects Pty Ltd and contributors
 +// License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 +
@@ -7440,7 +7501,14 @@ index 000000000..78e76aa8a
 +                    .calibration
 +                    .as_ref()
 +                    .is_some_and(|calibration| position + len > calibration.from);
++                let chunk_started = Instant::now();
 +                let predictions = self.inference.warm_up_reviews(chunk, record)?;
++                tracing::info!(
++                    reviews = len,
++                    record,
++                    ms = chunk_started.elapsed().as_millis() as u64,
++                    "RWKV offline replay chunk"
++                );
 +                if let Some(calibration) = &mut self.calibration {
 +                    for (index, prediction) in predictions {
 +                        if position + index as u64 >= calibration.from {
@@ -8707,6 +8775,7 @@ index 000000000..78e76aa8a
 +            } else {
 +                RwkvOfflineRuntime::load_with_saved_state(model, &state_path)?
 +            };
++            tracing::info!(ms = started.elapsed().as_millis() as u64, "RWKV offline model loaded");
 +            if runtime.identity == planned_for {
 +                match plan {
 +                    Some(plan) => {

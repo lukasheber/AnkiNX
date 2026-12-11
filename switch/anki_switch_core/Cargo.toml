@@ -31,6 +31,8 @@ zstd = "0.14.3"
 regex = "1.11.1"
 # The backend's log, core.log (RWKV on the console: memory, timings).
 tracing = "0.1"
+# Its global pool: one worker per core on the console (src/threads.rs).
+rayon = "1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "std"] }
 # Memory Forest (src/forest.rs): its trees' seeds and the day's rolls, as the add-on hashes them.
 sha1 = "0.10"

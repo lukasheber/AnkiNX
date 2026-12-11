@@ -12,6 +12,7 @@ mod occlusion;
 mod optimize;
 mod rwkv;
 mod sysinfo;
+mod threads;
 pub mod presets;
 mod scheduler_choice;
 mod scheduling;

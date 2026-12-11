@@ -690,6 +690,7 @@ fn init(slot: &mut Option<State>, args: &Value) -> ApiResult {
     }
     log_panics_to(root.join(CRASH_LOG));
     start_core_log(&root);
+    crate::threads::start(); // (after the log: it says how it went)
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(1)
         .enable_all()
@@ -908,7 +909,7 @@ fn start_core_log(root: &Path) {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn,anki::scheduler::rwkv=info,anki_switch_core=info"));
     let subscriber = tracing_subscriber::registry().with(filter).with(
-        tracing_subscriber::fmt::layer().with_ansi(false).with_writer(AppendFile(path)),
+        tracing_subscriber::fmt::layer().with_ansi(false).with_writer(AppendFile(path, Default::default())),
     );
     if tracing::subscriber::set_global_default(subscriber).is_err() {
         return; // (already started: init after shutdown)
@@ -918,17 +919,37 @@ fn start_core_log(root: &Path) {
 
 /// The log file, opened for each message and closed after it: on the console
 /// a file open for writing can't be opened by anyone else, so a log kept
-/// open can't be read (over the network, say) until the app exits.
-struct AppendFile(PathBuf);
+/// open can't be read (over the network, say) until the app exits. One
+/// message at a time: for the same reason a second thread's open would fail
+/// while the first writes, and its message would be lost.
+struct AppendFile(PathBuf, std::sync::Mutex<()>);
+
+/// A message's writer: the file, and the turn to write it.
+struct LogTurn<'a> {
+    file: Option<std::fs::File>,
+    _turn: std::sync::MutexGuard<'a, ()>,
+}
+
+impl std::io::Write for LogTurn<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        match &mut self.file {
+            Some(file) => file.write(buf),
+            None => Ok(buf.len()),
+        }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.file.as_mut().map_or(Ok(()), std::io::Write::flush)
+    }
+}
 
 impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for AppendFile {
-    type Writer = Box<dyn std::io::Write + 'a>;
+    type Writer = LogTurn<'a>;
 
     fn make_writer(&'a self) -> Self::Writer {
-        match std::fs::OpenOptions::new().create(true).append(true).open(&self.0) {
-            Ok(file) => Box::new(file),
-            Err(_) => Box::new(std::io::sink()),
-        }
+        let turn = self.1.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let file = std::fs::OpenOptions::new().create(true).append(true).open(&self.0).ok();
+        LogTurn { file, _turn: turn }
     }
 }
 
