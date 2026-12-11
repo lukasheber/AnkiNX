@@ -39,6 +39,24 @@ static void setupCardFontFallbacks()
     }
 }
 
+#ifdef __SWITCH__
+#include <malloc.h>
+#include <switch.h>
+extern "C" char *fake_heap_start, *fake_heap_end;
+
+// The heap (what this launch got from the homebrew loader) and what malloc
+// has handed out: memory a launch leaves behind shows as a smaller heap at
+// the next one.
+static void logHeap(const char* when)
+{
+    struct mallinfo info = mallinfo();
+    brls::Logger::info("memory {}: {} MB malloc'd, heap {} MB", when, (info.uordblks + info.hblkhd) >> 20,
+                       (size_t)(fake_heap_end - fake_heap_start) >> 20);
+}
+#else
+static void logHeap(const char*) {}
+#endif
+
 int main(int argc, char* argv[])
 {
     for (int i = 1; i < argc; i++)
@@ -56,6 +74,7 @@ int main(int argc, char* argv[])
             brls::Logger::setLogOutput(log);
     }
 #endif
+    logHeap("at start");
     if (argc > 0)
         update::setSelfPath(argv[0]); // hbmenu passes the .nro's path
 
@@ -69,6 +88,7 @@ int main(int argc, char* argv[])
         return EXIT_FAILURE;
     }
     brls::Application::createWindow("ankinx/title"_i18n);
+    logHeap("with the window");
     settings::applyTheme(); // light or dark from Settings, else the console's
     // A slimmer top bar than borealis' 88 px: more room for cards and lists.
     brls::getStyle().addMetric("brls/applet_frame/header_height", 72.0f);
@@ -124,5 +144,6 @@ int main(int argc, char* argv[])
     }
     // A downloaded update replaces the .nro now that nothing uses it.
     update::applyPending();
+    logHeap("at exit (window and backend closed)");
     return EXIT_SUCCESS;
 }

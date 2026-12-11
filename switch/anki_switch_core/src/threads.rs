@@ -30,6 +30,7 @@ pub fn start() {
                 .num_threads(cores.len().max(1))
                 .thread_name(|index| format!("rayon-{index}"))
                 .start_handler(move |index| horizon::prefer(index, mask))
+                .spawn_handler(horizon::spawn)
                 .build_global();
             (built, format!("{mask:#x}"))
         };
@@ -47,6 +48,17 @@ pub fn start() {
     });
 }
 
+/// Ends the pool's workers, when the app exits (after the collection is
+/// closed): the pool can't start again. On the console a thread left running
+/// keeps its stack mapped after the app has gone, and the homebrew loader
+/// can't take back the heap above it: the next app opened from the menu got
+/// that much less memory (~150 MB per AnkiNX run, as the workers start once
+/// the window and the backend have taken ~140 MB). Elsewhere nothing to do.
+pub fn stop() {
+    #[cfg(target_os = "horizon")]
+    horizon::stop();
+}
+
 #[cfg(target_os = "horizon")]
 mod horizon {
     extern "C" {
@@ -55,6 +67,81 @@ mod horizon {
         fn svcGetInfo(out: *mut u64, id0: u32, handle: u32, id1: u64) -> u32;
         fn svcGetThreadPriority(priority: *mut i32, handle: u32) -> u32;
         fn svcSetThreadCoreMask(handle: u32, preferred_core: i32, affinity_mask: u32) -> u32;
+    }
+
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    /// The workers' threads (by worker index), to join when they end:
+    /// joining is what unmaps a thread's stack and frees it (libnx
+    /// threadClose).
+    static WORKERS: Mutex<Vec<(usize, libc::pthread_t)>> = Mutex::new(Vec::new());
+    /// The workers that took the job ending them, one bit per index.
+    static ENDED: AtomicU64 = AtomicU64::new(0);
+    /// A worker's stack: rayon's default (libnx's own is 128 KiB).
+    const STACK: usize = 2 << 20;
+    /// How long the exit waits for a worker busy with a job.
+    const STOP_WAIT: Duration = Duration::from_secs(2);
+
+    /// A worker on a thread of our own (not std's, whose JoinHandle can't
+    /// take a thread that ended in pthread_exit).
+    pub(super) fn spawn(thread: rayon::ThreadBuilder) -> std::io::Result<()> {
+        extern "C" fn run(arg: *mut libc::c_void) -> *mut libc::c_void {
+            let thread = unsafe { Box::from_raw(arg.cast::<rayon::ThreadBuilder>()) };
+            thread.run();
+            std::ptr::null_mut()
+        }
+        let index = thread.index();
+        let arg = Box::into_raw(Box::new(thread));
+        unsafe {
+            let mut attr: libc::pthread_attr_t = std::mem::zeroed();
+            libc::pthread_attr_init(&mut attr);
+            libc::pthread_attr_setstacksize(&mut attr, STACK);
+            let mut id: libc::pthread_t = std::mem::zeroed();
+            let rc = libc::pthread_create(&mut id, &attr, run, arg.cast());
+            libc::pthread_attr_destroy(&mut attr);
+            if rc != 0 {
+                drop(Box::from_raw(arg));
+                return Err(std::io::Error::from_raw_os_error(rc));
+            }
+            WORKERS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((index, id));
+        }
+        Ok(())
+    }
+
+    /// Each worker ends its own thread (a job ending in pthread_exit, which
+    /// skips the rest of rayon's loop: the pool is never used again), then
+    /// the ended ones are joined. One still busy after STOP_WAIT (a replay
+    /// left halfway) is left running, as before.
+    pub(super) fn stop() {
+        let workers = std::mem::take(&mut *WORKERS.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+        if workers.is_empty() {
+            return;
+        }
+        rayon::spawn_broadcast(|context| {
+            ENDED.fetch_or(1 << context.index(), Ordering::SeqCst);
+            unsafe { libc::pthread_exit(std::ptr::null_mut()) }
+        });
+        let all = workers.iter().fold(0u64, |mask, (index, _)| mask | 1 << index);
+        let started = Instant::now();
+        while ENDED.load(Ordering::SeqCst) & all != all && started.elapsed() < STOP_WAIT {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let ended = ENDED.load(Ordering::SeqCst);
+        let mut joined = 0;
+        for (index, id) in workers.iter() {
+            if ended & 1 << index != 0 {
+                unsafe { libc::pthread_join(*id, std::ptr::null_mut()) };
+                joined += 1;
+            }
+        }
+        tracing::info!(
+            joined,
+            left = workers.len() - joined,
+            ms = started.elapsed().as_millis() as u64,
+            "rayon pool stopped"
+        );
     }
 
     const INFO_CORE_MASK: u32 = 0;

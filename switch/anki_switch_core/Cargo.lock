@@ -209,6 +209,7 @@ dependencies = [
  "chrono",
  "comemo",
  "futures",
+ "libc",
  "libsqlite3-sys",
  "mitex",
  "prost",

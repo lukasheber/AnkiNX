@@ -993,6 +993,7 @@ fn shutdown(slot: &mut Option<State>) -> ApiResult {
     } = state;
     drop(client); // its connection pool lives on the runtime
     runtime.shutdown_timeout(std::time::Duration::from_secs(3));
+    crate::threads::stop();
     closed
 }
 
