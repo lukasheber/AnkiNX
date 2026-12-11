@@ -12,6 +12,10 @@
 #include "forest/forest_script.hpp"
 #include "forest/forest_thread.hpp"
 
+#ifdef __SWITCH__
+#include <switch.h>
+#endif
+
 using Clock = std::chrono::steady_clock;
 
 namespace
@@ -36,6 +40,18 @@ int64_t nowMs()
 }
 
 double msSince(Clock::time_point t) { return std::chrono::duration<double, std::milli>(Clock::now() - t).count(); }
+
+// This thread's CPU time so far, in ms (0 off the console): a frame that
+// takes longer than its CPU time waited for its core.
+double threadCpuMs()
+{
+#ifdef __SWITCH__
+    u64 ticks = 0;
+    if (R_SUCCEEDED(svcGetInfo(&ticks, InfoType_ThreadTickCount, CUR_THREAD_HANDLE, UINT64_MAX)))
+        return armTicksToNs(ticks) / 1e6;
+#endif
+    return 0;
+}
 
 bool readFile(const std::string& path, std::string& out)
 {
@@ -118,7 +134,7 @@ void ForestView::Worker::run()
     auto started = Clock::now(), reported = started, busyAsked = started;
     bool busy    = ok && forest->busy();
     int frames = 0, failures = 0;
-    double total = 0, worst = 0;
+    double total = 0, worst = 0, cpu = 0;
     bool drawn = false;
     while (ok && !stop)
     {
@@ -128,7 +144,8 @@ void ForestView::Worker::run()
             std::this_thread::sleep_for(CALM_FRAME);
             continue;
         }
-        auto f0 = Clock::now();
+        auto f0     = Clock::now();
+        double cpu0 = threadCpuMs();
         // (one frame that throws must not stop the forest for good: web/core.js)
         if (!forest->frame(std::chrono::duration<double>(f0 - started).count()))
         {
@@ -148,6 +165,7 @@ void ForestView::Worker::run()
         double one = msSince(f0);
         frames++;
         total += one;
+        cpu += threadCpuMs() - cpu0;
         worst = std::max(worst, one);
         if (Clock::now() - busyAsked > BUSY_EVERY)
         {
@@ -156,9 +174,10 @@ void ForestView::Worker::run()
         }
         if (Clock::now() - reported > REPORT_EVERY)
         {
-            brls::Logger::info("forest: {} frames, {:.1f} ms average, {:.1f} ms longest, {}, JS {:.1f} MB", frames,
-                               total / frames, worst, busy ? "busy" : "calm", forest->memoryUsed() / 1048576.0);
-            frames = 0, total = 0, worst = 0;
+            brls::Logger::info("forest: {} frames, {:.1f} ms average ({:.1f} ms CPU), {:.1f} ms longest, {}, JS {:.1f} MB",
+                               frames, total / frames, cpu / frames, worst, busy ? "busy" : "calm",
+                               forest->memoryUsed() / 1048576.0);
+            frames = 0, total = 0, worst = 0, cpu = 0;
             reported = Clock::now();
         }
         auto wait = (busy ? BUSY_FRAME : CALM_FRAME) - (Clock::now() - f0);

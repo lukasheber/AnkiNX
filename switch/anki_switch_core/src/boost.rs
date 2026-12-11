@@ -42,12 +42,11 @@ fn set(on: bool) {
     const NORMAL: u32 = 0; // ApmCpuBoostMode_Normal
     const FAST_LOAD: u32 = 1; // ApmCpuBoostMode_FastLoad
     let rc = unsafe { appletSetCpuBoostMode(if on { FAST_LOAD } else { NORMAL }) };
-    // (once: the answer is the same each time)
-    static LOGGED: std::sync::Once = std::sync::Once::new();
-    LOGGED.call_once(|| match rc {
-        0 => tracing::info!("CPU boost in use"),
-        _ => tracing::info!(rc = format!("{rc:#x}"), "CPU boost not available"),
-    });
+    // (each change: a boost left on slows the GPU, so the log shows when it ends)
+    match rc {
+        0 => tracing::info!(on, "CPU boost"),
+        _ => tracing::info!(on, rc = format!("{rc:#x}"), "CPU boost not available"),
+    }
 }
 
 #[cfg(not(target_os = "horizon"))]
