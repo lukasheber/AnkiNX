@@ -109,8 +109,17 @@ std::string theme()
 
 namespace
 {
-std::string themeAtStart; // (applyTheme's, for themeChangePending)
+// The console's own theme (read before applyTheme sets borealis'), and the
+// one the app opened with.
+brls::ThemeVariant consoleTheme;
+brls::ThemeVariant themeAtStart;
+
+brls::ThemeVariant chosenVariant()
+{
+    std::string value = theme();
+    return value == "light" ? brls::ThemeVariant::LIGHT : value == "dark" ? brls::ThemeVariant::DARK : consoleTheme;
 }
+} // namespace
 
 void setTheme(const std::string& value)
 {
@@ -118,20 +127,17 @@ void setTheme(const std::string& value)
     save();
 }
 
+// (by the theme it gives: Dark on a dark console changes nothing)
 bool themeChangePending()
 {
-    return theme() != themeAtStart;
+    return chosenVariant() != themeAtStart;
 }
 
 void applyTheme()
 {
-    static brls::ThemeVariant console = brls::Application::getPlatform()->getThemeVariant();
-    std::string value                 = theme();
-    themeAtStart                      = value;
-    brls::ThemeVariant variant        = value == "light" ? brls::ThemeVariant::LIGHT
-                                        : value == "dark" ? brls::ThemeVariant::DARK
-                                                          : console;
-    brls::Application::getPlatform()->setThemeVariant(variant);
+    consoleTheme = brls::Application::getPlatform()->getThemeVariant();
+    themeAtStart = chosenVariant();
+    brls::Application::getPlatform()->setThemeVariant(themeAtStart);
 }
 
 std::string forest()
