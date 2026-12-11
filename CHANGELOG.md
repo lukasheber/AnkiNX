@@ -8,6 +8,71 @@ features are still arriving). The version lives in `VERSION`: the `.nro`
 How to release: update `VERSION` and the crate version, add a section here,
 build, then commit and tag (`git tag v0.2.0`).
 
+## 0.13.5-fsrs7 (2026-12-10, experimental)
+
+0.12.7's cleaner study screen, real bold and italic text in cards and
+readable light-theme deck list, in the FSRS-7 edition.
+
+### RWKV
+
+- **Counts update sooner.** Once RWKV has loaded, the deck counts change
+  within half a second instead of up to two seconds later.
+
+The other changes are those of 0.12.7, below.
+
+## 0.12.7 (2026-12-10)
+
+A cleaner study screen, real bold and italic text in cards, and a deck
+list that is easy to read in the light theme.
+
+### Study screen
+
+- **More room for the card.** The deck name, the new, learning and due
+  counts, the timer and the mark star now sit in the header, so the card
+  starts right under it. The card has rounded corners.
+- **Flags on the card.** A flagged card shows a band in the flag's colour
+  along its top edge.
+- **Draw is now optional.** The Draw button is off by default. To use the
+  whiteboard, turn on **Settings › Study › Show the Draw button over the
+  card (handheld)**. Draw then sits at the card's bottom-right corner,
+  with **Clear** beside it while you draw.
+- **Cards stand out in the dark theme.** The card is a shade lighter than
+  the screen, so its edges are easy to see.
+
+### Cards
+
+- **Real bold and italic.** Bold text uses a true bold typeface for Latin
+  and Japanese instead of a thickened regular one. Serif and monospace
+  text have their own bold and italic styles.
+- **Bold stays bold in deck fonts.** When a deck's own font lacks some
+  characters, such as Japanese in a Latin-only font, those characters are
+  bold too.
+- **Faster first cards.** Cards that use their own fonts or bold text
+  open faster the first time.
+
+### Themes
+
+- **A readable deck list in the light theme.** Over a Memory Forest
+  background, the deck list always uses light text on a darkened scene,
+  whatever the theme. Without a background, it follows the theme.
+- **Theme changes apply at the next launch.** Choosing another theme in
+  **Settings › About › Theme** asks you to restart AnkiNX, instead of
+  leaving open screens half in the old colours.
+- **Matching counts.** In the light theme, the deck overview and the
+  study screen use the same count colours as the deck list.
+
+### Fixed
+
+- **The deck list keeps your place.** Coming back from studying, a deck's
+  overview or Settings, the focus returns to the deck you were on instead
+  of jumping to another one.
+- **No tick in action menus.** Menus of actions, such as the card menu or
+  **Custom study**, no longer mark an entry as if it were selected.
+- **Off looks off.** In Settings, options set to Off show it in grey
+  rather than in the colour of a chosen value.
+- **Flag menu.** The card menu's **Flag** item no longer ends in an empty
+  box.
+
 ## 0.13.4-fsrs7 (2026-12-10, experimental)
 
 0.12.6's dependable start, larger heatmap and fewer sync messages, in the
