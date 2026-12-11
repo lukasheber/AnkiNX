@@ -28,6 +28,8 @@ constexpr float DIM = 0.4f;
 // Frames in a row that throw before the forest gives up.
 constexpr int MAX_FAILURES = 5;
 
+std::atomic<bool> held{ false }; // ForestView::hold
+
 int64_t nowMs()
 {
     return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
@@ -117,10 +119,11 @@ void ForestView::Worker::run()
     bool busy    = ok && forest->busy();
     int frames = 0, failures = 0;
     double total = 0, worst = 0;
+    bool drawn = false;
     while (ok && !stop)
     {
         answer(*forest);
-        if (nowMs() - seen > UNSEEN_MS)
+        if (nowMs() - seen > UNSEEN_MS || (held && drawn))
         {
             std::this_thread::sleep_for(CALM_FRAME);
             continue;
@@ -141,6 +144,7 @@ void ForestView::Worker::run()
             frame.assign(forest->pixels(), forest->pixels() + (size_t)width * height * 4);
             fresh = true;
         }
+        drawn      = true;
         double one = msSince(f0);
         frames++;
         total += one;
@@ -170,6 +174,12 @@ void ForestView::Worker::run()
     delete forest;
 }
 
+
+void ForestView::hold(bool hold)
+{
+    if (held.exchange(hold) != hold)
+        brls::Logger::info("forest: {}", hold ? "held while RWKV replays" : "moving again");
+}
 
 ForestView::ForestView(bool dim)
     : dim(dim)

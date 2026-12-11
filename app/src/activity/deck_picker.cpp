@@ -709,6 +709,7 @@ void DeckPickerActivity::pollRwkv()
             brls::sync([this, status] {
                 std::string state = status.value("state", "");
                 rwkvLoading = state == "loading";
+                ForestView::hold(rwkvLoading);
                 if (state == "loading")
                 {
                     // (logged every 2 s, as before the faster polling)

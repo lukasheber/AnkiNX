@@ -34,6 +34,10 @@ class ForestView : public brls::View
     std::function<void()> onReady;
     // The first frame fades in (over a screen already showing), not at once.
     bool fadeIn = false;
+    // Every forest holds its frame (drawn once if none yet) while RWKV
+    // replays the review history: a frame takes most of a core, and RWKV
+    // needs them all (about twice as fast).
+    static void hold(bool held);
     // What the scene tells the app (ForestScript::onEvent), on the UI thread.
     std::function<void(const std::string& name, const std::string& value)> onEvent;
 
