@@ -152,6 +152,7 @@ std::string natureNoteOf(int level)
     return level ? note + " " + "ankinx/settings/nature_switch_back"_i18n : note;
 }
 
+// (notes: readable in both themes; text_disabled is for values that are off)
 brls::Label* hint(const std::string& text)
 {
     auto* label = new brls::Label();
@@ -159,7 +160,7 @@ brls::Label* hint(const std::string& text)
     label->setMarginTop(4);
     label->setMarginLeft(16);
     label->setMarginBottom(8);
-    label->setTextColor(brls::Application::getTheme()["brls/text_disabled"]);
+    label->setTextColor(brls::Application::getTheme()["brls/header/subtitle"]);
     label->setText(text);
     return label;
 }
@@ -697,7 +698,7 @@ brls::View* SettingsActivity::studyTab()
     keyboardNote->setFontSize(16);
     keyboardNote->setMarginTop(8);
     keyboardNote->setMarginLeft(16);
-    keyboardNote->setTextColor(brls::Application::getTheme()["brls/text_disabled"]);
+    keyboardNote->setTextColor(brls::Application::getTheme()["brls/header/subtitle"]);
     keyboardNote->setText("ankinx/settings/typing_keyboard_note"_i18n);
     box->addView(keyboardNote);
     // Card types typed in hiragana (romaji converted as it is typed).
@@ -761,7 +762,7 @@ brls::View* SettingsActivity::backgroundTab()
     natureNote->setFontSize(16);
     natureNote->setMarginTop(8);
     natureNote->setMarginLeft(16);
-    natureNote->setTextColor(brls::Application::getTheme()["brls/text_disabled"]);
+    natureNote->setTextColor(brls::Application::getTheme()["brls/header/subtitle"]);
     natureNote->setText(natureNoteOf(level));
     // Customize (Memory Forest's page behind "Customize <level> ›"): under it
     auto* custom     = new brls::Box(brls::Axis::COLUMN);
@@ -807,7 +808,7 @@ brls::View* SettingsActivity::backgroundTab()
     weatherNote->setFontSize(16);
     weatherNote->setMarginTop(8);
     weatherNote->setMarginLeft(16);
-    weatherNote->setTextColor(brls::Application::getTheme()["brls/text_disabled"]);
+    weatherNote->setTextColor(brls::Application::getTheme()["brls/header/subtitle"]);
     weatherNote->setText("ankinx/settings/weather_note"_i18n);
     box->addView(weatherNote);
 
@@ -866,7 +867,7 @@ brls::View* SettingsActivity::backgroundTab()
     countsNote->setFontSize(16);
     countsNote->setMarginTop(8);
     countsNote->setMarginLeft(16);
-    countsNote->setTextColor(brls::Application::getTheme()["brls/text_disabled"]);
+    countsNote->setTextColor(brls::Application::getTheme()["brls/header/subtitle"]);
     countsNote->setText("ankinx/settings/forest_counts_note"_i18n);
     box->addView(countsNote);
 

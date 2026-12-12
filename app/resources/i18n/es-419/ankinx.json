@@ -114,7 +114,16 @@
     "total_cards": "Total de tarjetas",
     "study_now": "Estudiar ahora",
     "custom_study": "Estudio personalizado",
-    "options": "Opciones"
+    "options": "Opciones",
+    "rebuild": "Reconstruir",
+    "empty": "Vaciar",
+    "delete": "Eliminar mazo",
+    "rebuild_done_one": "Reconstruido: {} tarjeta",
+    "rebuild_done_other": "Reconstruido: {} tarjetas",
+    "empty_done_one": "{} tarjeta devuelta a su mazo",
+    "empty_done_other": "{} tarjetas devueltas a sus mazos",
+    "delete_done_one": "Mazo eliminado. {} tarjeta devuelta a su mazo",
+    "delete_done_other": "Mazo eliminado. {} tarjetas devueltas a sus mazos"
   },
   "options": {
     "title": "Opciones del mazo",

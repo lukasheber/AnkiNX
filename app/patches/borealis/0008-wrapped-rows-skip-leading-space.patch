@@ -1,0 +1,46 @@
+Wrapped text: no leading space on the rows after a break
+
+nvgTextBreakLines starts a wrapped row at the space before its first word,
+so every character belongs to a row (the text cursor counts on that). The
+space was drawn too: the second line of a wrapped label, as a notification
+("3 cards returned to their / decks"), began one space to the right.
+nvgTextBoxWithCursor now skips it when drawing, except in a row that holds
+the cursor and in rows that follow a line break or begin the text.
+
+--- a/library/lib/extern/nanovg/nanovg.c
++++ b/library/lib/extern/nanovg/nanovg.c
+@@ -2723,6 +2723,7 @@
+ 	float lineh = 0;
+ 	int cursorPosition = 0;
+ 	int drawCursor = cursor >= 0;
++	const char* text = string;
+ 
+ 	if (state->fontId == FONS_INVALID) return;
+ 
+@@ -2742,12 +2743,23 @@
+ 					cursorPosition = cursor;
+ 				}
+ 			}
++			// A wrapped row begins at the space before its first word (the
++			// break keeps every character in a row, for the cursor): that
++			// space isn't drawn, unless the cursor is in the row.
++			const char* start = row->start;
++			float width = row->width;
++			if (cursorPosition < 0 && start > text && start[-1] != '\n' && start[-1] != '\r') {
++				while (start < row->end && *start == ' ')
++					start++;
++				if (start != row->start)
++					width -= nvgTextBounds(ctx, 0, 0, row->start, start, NULL);
++			}
+ 			if (haling & NVG_ALIGN_LEFT)
+-				nvgTextWithCursor(ctx, x, y, row->start, row->end, cursorPosition);
++				nvgTextWithCursor(ctx, x, y, start, row->end, cursorPosition);
+ 			else if (haling & NVG_ALIGN_CENTER)
+-				nvgTextWithCursor(ctx, x + breakRowWidth*0.5f - row->width*0.5f, y, row->start, row->end, cursorPosition);
++				nvgTextWithCursor(ctx, x + breakRowWidth*0.5f - width*0.5f, y, start, row->end, cursorPosition);
+ 			else if (haling & NVG_ALIGN_RIGHT)
+-				nvgTextWithCursor(ctx, x + breakRowWidth - row->width, y, row->start, row->end, cursorPosition);
++				nvgTextWithCursor(ctx, x + breakRowWidth - width, y, start, row->end, cursorPosition);
+ 			y += lineh * state->lineHeight;
+ 		}
+ 		string = rows[nrows-1].next;

@@ -114,7 +114,16 @@
     "total_cards": "卡片总数",
     "study_now": "开始学习",
     "custom_study": "自定义学习",
-    "options": "选项"
+    "options": "选项",
+    "rebuild": "重建",
+    "empty": "清空",
+    "delete": "删除牌组",
+    "rebuild_done_one": "已重建：{} 张卡片",
+    "rebuild_done_other": "已重建：{} 张卡片",
+    "empty_done_one": "{} 张卡片已退回原牌组",
+    "empty_done_other": "{} 张卡片已退回原牌组",
+    "delete_done_one": "牌组已删除，{} 张卡片已退回原牌组",
+    "delete_done_other": "牌组已删除，{} 张卡片已退回原牌组"
   },
   "options": {
     "title": "牌组选项",

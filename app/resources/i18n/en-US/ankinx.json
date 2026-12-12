@@ -114,7 +114,16 @@
     "total_cards": "Total cards",
     "study_now": "Study now",
     "custom_study": "Custom study",
-    "options": "Options"
+    "options": "Options",
+    "rebuild": "Rebuild",
+    "empty": "Empty",
+    "delete": "Delete deck",
+    "rebuild_done_one": "Rebuilt: {} card",
+    "rebuild_done_other": "Rebuilt: {} cards",
+    "empty_done_one": "{} card returned to its deck",
+    "empty_done_other": "{} cards returned to their decks",
+    "delete_done_one": "Deck deleted. {} card returned to its deck",
+    "delete_done_other": "Deck deleted. {} cards returned to their decks"
   },
   "options": {
     "title": "Deck options",
