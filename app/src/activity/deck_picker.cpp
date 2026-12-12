@@ -727,20 +727,16 @@ void DeckPickerActivity::updateSyncDot(bool pending)
         syncDot->setVisibility(pending ? brls::Visibility::VISIBLE : brls::Visibility::INVISIBLE);
 }
 
-// A media sync running in the background: the sync icon turns and its
-// progress is written beside it, updated until it ends.
+// A media sync running in the background: the sync icon turns, and once it
+// has files to move (most syncs only check) its progress is written beside
+// it, updated until it ends.
 void DeckPickerActivity::showMediaSync(bool active)
 {
     syncIcon->setSpinning(active);
     int generation = ++mediaGeneration;
-    if (!active)
-    {
-        mediaLabel->setVisibility(brls::Visibility::GONE);
-        return;
-    }
-    mediaLabel->setText("ankinx/sync/media_syncing"_i18n);
-    mediaLabel->setVisibility(brls::Visibility::VISIBLE);
-    refreshMediaProgress(generation);
+    mediaLabel->setVisibility(brls::Visibility::GONE);
+    if (active)
+        refreshMediaProgress(generation);
 }
 
 void DeckPickerActivity::refreshMediaProgress(int generation)
@@ -766,13 +762,22 @@ void DeckPickerActivity::refreshMediaProgress(int generation)
                 brls::Logger::warning("media sync: AnkiWeb's media position unknown ({}), no percentage",
                                       progress["usn_error"].get<std::string>());
             }
-            if (progress.is_object() && progress["files"].is_number())
+            if (progress.is_object() && progress.value("moving", false))
             {
-                std::string files = groupDigits(progress["files"].get<long long>());
-                mediaLabel->setText(progress["percent"].is_number()
-                                        ? brls::getStr("ankinx/sync/media_progress", files,
-                                                       progress["percent"].get<int>())
-                                        : brls::getStr("ankinx/sync/media_files", files));
+                if (progress["files"].is_number())
+                {
+                    std::string files = groupDigits(progress["files"].get<long long>());
+                    mediaLabel->setText(progress["percent"].is_number()
+                                            ? brls::getStr("ankinx/sync/media_progress", files,
+                                                           progress["percent"].get<int>())
+                                            : brls::getStr("ankinx/sync/media_files", files));
+                }
+                else
+                {
+                    // (no media list yet: a profile's first media download)
+                    mediaLabel->setText("ankinx/sync/media_syncing"_i18n);
+                }
+                mediaLabel->setVisibility(brls::Visibility::VISIBLE);
             }
             brls::delay(1500, [this, generation] {
                 if (generation == mediaGeneration)

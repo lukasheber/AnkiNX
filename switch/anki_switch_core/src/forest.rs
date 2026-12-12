@@ -2483,7 +2483,18 @@ fn record_day(col: &mut Collection, today: NaiveDate, scenery: &str, mood: &Valu
         return Ok(());
     }
     month[&day] = now;
-    col.set_config_json(&key, &month, false)?;
+    // Pending (usn -1) without moving the collection's modification time, as set_config_json
+    // would: the record isn't a change of yours waiting to sync (the sync button's dot came back
+    // right after a sync, when the forest recorded the day as it ended, or when the weather
+    // turned). A sync sends the whole config whenever this side has changed, so it goes with
+    // your next review.
+    let modified = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    col.storage.db().execute(
+        "insert or replace into config (key, usn, mtime_secs, val) values (?1, -1, ?2, ?3)",
+        rusqlite::params![key, modified, serde_json::to_vec(&month)?],
+    )?;
     Ok(())
 }
 
@@ -2763,6 +2774,32 @@ mod tests {
         assert_eq!(r.custom("wild"), json!({ "crows": false, "fire_from": 2 }));
         assert_eq!(Rules::of("peaceful", &json!({ "fire_heal": 3, "grass": true })).grass, true);
         assert_eq!(Rules::of("merciless", &json!({ "strike_after": 2.5 })).strike_after, 1);
+    }
+
+    /// The day's record waits for the next sync without being a change of its own: right after a
+    /// sync, the collection still has nothing to sync.
+    #[test]
+    fn day_record_is_pending_but_not_a_change() {
+        use anki_proto::sync::sync_status_response::Required;
+        let dir = tempfile::tempdir().unwrap();
+        let mut col = anki::collection::CollectionBuilder::new(dir.path().join("collection.anki2")).build().unwrap();
+        col.storage.db().execute("update col set ls = max(mod, scm)", []).unwrap();
+        assert_eq!(col.sync_status_offline().unwrap(), Required::NoChanges);
+
+        let day = NaiveDate::from_ymd_opt(2026, 12, 12).unwrap();
+        record_day(&mut col, day, "meadow", &json!({ "source": "real", "weather": "rain" })).unwrap();
+        record_day(&mut col, day, "meadow", &json!({ "source": "real", "weather": "snow" })).unwrap();
+        assert_eq!(col.sync_status_offline().unwrap(), Required::NoChanges);
+        let (usn, val): (i32, Vec<u8>) = col
+            .storage
+            .db()
+            .query_row("select usn, val from config where key = 'memoryForestDays.2026-12'", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(usn, -1);
+        let month: Value = serde_json::from_slice(&val).unwrap();
+        assert_eq!(month, json!({ "12": { "s": "meadow", "w": ["rain", "snow"] } }));
     }
 
     #[test]
