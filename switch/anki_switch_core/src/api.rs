@@ -2740,8 +2740,7 @@ impl State {
         if memory != before {
             self.save_forest_memory(&memory)?;
         }
-        // (the keys as they are now: the page may have saved the day's record in the collection,
-        // which moves its modification time)
+        // (the keys as they are now, after the page)
         let col = self.col()?;
         self.forest = Some(ForestCache { quick: quick_key(col)?, full: full_key(col)?, page: page.clone() });
         Ok(page)
@@ -2805,9 +2804,10 @@ impl State {
     }
 
     /// `media_sync_progress`: `files` (on this console), and while a media
-    /// sync runs `percent`, how much of AnkiWeb's media history it has gone
-    /// through (null until known). AnkiWeb doesn't say how many files there
-    /// will be, only where its history ends.
+    /// sync runs `moving` (it has files to move, not only to check) and
+    /// `percent`, how much of AnkiWeb's media history it has gone through
+    /// (null until known). AnkiWeb doesn't say how many files there will be,
+    /// only where its history ends.
     fn media_sync_progress(&mut self) -> ApiResult {
         self.collect_media_sync();
         let Some(sync) = self.media_sync.as_ref() else {
@@ -2827,8 +2827,13 @@ impl State {
             _ => None,
         };
         let usn_error = sync.usn_error.lock().ok().and_then(|e| e.clone());
+        // Files to move: AnkiWeb's media history goes further than this console's, or some have
+        // moved already (uploads too). Most syncs only check, and move none.
+        let behind = matches!((sync.start, server_usn), (Some((_, usn)), Some(server)) if server > usn);
+        let moving = behind || self.progress.media_transfers().unwrap_or(0) > 0;
         Ok(json!({
             "active": true,
+            "moving": moving,
             "files": files,
             "percent": percent,
             "usn_error": usn_error,

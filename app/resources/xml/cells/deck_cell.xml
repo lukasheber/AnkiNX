@@ -14,8 +14,9 @@
     <HaloLabel id="new" width="90" height="auto" fontSize="22" horizontalAlign="right" />
     <HaloLabel id="learn" width="90" height="auto" fontSize="22" horizontalAlign="right" />
     <HaloLabel id="review" width="90" height="auto" fontSize="22" horizontalAlign="right" />
-    <!-- Tap: the deck overview (R with a controller) -->
+    <!-- Tap: the deck overview (R with a controller). With a halo as the
+         rest of the row: over a bright sky (the sun) it was lost. -->
     <brls:Box id="more" width="60" height="64" justifyContent="center" alignItems="center">
-        <brls:Label id="moreIcon" width="auto" height="auto" fontSize="26" textColor="#888888" />
+        <HaloLabel id="moreIcon" width="auto" height="auto" fontSize="26" textColor="#888888" />
     </brls:Box>
 </brls:Box>
