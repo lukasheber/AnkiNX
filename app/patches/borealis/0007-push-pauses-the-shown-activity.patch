@@ -1,0 +1,54 @@
+pushActivity: pause the activity underneath, not one that is leaving
+
+A popped activity stays on the stack until its hide animation ends. An
+activity pushed meanwhile, from the onResume() of the activity the pop
+uncovers (AnkiNX's deck list opening a sync's "please wait" after
+studying), paused the leaving one instead, so the deck list never knew it
+was covered: its refresh ended under the dialog and gave the focus back to
+a deck row, whose highlight drew over the dialog. Popped activities are
+now marked as leaving, and the pause goes to the top one that isn't.
+
+--- a/library/include/borealis/core/activity.hpp
++++ b/library/include/borealis/core/activity.hpp
+@@ -109,6 +109,12 @@
+     setInFadeAnimation(bool translucent);
+ 
+     /**
++     * Popped: still on the stack until its hide animation ends, but no
++     * longer the activity the user is on.
++     */
++    bool leaving = false;
++
++    /**
+      * Shows the activity with a fade in animation, or no animation at all.
+      */
+     void show(std::function<void(void)> cb, bool animate, float animationDuration);
+--- a/library/lib/core/application.cpp
++++ b/library/lib/core/application.cpp
+@@ -911,6 +911,7 @@
+ 
+     Activity* last = Application::activitiesStack[Application::activitiesStack.size() - 1];
+     last->willDisappear(true);
++    last->leaving = true;
+ 
+     last->setInFadeAnimation(true);
+ 
+@@ -1003,10 +1004,15 @@
+     activity->onContentAvailable();
+     activity->resizeToFitWindow();
+ 
+-    if (!Application::activitiesStack.empty())
++    // Paused: the activity the user is on, not one still fading out after a
++    // pop (pushed from the onResume() of the activity it uncovers, which is
++    // the one covered now)
++    for (auto it = Application::activitiesStack.rbegin(); it != Application::activitiesStack.rend(); ++it)
+     {
+-        Activity* last = Application::activitiesStack[Application::activitiesStack.size() - 1];
+-        last->onPause();
++        if ((*it)->leaving)
++            continue;
++        (*it)->onPause();
++        break;
+     }
+ 
+     bool fadeIn = animation == TransitionAnimation::FADE || animation == TransitionAnimation::SLIDE_LEFT || animation == TransitionAnimation::SLIDE_RIGHT; // wait for the old activity animation to be done before showing the new one?

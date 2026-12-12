@@ -44,7 +44,8 @@
                  whiteboard (touch), grey outlined pills, a mode toggle (filled
                  while drawing) and Clear while it is on. The card menu is Y
                  held. Each pill sits in a transparent target, 64 px tall, so a
-                 finger finds it. -->
+                 finger finds it. Both start hidden: showCardState shows Draw
+                 once a card is shown, if Settings > Study asks for it. -->
             <brls:Box id="cardTools" positionType="absolute" positionBottom="0" positionRight="0" width="auto"
                 height="auto" axis="row" alignItems="flexEnd">
                 <brls:Box id="clearTarget" width="auto" height="auto" paddingTop="22" paddingBottom="8"
@@ -56,7 +57,7 @@
                     </brls:Box>
                 </brls:Box>
                 <brls:Box id="penTarget" width="auto" height="auto" paddingTop="22" paddingBottom="8"
-                    paddingLeft="10" paddingRight="8">
+                    paddingLeft="10" paddingRight="8" visibility="gone">
                     <brls:Box id="penButton" width="auto" height="34" axis="row" alignItems="center" paddingLeft="12"
                         paddingRight="14" cornerRadius="17" borderThickness="1.5">
                         <brls:Label id="penIcon" width="auto" height="auto" fontSize="22" marginRight="6" />
