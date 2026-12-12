@@ -30,6 +30,17 @@ fn call(cmd: &str, args: Value) -> Value {
     value
 }
 
+/// The deck list's counts (new/learn/due per deck, subdecks indented).
+fn print_counts(label: &str) -> Value {
+    let tree = call("deck_tree", json!({}));
+    println!("COUNTS {label}:");
+    for d in tree["ok"]["decks"].as_array().cloned().unwrap_or_default() {
+        let indent = "  ".repeat(d["level"].as_u64().unwrap_or(1) as usize);
+        println!("{indent}{} {}/{}/{}", d["name"], d["new"], d["learn"], d["review"]);
+    }
+    tree
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let dir = args.next().expect("usage: rwkv_probe <data dir> <models dir> [answers]");
@@ -57,7 +68,7 @@ fn main() {
         call("sync", json!({}));
     }
     call("rwkv_status", json!({}));
-    let tree = call("deck_tree", json!({}));
+    let tree = print_counts("ready");
     // (PROBE_DECK: a top-level deck by name; else the first)
     let decks = tree["ok"]["decks"].as_array().cloned().unwrap_or_default();
     let wanted = std::env::var("PROBE_DECK").ok();
@@ -79,9 +90,26 @@ fn main() {
         }
         // (as the study screen does while the card is shown)
         call("rwkv_refresh", json!({}));
+        // (PROBE_THINK_MS: time on the card before answering, as a person takes; else instant)
+        if let Some(ms) = std::env::var("PROBE_THINK_MS").ok().and_then(|ms| ms.parse().ok()) {
+            std::thread::sleep(Duration::from_millis(ms));
+        }
         call("answer", json!({ "ease": 3 }));
     }
+    print_counts("after answering");
     call("rwkv_status", json!({}));
+    // (as the deck list does a moment later, once the study screen has closed)
+    std::thread::sleep(Duration::from_secs(3));
+    print_counts("a moment later");
+    // Scored from scratch, the answer included: what the counts after an answer should be.
+    call("close", json!({}));
+    call("open", json!({}));
+    let reopened = Instant::now();
+    while call("rwkv_status", json!({}))["ok"]["state"] == "loading" {
+        assert!(reopened.elapsed() < Duration::from_secs(900));
+        std::thread::sleep(Duration::from_secs(2));
+    }
+    print_counts("reopened");
     call("close", json!({}));
     let log = std::fs::read_to_string(std::path::Path::new(&dir).join("core.log")).unwrap_or_default();
     println!("---- core.log\n{log}");
