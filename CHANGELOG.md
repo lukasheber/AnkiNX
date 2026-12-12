@@ -8,6 +8,51 @@ features are still arriving). The version lives in `VERSION`: the `.nro`
 How to release: update `VERSION` and the crate version, add a section here,
 build, then commit and tag (`git tag v0.2.0`).
 
+## 0.13.7-fsrs7 (2026-12-12, experimental)
+
+0.12.8's filtered deck actions and quieter sync icon, in the FSRS-7
+edition.
+
+The changes are those of 0.12.8, below.
+
+## 0.12.8 (2026-12-12)
+
+Filtered decks get their own actions, and the sync icon only reports
+real changes.
+
+### Filtered decks
+
+- **Rebuild, Empty and Delete.** A filtered deck, such as the Custom
+  Study Session, shows **Rebuild** (X), **Empty** (Y) and **Delete
+  deck** (−) on its overview instead of Custom study and Options.
+  Empty and Delete return its cards to their own decks, and a message
+  says how many went back. Its description explains what a filtered
+  deck is, as in Anki.
+
+### Sync
+
+- **No pending changes right after a sync.** Memory Forest's daily
+  record and collapsing or expanding a deck no longer make the sync icon
+  show changes to send. Both still sync with your next reviews.
+- **Media count only when files move.** The file count next to the sync
+  icon now appears only when media is being uploaded or downloaded, not
+  while AnkiNX just checks that everything is up to date.
+
+### Fixed
+
+- **Readable notes in Settings.** The explanations under the options are
+  easy to read in the dark theme.
+- **No Draw flash.** The Draw button no longer flashes while the study
+  screen opens.
+- **No highlight over the sync dialog.** The deck list's highlighted row
+  no longer shows through the sync dialog after studying.
+- **The "···" button stays visible** on deck rows over a bright sky.
+- **Steadier deck overview.** The overview no longer jumps when the
+  deck's description appears, and descriptions have more space between
+  lines.
+- **Cleaner messages.** A message that wraps onto a second line no
+  longer starts that line with a space.
+
 ## 0.13.6-fsrs7 (2026-12-11, experimental)
 
 RWKV loads about three times faster, and AnkiNX no longer loses memory
