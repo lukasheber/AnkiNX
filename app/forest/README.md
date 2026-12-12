@@ -20,6 +20,7 @@ full-screen forest opens it.
 | `reference.py` | Runs the add-on's own Python on a collection and lists every difference from `forest.rs` |
 | `../src/forest/pixel_canvas.cpp` | The canvas: pixel-exact fills, paths, clipping, images and image data, natively |
 | `../src/forest/forest_script.cpp` | QuickJS running the bundle |
+| `../src/forest/js_pool.cpp` | QuickJS's own heap (TLSF), apart from the app's malloc |
 | `../src/forest/forest_thread.cpp` | Its threads: 1 MB of stack, core 2 on the Switch |
 | `../src/view/forest_view.cpp` | The view that shows the forest's frames, behind the deck list or on its own |
 | `../src/activity/forest.cpp` | The forest on the whole screen |

@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 // A canvas 2D context for pixel art: what Memory Forest's scenes draw with
@@ -55,9 +56,9 @@ class PixelCanvas
 
     // A CSS colour (#rgb, #rgba, #rrggbb, #rrggbbaa, rgb(), rgba(), hsl(),
     // hsla(), a few names). False, and the fill unchanged, if it isn't one.
-    bool setFill(const std::string& css);
+    bool setFill(const char* css, size_t len);
     void setAlpha(double alpha);
-    bool setOp(const std::string& name);
+    bool setOp(const char* name, size_t len);
     void save();
     void restore();
     void setTransform(const Transform& t);
@@ -79,23 +80,30 @@ class PixelCanvas
                       int dirtyH);
 
   private:
+    using Mask = std::shared_ptr<std::vector<uint8_t>>;
     struct State
     {
         uint8_t fill[4] = { 0, 0, 0, 255 }; // straight RGBA
         double alpha    = 1;
         Op op           = Op::SourceOver;
         Transform t;
-        std::shared_ptr<std::vector<uint8_t>> clip; // w*h coverage, or none
+        Mask clip; // w*h coverage, or none
     };
     struct Span
     {
         int y, x0, x1; // pixels [x0, x1) of row y
     };
+    struct Edge
+    {
+        double x0, y0, x1, y1;
+        int dir;
+    };
 
     // The pixels a path covers, row by row.
     void cover(const double* ops, size_t n, std::vector<Span>& out) const;
     void coverRect(double x, double y, double w, double h, std::vector<Span>& out) const;
-    void coverPolygon(const std::vector<double>& pts, const std::vector<size_t>& starts, std::vector<Span>& out) const;
+    void coverPolygon(const double* pts, size_t count, const size_t* starts, size_t polygons,
+                      std::vector<Span>& out) const;
     void paint(const std::vector<Span>& spans);
     // Blend one premultiplied source pixel into dst under the state's op.
     void blend(uint8_t* dst, const uint8_t* src, uint8_t clip) const;
@@ -104,5 +112,14 @@ class PixelCanvas
     std::vector<uint8_t> px;
     State st;
     std::vector<State> stack;
-    mutable std::vector<Span> spans; // scratch
+    // Scratch, kept between calls: a frame draws hundreds of shapes, and the
+    // app's heap is slow after RWKV's replay.
+    mutable std::vector<Span> spans;
+    mutable std::vector<Edge> edges;
+    mutable std::vector<std::pair<double, int>> cross;
+    mutable std::vector<double> pathPts;
+    mutable std::vector<size_t> pathStarts;
+    std::vector<int> cols;
+    std::vector<uint8_t> self; // drawImage of the canvas onto itself
+    std::vector<Mask> masks;   // clip masks, reused once no state holds them
 };

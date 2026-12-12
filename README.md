@@ -275,6 +275,7 @@ must also offer its source code.
 | litehtml (HTML/CSS layout; our changes in `app/patches/litehtml`) | BSD-3-Clause |
 | gumbo (HTML parser, bundled with litehtml) | Apache-2.0 |
 | QuickJS-ng (card JavaScript) | MIT |
+| TLSF by Matthew Conte (Memory Forest's JavaScript heap) | BSD-3-Clause |
 | Card page runtime (`app/resources/script/runtime.js`, built from `app/js`; licence texts in `runtime-licenses.txt`): linkedom, uhyphen, boolbase | ISC |
 | … htmlparser2, dom-serializer, cssom, html-escaper, jQuery | MIT |
 | … css-select, css-what, domhandler, domutils, domelementtype, entities, nth-check | BSD-2-Clause |

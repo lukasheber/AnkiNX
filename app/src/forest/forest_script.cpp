@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <quickjs.h>
 
+#include "forest/js_pool.hpp"
 #include "forest/pixel_canvas.hpp"
 
 using Clock = std::chrono::steady_clock;
@@ -18,7 +19,8 @@ constexpr auto BUILD_BUDGET = std::chrono::seconds(60);
 // pixel: 3 s on the console), and it runs on its own thread: only a script
 // stuck for good is stopped.
 constexpr auto FRAME_BUDGET = std::chrono::seconds(20);
-// Sprites, layers and the scenes' tables; the forest thread's own runtime.
+// Sprites, layers and the scenes' tables; the forest thread's own runtime,
+// on its own heap (JsPool), which may take this much and an eighth more.
 constexpr size_t MEMORY_LIMIT = 96u << 20;
 // Within the forest thread's stack (see app/src/forest/forest_view.cpp).
 constexpr size_t STACK_LIMIT = 512u << 10;
@@ -121,10 +123,28 @@ JSValue pcResize(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv)
     return JS_UNDEFINED;
 }
 
+// A JS string's characters, as the setters take them (no copy on the heap).
+template <typename F>
+bool withString(JSContext* ctx, int argc, JSValueConst* argv, int i, F f)
+{
+    if (i >= argc)
+        return false;
+    size_t len;
+    const char* s = JS_ToCStringLen(ctx, &len, argv[i]);
+    if (!s)
+    {
+        JS_FreeValue(ctx, JS_GetException(ctx));
+        return false;
+    }
+    bool ok = f(s, len);
+    JS_FreeCString(ctx, s);
+    return ok;
+}
+
 JSValue pcFill(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv)
 {
     CANVAS(0);
-    return JS_NewBool(ctx, argc > 1 && c->setFill(str(ctx, argv[1])));
+    return JS_NewBool(ctx, withString(ctx, argc, argv, 1, [c](const char* s, size_t n) { return c->setFill(s, n); }));
 }
 
 JSValue pcAlpha(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv)
@@ -137,7 +157,7 @@ JSValue pcAlpha(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv)
 JSValue pcOp(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv)
 {
     CANVAS(0);
-    return JS_NewBool(ctx, argc > 1 && c->setOp(str(ctx, argv[1])));
+    return JS_NewBool(ctx, withString(ctx, argc, argv, 1, [c](const char* s, size_t n) { return c->setOp(s, n); }));
 }
 
 JSValue pcSave(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv)
@@ -226,9 +246,13 @@ JSValue pcGetImageData(JSContext* ctx, JSValueConst, int argc, JSValueConst* arg
     int w = integer(ctx, argc, argv, 3), h = integer(ctx, argc, argv, 4);
     if (w <= 0 || h <= 0 || (int64_t)w * h > (16 << 20))
         return JS_ThrowRangeError(ctx, "getImageData: bad size");
-    std::vector<uint8_t> out((size_t)w * h * 4);
-    c->getImageData(x, y, w, h, out.data());
-    return JS_NewArrayBufferCopy(ctx, out.data(), out.size());
+    // (written in place: the buffer is on the runtime's own heap)
+    JSValue buffer = JS_NewArrayBufferCopy(ctx, nullptr, (size_t)w * h * 4);
+    size_t size    = 0;
+    uint8_t* out   = JS_IsException(buffer) ? nullptr : JS_GetArrayBuffer(ctx, &size, buffer);
+    if (out && size == (size_t)w * h * 4)
+        c->getImageData(x, y, w, h, out);
+    return buffer;
 }
 
 JSValue pcPutImageData(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv)
@@ -268,6 +292,7 @@ std::function<void(int, const std::string&)> ForestScript::log = [](int level, c
 
 struct ForestScript::Native
 {
+    JsPool pool{ MEMORY_LIMIT + MEMORY_LIMIT / 8 }; // (outlives rt)
     JSRuntime* rt   = nullptr;
     JSContext* ctx  = nullptr;
     JSValue entry   = JS_UNDEFINED; // globalThis.__forest
@@ -327,7 +352,7 @@ bool callEntry(ForestScript::Native& s, const char* name, int argc, JSValue* arg
 ForestScript::ForestScript(const std::string& bundle) : native(new Native)
 {
     Native& s = *native;
-    s.rt      = JS_NewRuntime();
+    s.rt      = JS_NewRuntime2(&JsPool::functions, &s.pool);
     JS_SetMemoryLimit(s.rt, MEMORY_LIMIT);
     JS_SetMaxStackSize(s.rt, STACK_LIMIT);
     JS_SetInterruptHandler(s.rt, interrupt, &s);
@@ -503,6 +528,8 @@ size_t ForestScript::memoryUsed() const
     JS_ComputeMemoryUsage(native->rt, &use);
     return (size_t)use.malloc_size;
 }
+
+size_t ForestScript::memoryReserved() const { return native->pool.reserved(); }
 
 const std::string& ForestScript::error() const { return native->error; }
 

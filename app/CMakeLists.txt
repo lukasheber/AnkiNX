@@ -74,6 +74,14 @@ target_include_directories(quickjs PUBLIC ${QJS_DIR})
 target_compile_definitions(quickjs PRIVATE _GNU_SOURCE NDEBUG)
 target_compile_options(quickjs PRIVATE -w)
 
+# TLSF: the forest's QuickJS heap (src/forest/js_pool.cpp), apart from the
+# app's malloc.
+set(TLSF_DIR ${CMAKE_CURRENT_SOURCE_DIR}/library/tlsf)
+add_library(tlsf STATIC ${TLSF_DIR}/tlsf.c)
+target_include_directories(tlsf PUBLIC ${TLSF_DIR})
+target_compile_definitions(tlsf PRIVATE NDEBUG)
+target_compile_options(tlsf PRIVATE -w)
+
 # HarfBuzz (shaping Devanagari, Thai and other complex scripts in cards,
 # src/view/shaping.cpp): its single-file build, with its own OpenType font
 # functions and outline drawing (no FreeType). Used from the UI thread only.
@@ -103,7 +111,7 @@ target_include_directories(${PROJECT_NAME} PRIVATE include
 target_compile_options(${PROJECT_NAME} PRIVATE -ffunction-sections -fdata-sections -Wall)
 target_link_directories(${PROJECT_NAME} PRIVATE ${AUDIO_STATIC_LIBRARY_DIRS} ${WEBP_STATIC_LIBRARY_DIRS})
 target_link_libraries(${PROJECT_NAME} PRIVATE
-    borealis litehtml gumbo quickjs lunasvg::lunasvg harfbuzz anki_switch_core
+    borealis litehtml gumbo quickjs tlsf lunasvg::lunasvg harfbuzz anki_switch_core
     ${AUDIO_STATIC_LIBRARIES} ${WEBP_STATIC_LIBRARIES} ${CMAKE_THREAD_LIBS_INIT} m)
 if (PLATFORM_DESKTOP)
     target_link_libraries(${PROJECT_NAME} PRIVATE dl) # Rust std on Linux
@@ -114,10 +122,11 @@ if (PLATFORM_DESKTOP)
     target_include_directories(script_test PRIVATE include)
     target_link_libraries(script_test PRIVATE quickjs m)
     # Host benchmark for the forest: app/forest/README.md
-    add_executable(forest_bench tests/forest_bench.cpp src/forest/forest_script.cpp src/forest/pixel_canvas.cpp)
+    add_executable(forest_bench tests/forest_bench.cpp src/forest/forest_script.cpp src/forest/pixel_canvas.cpp
+        src/forest/js_pool.cpp)
     set_target_properties(forest_bench PROPERTIES CXX_STANDARD 17)
     target_include_directories(forest_bench PRIVATE include)
-    target_link_libraries(forest_bench PRIVATE quickjs z m)
+    target_link_libraries(forest_bench PRIVATE quickjs tlsf z m)
     add_executable(rtl_test tests/rtl_test.cpp src/view/rtl_text.cpp)
     set_target_properties(rtl_test PROPERTIES CXX_STANDARD 17)
     target_include_directories(rtl_test PRIVATE include)

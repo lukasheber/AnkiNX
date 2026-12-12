@@ -5,7 +5,7 @@
 #include <cstdlib>
 #include <cctype>
 #include <cstring>
-#include <unordered_map>
+#include <string_view>
 
 namespace
 {
@@ -34,15 +34,15 @@ int hexDigit(char c)
 
 uint8_t byte(double v) { return (uint8_t)std::lround(std::clamp(v, 0.0, 255.0)); }
 
-// The numbers inside "fn(...)", separated by commas, spaces or a slash; a
-// trailing % is reported per number.
-bool numbers(const std::string& s, size_t from, std::vector<double>& out, std::vector<bool>& pct)
+// The numbers inside "fn(...)", separated by commas, spaces or a slash, from
+// `p` up to the closing parenthesis; a trailing % is reported per number.
+// The first 4 are kept, `count` says how many there were.
+bool numbers(const char* p, const char* end, double out[4], bool pct[4], int& count)
 {
-    const char* p   = s.c_str() + from;
-    const char* end = s.c_str() + s.size();
+    count = 0;
     while (p < end)
     {
-        while (p < end && (*p == ' ' || *p == ',' || *p == '/' || *p == '\t'))
+        while (p < end && (*p == ' ' || *p == ',' || *p == '/' || *p == '	'))
             p++;
         if (p < end && *p == ')')
             return true;
@@ -56,8 +56,12 @@ bool numbers(const std::string& s, size_t from, std::vector<double>& out, std::v
             p++;
         else if (p + 3 <= end && std::strncmp(p, "deg", 3) == 0)
             p += 3;
-        out.push_back(v);
-        pct.push_back(percent);
+        if (count < 4)
+        {
+            out[count] = v;
+            pct[count] = percent;
+        }
+        count++;
     }
     return false;
 }
@@ -77,47 +81,55 @@ double hue(double p, double q, double t)
     return p;
 }
 
-bool parseColour(const std::string& css, uint8_t out[4])
+// (without the heap: scenes animate colours, so most frames parse dozens)
+bool parseColour(const char* css, size_t len, uint8_t out[4])
 {
-    std::string s;
-    for (char c : css)
-        if (c != ' ' || !s.empty())
-            s += (char)std::tolower((unsigned char)c);
-    while (!s.empty() && s.back() == ' ')
-        s.pop_back();
-    if (s.empty())
+    char s[128];
+    size_t n = 0;
+    for (size_t i = 0; i < len; i++)
+        if (css[i] != ' ' || n)
+        {
+            if (n + 1 >= sizeof s)
+                return false;
+            s[n++] = (char)std::tolower((unsigned char)css[i]);
+        }
+    while (n && s[n - 1] == ' ')
+        n--;
+    s[n] = 0;
+    if (!n)
         return false;
     if (s[0] == '#')
     {
-        size_t n = s.size() - 1;
+        size_t digits = n - 1;
         int d[8];
-        for (size_t i = 0; i < n && i < 8; i++)
+        for (size_t i = 0; i < digits && i < 8; i++)
             if ((d[i] = hexDigit(s[i + 1])) < 0)
                 return false;
-        if (n == 3 || n == 4)
+        if (digits == 3 || digits == 4)
         {
             for (size_t i = 0; i < 4; i++)
-                out[i] = i < n ? (uint8_t)(d[i] * 17) : 255;
+                out[i] = i < digits ? (uint8_t)(d[i] * 17) : 255;
             return true;
         }
-        if (n == 6 || n == 8)
+        if (digits == 6 || digits == 8)
         {
             for (size_t i = 0; i < 4; i++)
-                out[i] = i * 2 < n ? (uint8_t)(d[i * 2] * 16 + d[i * 2 + 1]) : 255;
+                out[i] = i * 2 < digits ? (uint8_t)(d[i * 2] * 16 + d[i * 2 + 1]) : 255;
             return true;
         }
         return false;
     }
-    size_t open = s.find('(');
-    if (open != std::string::npos)
+    const char* open = std::strchr(s, '(');
+    if (open)
     {
-        std::string fn = s.substr(0, open);
-        std::vector<double> v;
-        std::vector<bool> pct;
-        if (!numbers(s, open + 1, v, pct) || v.size() < 3)
+        std::string_view fn(s, open - s);
+        double v[4];
+        bool pct[4];
+        int count;
+        if (!numbers(open + 1, s + n, v, pct, count) || count < 3)
             return false;
         double a = 1;
-        if (v.size() >= 4)
+        if (count >= 4)
             a = pct[3] ? v[3] / 100 : v[3];
         if (fn == "rgb" || fn == "rgba")
         {
@@ -139,18 +151,20 @@ bool parseColour(const std::string& css, uint8_t out[4])
         out[3] = byte(a * 255);
         return true;
     }
-    static const std::unordered_map<std::string, uint32_t> names = {
+    static const std::pair<const char*, uint32_t> names[] = {
         { "transparent", 0x00000000 }, { "black", 0x000000ff }, { "white", 0xffffffff },
         { "red", 0xff0000ff },         { "green", 0x008000ff }, { "blue", 0x0000ffff },
         { "yellow", 0xffff00ff },      { "gray", 0x808080ff },  { "grey", 0x808080ff },
         { "orange", 0xffa500ff },
     };
-    auto it = names.find(s);
-    if (it == names.end())
-        return false;
-    for (int i = 0; i < 4; i++)
-        out[i] = (uint8_t)(it->second >> (24 - 8 * i));
-    return true;
+    for (const auto& [name, rgba] : names)
+        if (std::strcmp(s, name) == 0)
+        {
+            for (int i = 0; i < 4; i++)
+                out[i] = (uint8_t)(rgba >> (24 - 8 * i));
+            return true;
+        }
+    return false;
 }
 
 PixelCanvas::Transform times(const PixelCanvas::Transform& m, const PixelCanvas::Transform& n)
@@ -185,24 +199,35 @@ void PixelCanvas::resize(int width, int height)
     stack.clear();
 }
 
-bool PixelCanvas::setFill(const std::string& css)
+bool PixelCanvas::setFill(const char* css, size_t len)
 {
-    // The scenes set the same few hundred colours over and over.
-    static std::unordered_map<std::string, uint32_t> cache;
-    auto it = cache.find(css);
-    if (it != cache.end())
+    // The scenes set the same few hundred colours over and over (and some
+    // animated ones, each once): a fixed table, by hash, last one wins.
+    struct Entry
     {
-        std::memcpy(st.fill, &it->second, 4);
+        char key[31];
+        uint8_t len = 0xff; // (none)
+        uint8_t rgba[4];
+    };
+    static Entry cache[1024];
+    uint32_t hash = 2166136261u;
+    for (size_t i = 0; i < len; i++)
+        hash = (hash ^ (uint8_t)css[i]) * 16777619u;
+    Entry& e = cache[hash % 1024];
+    if (e.len == len && std::memcmp(e.key, css, len) == 0)
+    {
+        std::memcpy(st.fill, e.rgba, 4);
         return true;
     }
     uint8_t c[4];
-    if (!parseColour(css, c))
+    if (!parseColour(css, len, c))
         return false;
-    if (cache.size() > 8192)
-        cache.clear();
-    uint32_t packed;
-    std::memcpy(&packed, c, 4);
-    cache.emplace(css, packed);
+    if (len < sizeof e.key)
+    {
+        std::memcpy(e.key, css, len);
+        e.len = (uint8_t)len;
+        std::memcpy(e.rgba, c, 4);
+    }
     std::memcpy(st.fill, c, 4);
     return true;
 }
@@ -213,7 +238,7 @@ void PixelCanvas::setAlpha(double alpha)
         st.alpha = alpha;
 }
 
-bool PixelCanvas::setOp(const std::string& name)
+bool PixelCanvas::setOp(const char* name, size_t len)
 {
     static const std::pair<const char*, Op> ops[] = {
         { "source-over", Op::SourceOver },   { "lighter", Op::Lighter },
@@ -222,7 +247,7 @@ bool PixelCanvas::setOp(const std::string& name)
         { "destination-over", Op::DestinationOver }, { "copy", Op::Copy },
     };
     for (const auto& [n, op] : ops)
-        if (name == n)
+        if (std::strlen(n) == len && std::memcmp(name, n, len) == 0)
         {
             st.op = op;
             return true;
@@ -271,32 +296,27 @@ void PixelCanvas::coverRect(double x, double y, double rw, double rh, std::vecto
             out.push_back({ r, px0, px1 });
         return;
     }
-    std::vector<double> pts = { x, y, x + rw, y, x + rw, y + rh, x, y + rh };
-    for (size_t i = 0; i < pts.size(); i += 2)
+    double pts[8] = { x, y, x + rw, y, x + rw, y + rh, x, y + rh };
+    for (size_t i = 0; i < 8; i += 2)
     {
         double ux = pts[i], uy = pts[i + 1];
         pts[i]     = t.a * ux + t.c * uy + t.e;
         pts[i + 1] = t.b * ux + t.d * uy + t.f;
     }
-    coverPolygon(pts, { 0 }, out);
+    const size_t start = 0;
+    coverPolygon(pts, 4, &start, 1, out);
 }
 
-// Nonzero fill of closed polygons (device coordinates): `pts` is x, y pairs,
-// `starts` the index (in points) where each one begins.
-void PixelCanvas::coverPolygon(const std::vector<double>& pts, const std::vector<size_t>& starts,
+// Nonzero fill of closed polygons (device coordinates): `pts` is `count` x, y
+// pairs, `starts` the index (in points) where each of the `polygons` begins.
+void PixelCanvas::coverPolygon(const double* pts, size_t count, const size_t* starts, size_t polygons,
                                std::vector<Span>& out) const
 {
-    struct Edge
-    {
-        double x0, y0, x1, y1;
-        int dir;
-    };
-    std::vector<Edge> edges;
-    size_t count = pts.size() / 2;
+    edges.clear();
     double top = INFINITY, bottom = -INFINITY;
-    for (size_t k = 0; k < starts.size(); k++)
+    for (size_t k = 0; k < polygons; k++)
     {
-        size_t from = starts[k], to = k + 1 < starts.size() ? starts[k + 1] : count;
+        size_t from = starts[k], to = k + 1 < polygons ? starts[k + 1] : count;
         for (size_t i = from; i < to; i++)
         {
             size_t j  = i + 1 < to ? i + 1 : from;
@@ -318,7 +338,6 @@ void PixelCanvas::coverPolygon(const std::vector<double>& pts, const std::vector
     if (edges.empty())
         return;
     int r0 = std::max(0, pixelAt(top)), r1 = std::min(h, pixelAt(bottom));
-    std::vector<std::pair<double, int>> cross;
     for (int r = r0; r < r1; r++)
     {
         double yc = r + 0.5;
@@ -343,8 +362,10 @@ void PixelCanvas::coverPolygon(const std::vector<double>& pts, const std::vector
 void PixelCanvas::cover(const double* ops, size_t n, std::vector<Span>& out) const
 {
     const Transform& t = st.t;
-    std::vector<double> pts;
-    std::vector<size_t> starts;
+    std::vector<double>& pts    = pathPts;
+    std::vector<size_t>& starts = pathStarts;
+    pts.clear();
+    starts.clear();
     auto add = [&](double x, double y) {
         pts.push_back(t.a * x + t.c * y + t.e);
         pts.push_back(t.b * x + t.d * y + t.f);
@@ -381,7 +402,7 @@ void PixelCanvas::cover(const double* ops, size_t n, std::vector<Span>& out) con
         }
     }
     if (!pts.empty())
-        coverPolygon(pts, starts, out);
+        coverPolygon(pts.data(), pts.size() / 2, starts.data(), starts.size(), out);
 }
 
 // ---------- painting ----------
@@ -499,7 +520,24 @@ void PixelCanvas::clipPath(const double* ops, size_t n)
 {
     spans.clear();
     cover(ops, n, spans);
-    auto mask = std::make_shared<std::vector<uint8_t>>((size_t)w * h, 0);
+    // (a mask no state holds any more is used again)
+    Mask mask;
+    for (Mask& m : masks)
+        if (m.use_count() == 1)
+        {
+            mask = m;
+            break;
+        }
+    if (mask && mask->size() == (size_t)w * h)
+        std::fill(mask->begin(), mask->end(), 0);
+    else if (mask)
+        mask->assign((size_t)w * h, 0);
+    else
+    {
+        mask = std::make_shared<std::vector<uint8_t>>((size_t)w * h, 0);
+        if (masks.size() < 8)
+            masks.push_back(mask);
+    }
     const uint8_t* old = st.clip ? st.clip->data() : nullptr;
     for (const Span& sp : spans)
         for (int x = sp.x0; x < sp.x1; x++)
@@ -526,12 +564,11 @@ void PixelCanvas::drawImage(const PixelCanvas& src, double sx, double sy, double
     if (dh < 0)
         dy += dh, dh = -dh;
     // drawing a canvas onto itself reads it as it was
-    std::vector<uint8_t> copy;
     const uint8_t* sp = src.px.data();
     if (&src == this)
     {
-        copy = px;
-        sp   = copy.data();
+        self.assign(px.begin(), px.end());
+        sp = self.data();
     }
     Transform inv;
     if (!invert(st.t, inv))
@@ -555,7 +592,6 @@ void PixelCanvas::drawImage(const PixelCanvas& src, double sx, double sy, double
     int sxMax = std::min(src.w, (int)std::ceil(sx + sw)), syMax = std::min(src.h, (int)std::ceil(sy + sh));
     bool axis = t.b == 0 && t.c == 0;
     // (axis-aligned: each column's source column worked out once)
-    std::vector<int> cols;
     if (axis)
     {
         cols.resize(x1 - x0);

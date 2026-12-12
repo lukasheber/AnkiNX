@@ -43,6 +43,8 @@ class ForestScript
     int height() const;
     // Bytes QuickJS has allocated (the canvases' pixels are not counted).
     size_t memoryUsed() const;
+    // Bytes its heap has taken from malloc (JsPool).
+    size_t memoryReserved() const;
     const std::string& error() const;
     // Stop what is running now and anything after (from any thread): for
     // closing, without waiting out a build.

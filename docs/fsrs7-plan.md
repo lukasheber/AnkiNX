@@ -204,6 +204,38 @@ only. Don't propose it again without a much faster engine.
   title mode, 304 MB in applet mode, where RWKV refuses to start (reason
   "memory"). Console tests of RWKV need the menu opened in title mode.
 
+### The heap after a full replay (2026-12-11)
+
+A full replay (no `collection.rwkv-offline`, ~45 s with the CPU boost) makes
+hundreds of MB of short-lived allocations in newlib's malloc, the one heap
+the whole app shares. Afterwards that heap stays slow until the app quits:
+a malloc/free loop took 17.5 ms instead of 10.5 ms. Memory Forest, which
+draws in software on the CPU, took 31.8 ms of CPU per frame instead of 13.4,
+and rebuilt its scene in 12.3 s instead of 0.35 s. A relaunch was normal
+again, so heat and clocks weren't the cause, and builds without the boost
+showed the same. Studying from the state file doesn't churn the heap enough
+to matter.
+
+**Done (option 1): the forest keeps off the shared heap.** Its QuickJS
+runtime has its own TLSF heap (`app/src/forest/js_pool.cpp`, TLSF pinned in
+`app/library/PINS`), taken from malloc in 4 MB chunks up to the runtime's
+limit and given back when the forest closes. `PixelCanvas` reuses its
+scratch buffers and parses colours without the heap. On the PC bench, a
+frame went from ~250 JS and ~700 C++ allocations to none, with
+pixel-identical output in every scene. Card scripts, SQLite and the
+interface still use the shared heap.
+
+**For later (option 2): a heap of RWKV's own.** A `#[global_allocator]` in
+the core (talc or similar) that serves only RWKV's work, from big chunks
+taken from newlib, would keep the churn off the shared heap altogether and
+protect everything (the interface, card scripts, SQLite, the forest).
+Costs: Rust's allocator is global, so it needs a thread-local or per-thread
+switch to send only RWKV's threads (the driver and its rayon workers) to
+that heap, and frees from other threads must still find the right heap. That
+heap keeps its peak (~300 MB after a full replay, more with Big) for the
+session unless chunks can be returned once empty. Worth it if another part
+of the app is found slowing down after a replay.
+
 ## Status (2026-12-08): 0.13.3-fsrs7 (pre-release)
 
 The edition is released after each main release (main 0.12.5 → 0.13.3-fsrs7);

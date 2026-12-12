@@ -174,9 +174,10 @@ void ForestView::Worker::run()
         }
         if (Clock::now() - reported > REPORT_EVERY)
         {
-            brls::Logger::info("forest: {} frames, {:.1f} ms average ({:.1f} ms CPU), {:.1f} ms longest, {}, JS {:.1f} MB",
+            brls::Logger::info("forest: {} frames, {:.1f} ms average ({:.1f} ms CPU), {:.1f} ms longest, {}, JS {:.1f} "
+                               "of {:.1f} MB",
                                frames, total / frames, cpu / frames, worst, busy ? "busy" : "calm",
-                               forest->memoryUsed() / 1048576.0);
+                               forest->memoryUsed() / 1048576.0, forest->memoryReserved() / 1048576.0);
             frames = 0, total = 0, worst = 0, cpu = 0;
             reported = Clock::now();
         }

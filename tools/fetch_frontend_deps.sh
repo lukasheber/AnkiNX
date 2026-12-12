@@ -20,6 +20,8 @@ DEPS=(
     "harfbuzz https://github.com/harfbuzz/harfbuzz.git 12.3.2"
     # The forest behind the deck list (app/forest): Memory Forest's scene scripts
     "memory-forest https://github.com/baraklevy20/memory-forest.git main"
+    # The forest's own memory pool (app/src/forest/js_pool.cpp)
+    "tlsf https://github.com/mattconte/tlsf.git master"
 )
 
 pinned() { [[ -f "$PINS" ]] && awk -v n="$1" '$1 == n {print $2}' "$PINS"; }
