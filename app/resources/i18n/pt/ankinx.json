@@ -103,7 +103,16 @@
     "total_cards": "Total de cartões",
     "study_now": "Estudar agora",
     "custom_study": "Estudo personalizado",
-    "options": "Opções"
+    "options": "Opções",
+    "rebuild": "Recriar",
+    "empty": "Esvaziar",
+    "delete": "Excluir baralho",
+    "rebuild_done_one": "Recriado: {} cartão",
+    "rebuild_done_other": "Recriado: {} cartões",
+    "empty_done_one": "{} cartão devolvido ao seu baralho",
+    "empty_done_other": "{} cartões devolvidos aos seus baralhos",
+    "delete_done_one": "Baralho excluído. {} cartão devolvido ao seu baralho",
+    "delete_done_other": "Baralho excluído. {} cartões devolvidos aos seus baralhos"
   },
   "options": {
     "title": "Opções do baralho",

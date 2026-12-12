@@ -103,7 +103,16 @@
     "total_cards": "カードの合計",
     "study_now": "今すぐ学習",
     "custom_study": "カスタム学習",
-    "options": "オプション"
+    "options": "オプション",
+    "rebuild": "再構築",
+    "empty": "空にする",
+    "delete": "デッキを削除",
+    "rebuild_done_one": "再構築しました: {}枚のカード",
+    "rebuild_done_other": "再構築しました: {}枚のカード",
+    "empty_done_one": "{}枚のカードを元のデッキに戻しました",
+    "empty_done_other": "{}枚のカードを元のデッキに戻しました",
+    "delete_done_one": "デッキを削除しました。{}枚のカードを元のデッキに戻しました",
+    "delete_done_other": "デッキを削除しました。{}枚のカードを元のデッキに戻しました"
   },
   "options": {
     "title": "デッキのオプション",

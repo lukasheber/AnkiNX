@@ -557,6 +557,7 @@ pub fn call(cmd: &str, args: &str) -> ApiResult {
         "set_deck_options" => state.set_deck_options(&args),
         "custom_study_defaults" => state.custom_study_defaults(&args),
         "custom_study" => state.custom_study(&args),
+        "filtered_deck" => state.filtered_deck(&args),
         "next_card" => state.next_card(&args),
         "set_scheduling_states" => state.set_scheduling_states(&args),
         "answer" => state.answer(&args),
@@ -1267,7 +1268,13 @@ impl State {
         let description = match &deck.kind {
             DeckKind::Normal(normal) if normal.markdown_description => deck.rendered_description(),
             DeckKind::Normal(normal) => normal.description.clone(),
-            _ => String::new(),
+            // (what Anki's overview says of a filtered deck, in its words)
+            DeckKind::Filtered(_) => format!(
+                "{} {} {}",
+                tr.studying_this_is_a_special_deck_for(),
+                tr.studying_cards_will_be_automatically_returned_to(),
+                tr.studying_deleting_this_deck_from_the_deck()
+            ),
         };
         // All cards in the deck and its subdecks, and how many are new (as
         // AnkiDroid's overview shows).
@@ -1473,6 +1480,53 @@ impl State {
         };
         let name = col.get_deck(study_deck).map_err(err)?.map(|d| d.human_name()).unwrap_or_default();
         Ok(json!({ "deck_id": study_deck.0, "name": name }))
+    }
+
+    /// `filtered_deck {deck_id, action}`: a filtered deck's actions, as Anki's
+    /// overview and deck list have them. "rebuild" gathers its cards again,
+    /// "empty" returns them to their decks, and "delete" returns them and
+    /// removes the deck. `count`: the cards gathered, or returned. Only for
+    /// filtered decks (deleting another deck would delete its cards).
+    fn filtered_deck(&mut self, args: &Value) -> ApiResult {
+        use anki::decks::DeckKind;
+        use anki::search::SortMode;
+        let did = DeckId(i64_arg(args, "deck_id")?);
+        let action = str_arg(args, "action")?.to_string();
+        let tr = self.tr.clone();
+        let err = |e| ApiError::anki(e, &tr);
+        let col = self.col()?;
+        let deck = col
+            .get_deck(did)
+            .map_err(err)?
+            .ok_or_else(|| ApiError::new("no_deck", "the deck no longer exists"))?;
+        if !matches!(deck.kind, DeckKind::Filtered(_)) {
+            return Err(ApiError::new("args", "not a filtered deck"));
+        }
+        let name = deck.human_name();
+        let held = |col: &mut anki::collection::Collection| {
+            col.search_cards(deck_search(&name).as_str(), SortMode::NoOrder).map(|cards| cards.len())
+        };
+        let count = match action.as_str() {
+            "rebuild" => col.rebuild_filtered_deck(did).map_err(err)?.output,
+            "empty" => {
+                let count = held(col).map_err(err)?;
+                col.empty_filtered_deck(did).map_err(err)?;
+                count
+            }
+            "delete" => {
+                // (Anki keeps filtered decks leaves; a subdeck here would lose its cards)
+                let prefix = format!("{name}::");
+                let names = col.get_all_deck_names(false).map_err(err)?;
+                if names.iter().any(|(_, n)| n.starts_with(&prefix)) {
+                    return Err(ApiError::new("args", "the filtered deck has subdecks"));
+                }
+                let count = held(col).map_err(err)?;
+                col.remove_decks_and_child_decks(&[did]).map_err(err)?;
+                count
+            }
+            other => return Err(ApiError::new("args", format!("unknown action {other}"))),
+        };
+        Ok(json!({ "count": count }))
     }
 
     /// `stats {deck_id?}`: what the statistics screen draws, for one deck

@@ -9,6 +9,7 @@
 #include "util/keyboard.hpp"
 
 #include <cstdlib>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -18,7 +19,7 @@ namespace
 {
 
 const char* DESCRIPTION_CSS = R"CSS(
-body { margin: 4px 0; font-size: 18px; text-align: center; color: #666666; }
+body { margin: 4px 0; font-size: 16px; line-height: 1.35; text-align: center; color: #666666; }
 .nightMode { color: #b9b9b9; }
 a { color: #3b82f6; }
 .nightMode a { color: #8ab4f8; }
@@ -52,12 +53,15 @@ void DeckOverviewActivity::onContentAvailable()
     divider->setBackgroundColor(line);
     for (brls::Label* label : std::initializer_list<brls::Label*> { totalNewCaption, totalCaption, totalNewCount, totalCount })
         label->setTextColor(muted);
-    for (brls::Box* button : std::initializer_list<brls::Box*> { customButton, optionsButton, browseButton, statsButton })
+    for (brls::Box* button : std::initializer_list<brls::Box*> { customButton, optionsButton, rebuildButton, emptyButton,
+                                                                 deleteButton, browseButton, statsButton })
         button->setBorderColor(night ? nvgRGB(120, 120, 120) : nvgRGB(160, 160, 160));
     // In the first frame with the others, not once the deck has loaded (filtered decks have
-    // neither: the deck list said which this is).
+    // their own: the deck list said which this is).
     optionsButton->setVisibility(filtered ? brls::Visibility::GONE : brls::Visibility::VISIBLE);
     customButton->setVisibility(filtered ? brls::Visibility::GONE : brls::Visibility::VISIBLE);
+    for (brls::Box* button : std::initializer_list<brls::Box*> { rebuildButton, emptyButton, deleteButton })
+        button->setVisibility(filtered ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
     newCaption->setText("ankinx/overview/new"_i18n);
     learnCaption->setText("ankinx/overview/learning"_i18n);
     reviewCaption->setText("ankinx/overview/to_review"_i18n);
@@ -72,18 +76,31 @@ void DeckOverviewActivity::onContentAvailable()
         study();
         return true;
     }, true);
-    customLabel->setText(brls::Hint::getKeyIcon(brls::BUTTON_X, true) + "  " + "ankinx/overview/custom_study"_i18n);
-    customButton->addGestureRecognizer(new brls::TapGestureRecognizer(customButton, [this] { openCustomStudy(); }));
-    frame->registerAction("ankinx/overview/custom_study"_i18n, brls::BUTTON_X, [this](brls::View*) {
-        openCustomStudy();
-        return true;
-    }, true);
-    optionsLabel->setText(brls::Hint::getKeyIcon(brls::BUTTON_Y, true) + "  " + "ankinx/overview/options"_i18n);
-    optionsButton->addGestureRecognizer(new brls::TapGestureRecognizer(optionsButton, [this] { openOptions(); }));
-    frame->registerAction("ankinx/overview/options"_i18n, brls::BUTTON_Y, [this](brls::View*) {
-        openOptions();
-        return true;
-    }, true);
+    // Each action on its pill (touch) and its button, with the button's icon.
+    auto action = [this](brls::Box* button, brls::Label* label, brls::ControllerButton key, const std::string& text,
+                         std::function<void()> run) {
+        label->setText(brls::Hint::getKeyIcon(key, true) + "  " + text);
+        button->addGestureRecognizer(new brls::TapGestureRecognizer(button, run));
+        frame->registerAction(text, key, [run](brls::View*) {
+            run();
+            return true;
+        }, true);
+    };
+    if (filtered)
+    {
+        action(rebuildButton, rebuildLabel, brls::BUTTON_X, "ankinx/overview/rebuild"_i18n,
+               [this] { filteredAction("rebuild"); });
+        action(emptyButton, emptyLabel, brls::BUTTON_Y, "ankinx/overview/empty"_i18n,
+               [this] { filteredAction("empty"); });
+        action(deleteButton, deleteLabel, brls::BUTTON_BACK, "ankinx/overview/delete"_i18n,
+               [this] { filteredAction("delete"); });
+    }
+    else
+    {
+        action(customButton, customLabel, brls::BUTTON_X, "ankinx/overview/custom_study"_i18n,
+               [this] { openCustomStudy(); });
+        action(optionsButton, optionsLabel, brls::BUTTON_Y, "ankinx/overview/options"_i18n, [this] { openOptions(); });
+    }
     // L: browse this deck's cards (read-only).
     auto openBrowser = [this] {
         if (!loaded)
@@ -293,7 +310,8 @@ void DeckOverviewActivity::load()
                 totalNewCount->setText(std::to_string(overview.value("total_new", 0)));
                 totalCount->setText(std::to_string(overview.value("total_cards", 0)));
                 std::string text = overview.value("description", "");
-                description->setVisibility(text.empty() ? brls::Visibility::GONE : brls::Visibility::VISIBLE);
+                // (its room kept either way: the group stays where it opened)
+                description->setVisibility(text.empty() ? brls::Visibility::INVISIBLE : brls::Visibility::VISIBLE);
                 std::string html = std::string("<html><head><style>") + DESCRIPTION_CSS + "</style></head><body" +
                                    (nightMode() ? " class=\"nightMode\"" : "") + ">" + text + "</body></html>";
                 description->setHtml(html, true);
@@ -305,6 +323,44 @@ void DeckOverviewActivity::load()
             brls::sync([token, text] {
                 if (*token)
                     brls::Application::notify(text);
+            });
+        }
+    });
+}
+
+// As Anki's overview: no question asked (the cards go back to their decks
+// either way; only the filter's search is lost with the deck).
+void DeckOverviewActivity::filteredAction(const std::string& action)
+{
+    if (!loaded || !filtered || working)
+        return;
+    working = true;
+    brls::async([this, action, token = alive, id = deckId] {
+        try
+        {
+            anki::json result = anki::call("filtered_deck", { { "deck_id", id }, { "action", action } });
+            int count         = result.value("count", 0);
+            brls::sync([this, token, action, count] {
+                if (!*token)
+                    return;
+                working          = false;
+                std::string key  = "ankinx/overview/" + action + (count == 1 ? "_done_one" : "_done_other");
+                brls::Application::notify(brls::getStr(key, std::to_string(count)));
+                if (action == "delete")
+                    brls::Application::popActivity();
+                else
+                    load();
+            });
+        }
+        catch (const anki::Error& e)
+        {
+            // e.g. rebuilding when the search finds no cards
+            std::string text = e.what();
+            brls::sync([this, token, text] {
+                if (!*token)
+                    return;
+                working = false;
+                brls::Application::notify(text);
             });
         }
     });
