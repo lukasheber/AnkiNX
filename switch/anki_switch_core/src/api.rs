@@ -1418,9 +1418,7 @@ impl State {
         let did = DeckId(i64_arg(args, "deck_id")?);
         let collapsed = args.get("collapsed").and_then(Value::as_bool).unwrap_or(true);
         let tr = self.tr.clone();
-        self.col()?
-            .set_deck_collapsed(did, collapsed, DeckCollapseScope::Reviewer)
-            .map_err(|e| ApiError::anki(e, &tr))?;
+        collapse_quietly(self.col()?, did, collapsed).map_err(|e| ApiError::anki(e, &tr))?;
         Ok(json!({}))
     }
 
@@ -3749,9 +3747,43 @@ fn play_links(html: &str, side: &str) -> String {
     out
 }
 
+/// Collapses or expands a deck in the deck list without making the collection
+/// "modified": Anki counts a collapse as a change, and the sync icon then
+/// showed changes to send after only that. The deck keeps its pending usn, so
+/// its state still goes up with the next sync that has real changes.
+fn collapse_quietly(col: &mut Collection, did: DeckId, collapsed: bool) -> anki::error::Result<()> {
+    let modified: i64 = col.storage.db().query_row("select mod from col", [], |r| r.get(0))?;
+    col.set_deck_collapsed(did, collapsed, DeckCollapseScope::Reviewer)?;
+    col.storage.db().execute("update col set mod = ?1", [modified])?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn collapsing_is_pending_but_not_a_change() {
+        use anki_proto::sync::sync_status_response::Required;
+        let dir = tempfile::tempdir().unwrap();
+        let mut col = anki::collection::CollectionBuilder::new(dir.path().join("collection.anki2")).build().unwrap();
+        let parent = col.get_or_create_normal_deck("Parent").unwrap().id;
+        col.get_or_create_normal_deck("Parent::Child").unwrap();
+        col.storage.db().execute("update col set ls = max(mod, scm)", []).unwrap();
+        col.storage.db().execute("update decks set usn = 0", []).unwrap();
+        assert_eq!(col.sync_status_offline().unwrap(), Required::NoChanges);
+
+        // New decks start collapsed: expand, then collapse again.
+        collapse_quietly(&mut col, parent, false).unwrap();
+        assert_eq!(col.sync_status_offline().unwrap(), Required::NoChanges);
+        assert!(!col.get_deck(parent).unwrap().unwrap().common.study_collapsed);
+        let usn: i32 = col.storage.db().query_row("select usn from decks where id = ?1", [parent.0], |r| r.get(0)).unwrap();
+        assert_eq!(usn, -1);
+
+        collapse_quietly(&mut col, parent, true).unwrap();
+        assert!(col.get_deck(parent).unwrap().unwrap().common.study_collapsed);
+        assert_eq!(col.sync_status_offline().unwrap(), Required::NoChanges);
+    }
 
     #[test]
     fn media_downloads_read_from_debug_form() {
