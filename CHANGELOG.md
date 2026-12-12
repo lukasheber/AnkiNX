@@ -8,6 +8,37 @@ features are still arriving). The version lives in `VERSION`: the `.nro`
 How to release: update `VERSION` and the crate version, add a section here,
 build, then commit and tag (`git tag v0.2.0`).
 
+## 0.13.6-fsrs7 (2026-12-11, experimental)
+
+RWKV loads about three times faster, and AnkiNX no longer loses memory
+between launches.
+
+### RWKV
+
+- **Loads about three times faster.** Replaying a whole review history
+  (the first start, or after changing the model) now uses all three of
+  the console's cores and runs the CPU at a higher speed while it works,
+  as games do on loading screens. A collection with 76,000 reviews is
+  ready in about 45 seconds instead of two and a half minutes.
+- **Faster after each answer.** Re-scoring the queue after an answer
+  gets the same boost.
+- **Memory Forest waits for it.** The forest's animation pauses while
+  RWKV replays the history, so the replay has the cores to itself, and
+  starts again when RWKV is ready.
+
+### Fixed
+
+- **Full memory at every launch.** Each time AnkiNX closed, the next app
+  opened from the Homebrew Menu had about 150 MB less memory, until RWKV
+  no longer had enough to start. Reopening the menu is no longer needed.
+- **Memory Forest stays smooth.** After RWKV replayed a whole history,
+  the forest's animation needed more than twice the processing time
+  until AnkiNX was closed.
+- **The higher CPU speed always ends.** If an RWKV rebuild failed, or you
+  left the study screen while it ran, the CPU could stay at its higher
+  speed for the rest of the session, using more battery and slowing the
+  graphics.
+
 ## 0.13.5-fsrs7 (2026-12-10, experimental)
 
 0.12.7's cleaner study screen, real bold and italic text in cards and

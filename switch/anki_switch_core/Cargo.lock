@@ -201,7 +201,7 @@ dependencies = [
 
 [[package]]
 name = "anki_switch_core"
-version = "0.13.5-fsrs7"
+version = "0.13.6-fsrs7"
 dependencies = [
  "anki",
  "anki_proto",
