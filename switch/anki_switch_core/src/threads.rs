@@ -59,11 +59,12 @@ pub fn stop() {
     horizon::stop();
 }
 
-/// The calling thread behind everything else: the lowest priority an
-/// application's thread may have (0x3F), so the UI (0x2C), RWKV's workers and
-/// syncing (0x3B) always run first, with the process's last core preferred
-/// (the UI's is the first). For work nobody waits on (an update's download).
-/// Elsewhere nothing changes.
+/// The calling thread to the back, for work nobody waits on (an update's
+/// download): the lowest priority the process may give a thread, with the
+/// process's last core preferred (the UI's is the first). Under the homebrew
+/// loader that lowest is 0x3B, libnx's own default (0x3F is refused): the
+/// same as RWKV's workers and syncing, below the UI (0x2C). Elsewhere nothing
+/// changes.
 pub fn background() {
     #[cfg(target_os = "horizon")]
     horizon::background();
@@ -175,20 +176,32 @@ mod horizon {
         (0..64).filter(|core| mask & (1 << core) != 0).collect()
     }
 
-    /// The lowest priority of an application's threads.
-    const LOWEST_PRIORITY: u32 = 0x3F;
+    const INFO_PRIORITY_MASK: u32 = 1;
+
+    /// The lowest priority (highest number) the process may give a thread.
+    fn lowest_priority() -> Option<u32> {
+        let mut mask = 0u64;
+        let rc = unsafe { svcGetInfo(&mut mask, INFO_PRIORITY_MASK, CUR_PROCESS_HANDLE, 0) };
+        (rc == 0 && mask != 0).then(|| 63 - mask.leading_zeros())
+    }
 
     pub(super) fn background() {
         let mask = core_mask();
         let core = cores(mask).last().copied().unwrap_or(0);
         unsafe {
             let handle = threadGetCurHandle();
-            let set_priority = svcSetThreadPriority(handle, LOWEST_PRIORITY);
-            let set_core = svcSetThreadCoreMask(handle, core, mask as u32);
             let mut priority = 0;
+            svcGetThreadPriority(&mut priority, handle);
+            let lowest = lowest_priority();
+            let set_priority = match lowest {
+                Some(lowest) if lowest > priority as u32 => svcSetThreadPriority(handle, lowest),
+                _ => 0,
+            };
+            let set_core = svcSetThreadCoreMask(handle, core, mask as u32);
             svcGetThreadPriority(&mut priority, handle);
             tracing::info!(
                 priority = format!("{priority:#x}"),
+                lowest = ?lowest.map(|p| format!("{p:#x}")),
                 preferred = core,
                 set_priority = format!("{set_priority:#x}"),
                 set_core = format!("{set_core:#x}"),

@@ -2,9 +2,9 @@
 //! a newer `.nro` (the app swaps it in when it exits).
 //!
 //! The download stays out of studying's way: it runs on a thread of its own
-//! at the lowest priority (the UI, RWKV and syncing always go first), and
-//! holds (no network, no SD card) while the reviewer is open and while the
-//! CPU boost is held: heavy work someone waits on, such as loading or
+//! at the lowest priority the process may use (below the UI's), and holds
+//! (no network, no SD card) while the reviewer is open and while the CPU
+//! boost is held: heavy work someone waits on, such as loading or
 //! rebuilding RWKV, or an FSRS optimization. It picks up where it stopped,
 //! after a dropped connection and at the next launch (its `.part` file is
 //! kept, named for the version). Its progress is read without the
