@@ -520,6 +520,10 @@
   "update": {
     "title": "アップデート",
     "auto_check": "起動時にアップデートを確認",
+    "auto_install": "アップデートを自動でダウンロードしてインストール",
+    "ready": "AnkiNX {} をダウンロードしました。AnkiNXの終了時にインストールされます。",
+    "ready_short": "終了時に {} をインストール",
+    "downloading_short": "{0} をダウンロード中（{1}%）",
     "checking": "アップデートを確認しています…",
     "check_failed": "アップデートを確認できませんでした。",
     "latest": "最新です",

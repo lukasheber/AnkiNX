@@ -1054,15 +1054,10 @@ brls::View* SettingsActivity::aboutTab()
 
     box->addView(detail("ankinx/settings/version"_i18n, ANKINX_VERSION));
 
-    // Updates from GitHub releases: what the last check found; A checks now
-    // (or offers the newer version).
-    auto updateText = [] {
-        const update::Info& info = update::info();
-        if (!info.checked)
-            return std::string();
-        return info.newer ? brls::getStr("ankinx/update/available_short", info.latest) : "ankinx/update/latest"_i18n;
-    };
-    auto* updates = detail("ankinx/update/title"_i18n, updateText());
+    // Updates from GitHub releases: what the last check found (or the
+    // download); A checks now (or offers the newer version).
+    auto updateText = [] { return update::statusText(); };
+    auto* updates   = detail("ankinx/update/title"_i18n, updateText());
     updates->registerClickAction([updates, updateText, token = alive](brls::View*) {
         if (update::info().newer)
             update::offer();
@@ -1078,6 +1073,12 @@ brls::View* SettingsActivity::aboutTab()
     autoCheck->init("ankinx/update/auto_check"_i18n, settings::get("check_updates") != false,
                     [](bool on) { settings::set("check_updates", on); });
     box->addView(autoCheck);
+    auto* autoInstall = new brls::BooleanCell();
+    autoInstall->init("ankinx/update/auto_install"_i18n, update::automatic(), [updates, updateText](bool on) {
+        update::setAutomatic(on);
+        updates->setDetailText(updateText());
+    });
+    box->addView(autoInstall);
 
     box->addView(detail("ankinx/settings/backend"_i18n, std::string("Anki ") + anki_buildhash()));
     box->addView(detail("ankinx/settings/data_folder"_i18n, profileText("profile_dir")));

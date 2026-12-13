@@ -520,6 +520,10 @@
   "update": {
     "title": "Actualizaciones",
     "auto_check": "Buscar actualizaciones al abrir la app",
+    "auto_install": "Descargar e instalar actualizaciones automáticamente",
+    "ready": "AnkiNX {} se ha descargado. Se instala al salir de AnkiNX.",
+    "ready_short": "{} se instala al salir",
+    "downloading_short": "Descargando {0} ({1}%)",
     "checking": "Buscando actualizaciones…",
     "check_failed": "No se pudo buscar actualizaciones.",
     "latest": "Actualizado",

@@ -59,6 +59,16 @@ pub fn stop() {
     horizon::stop();
 }
 
+/// The calling thread behind everything else: the lowest priority an
+/// application's thread may have (0x3F), so the UI (0x2C), RWKV's workers and
+/// syncing (0x3B) always run first, with the process's last core preferred
+/// (the UI's is the first). For work nobody waits on (an update's download).
+/// Elsewhere nothing changes.
+pub fn background() {
+    #[cfg(target_os = "horizon")]
+    horizon::background();
+}
+
 #[cfg(target_os = "horizon")]
 mod horizon {
     extern "C" {
@@ -67,6 +77,7 @@ mod horizon {
         fn svcGetInfo(out: *mut u64, id0: u32, handle: u32, id1: u64) -> u32;
         fn svcGetThreadPriority(priority: *mut i32, handle: u32) -> u32;
         fn svcSetThreadCoreMask(handle: u32, preferred_core: i32, affinity_mask: u32) -> u32;
+        fn svcSetThreadPriority(handle: u32, priority: u32) -> u32;
     }
 
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -162,6 +173,28 @@ mod horizon {
 
     pub(super) fn cores(mask: u64) -> Vec<i32> {
         (0..64).filter(|core| mask & (1 << core) != 0).collect()
+    }
+
+    /// The lowest priority of an application's threads.
+    const LOWEST_PRIORITY: u32 = 0x3F;
+
+    pub(super) fn background() {
+        let mask = core_mask();
+        let core = cores(mask).last().copied().unwrap_or(0);
+        unsafe {
+            let handle = threadGetCurHandle();
+            let set_priority = svcSetThreadPriority(handle, LOWEST_PRIORITY);
+            let set_core = svcSetThreadCoreMask(handle, core, mask as u32);
+            let mut priority = 0;
+            svcGetThreadPriority(&mut priority, handle);
+            tracing::info!(
+                priority = format!("{priority:#x}"),
+                preferred = core,
+                set_priority = format!("{set_priority:#x}"),
+                set_core = format!("{set_core:#x}"),
+                "background thread"
+            );
+        }
     }
 
     /// A worker's start: the `index`th core of the process preferred, any

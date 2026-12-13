@@ -436,8 +436,6 @@ struct State {
     forest: Option<ForestCache>,
     /// A sync has finished this session: the review log is all there.
     synced: bool,
-    /// A download of a newer .nro (see update.rs), while or after it runs.
-    update: Option<crate::update::Progress>,
     /// An FSRS optimization while it runs (it has the collection).
     optimizing: Option<Optimizing>,
     /// How the last one ended, until `optimize_status` has reported it.
@@ -559,6 +557,18 @@ pub fn call(cmd: &str, args: &str) -> ApiResult {
         serde_json::from_str(args).map_err(|e| ApiError::new("args", e.to_string()))?
     };
 
+    // An update's download: its own thread and state, never the state lock
+    // (polled from the UI while the collection may be busy).
+    match cmd {
+        "download_update" => return download_update(&args),
+        "update_status" => return Ok(crate::update::status()),
+        "update_pause" => {
+            crate::update::pause(args.get("paused").and_then(Value::as_bool).unwrap_or(false));
+            return Ok(json!({}));
+        }
+        _ => {}
+    }
+
     let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
     if cmd == "init" {
         return init(&mut guard, &args);
@@ -643,8 +653,6 @@ pub fn call(cmd: &str, args: &str) -> ApiResult {
         "rwkv_status" => state.rwkv_status(),
         "rwkv_refresh" => state.rwkv_refresh(),
         "rwkv_set_model" => state.rwkv_set_model(&args),
-        "download_update" => state.download_update(&args),
-        "update_status" => state.update_status(),
         "forest" => state.forest(&args),
         "forest_seen" => state.forest_seen(&args),
         "forest_recap" => state.forest_recap(&args),
@@ -720,7 +728,6 @@ fn init(slot: &mut Option<State>, args: &Value) -> ApiResult {
         daily: None,
         forest: None,
         synced: false,
-        update: None,
         optimizing: None,
         optimize_report: None,
         optimized: None,
@@ -985,6 +992,7 @@ fn log_panics_to(path: PathBuf) {
 /// still waiting on a socket then fails and aborts the process ("The software
 /// was closed because an error occurred"). Afterwards, `init` starts over.
 fn shutdown(slot: &mut Option<State>) -> ApiResult {
+    crate::update::stop();
     let Some(mut state) = slot.take() else {
         return Ok(json!({}));
     };
@@ -996,6 +1004,21 @@ fn shutdown(slot: &mut Option<State>) -> ApiResult {
     runtime.shutdown_timeout(std::time::Duration::from_secs(3));
     crate::threads::stop();
     closed
+}
+
+/// `download_update {url, path, version, size?, digest?}`: download the
+/// .nro of `version` to `path` in the background (src/update.rs);
+/// `update_status` reports progress, `update_pause` holds it.
+fn download_update(args: &Value) -> ApiResult {
+    crate::update::start(crate::update::Request {
+        url: str_arg(args, "url")?.to_string(),
+        path: PathBuf::from(str_arg(args, "path")?),
+        version: str_arg(args, "version")?.to_string(),
+        size: args.get("size").and_then(Value::as_u64).unwrap_or(0),
+        digest: args.get("digest").and_then(Value::as_str).map(str::to_string),
+    })
+    .map(|()| json!({}))
+    .map_err(|e| ApiError::new("busy", e))
 }
 
 impl State {
@@ -2620,35 +2643,6 @@ impl State {
             sync.abort.abort();
             let _ = sync.task.join();
         }
-    }
-
-    /// `download_update {url, path}`: download the .nro to `path` in the
-    /// background; `update_status` reports progress.
-    fn download_update(&mut self, args: &Value) -> ApiResult {
-        let url = str_arg(args, "url")?.to_string();
-        let path = PathBuf::from(str_arg(args, "path")?);
-        if self.update.as_ref().is_some_and(|p| !p.lock().unwrap().done) {
-            return Err(ApiError::new("busy", "an update is already downloading"));
-        }
-        let progress = crate::update::Progress::default();
-        self.runtime
-            .spawn(crate::update::download(self.client.clone(), url, path, progress.clone()));
-        self.update = Some(progress);
-        Ok(json!({}))
-    }
-
-    fn update_status(&mut self) -> ApiResult {
-        let Some(progress) = &self.update else {
-            return Ok(json!({ "active": false }));
-        };
-        let p = progress.lock().unwrap();
-        Ok(json!({
-            "active": !p.done,
-            "received": p.received,
-            "total": p.total,
-            "done": p.done,
-            "error": p.error,
-        }))
     }
 
     /// `forest {environment, landscape, landmark, weather, time, nature?, city?}`:
