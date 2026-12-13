@@ -23,6 +23,12 @@ pub fn hold() -> Boost {
     Boost(())
 }
 
+/// Whether the CPU is boosted: heavy work someone waits on is running (an
+/// update's download holds meanwhile, src/update.rs).
+pub fn held() -> bool {
+    *HOLDERS.lock().unwrap_or_else(std::sync::PoisonError::into_inner) > 0
+}
+
 impl Drop for Boost {
     fn drop(&mut self) {
         let mut holders = HOLDERS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);

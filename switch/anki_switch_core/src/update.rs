@@ -2,10 +2,12 @@
 //! a newer `.nro` (the app swaps it in when it exits).
 //!
 //! The download stays out of studying's way: it runs on a thread of its own
-//! at the lowest priority (the UI, RWKV and syncing always go first), reads
-//! nothing while it is paused (the reviewer is open), and picks up where it
-//! stopped, after a dropped connection and at the next launch (its `.part`
-//! file is kept, named for the version). Its progress is read without the
+//! at the lowest priority (the UI, RWKV and syncing always go first), and
+//! holds (no network, no SD card) while the reviewer is open and while the
+//! CPU boost is held: heavy work someone waits on, such as loading or
+//! rebuilding RWKV, or an FSRS optimization. It picks up where it stopped,
+//! after a dropped connection and at the next launch (its `.part` file is
+//! kept, named for the version). Its progress is read without the
 //! backend's state lock. Only a whole file, of the release's size and digest,
 //! becomes the pending update, with its version next to it.
 
@@ -79,6 +81,11 @@ struct Job {
 static JOB: Mutex<Option<Job>> = Mutex::new(None);
 /// While set (the reviewer is open), the download reads nothing.
 static PAUSED: AtomicBool = AtomicBool::new(false);
+
+/// Whether the download should hold: studying, or heavy work.
+fn held() -> bool {
+    PAUSED.load(Ordering::Relaxed) || crate::boost::held()
+}
 
 /// "v0.10.1" > "0.9.3": numeric, per component.
 pub fn is_newer(latest: &str, current: &str) -> bool {
@@ -204,7 +211,7 @@ pub fn status() -> Value {
         "total": p.total,
         "done": p.done,
         "error": p.error,
-        "paused": PAUSED.load(Ordering::Relaxed),
+        "paused": held(),
     })
 }
 
@@ -296,6 +303,10 @@ async fn download(request: &Request, progress: &Progress, cancel: &AtomicBool) -
             }
         }
     }
+    // (the check reads the whole file back from the SD card)
+    if hold_back(cancel).await {
+        return Err("cancelled".into());
+    }
     finish(request, &part)
 }
 
@@ -331,6 +342,22 @@ fn finish(request: &Request, part: &Path) -> Result<(), String> {
     std::fs::write(version_path(&request.path), &request.version).map_err(io)
 }
 
+/// Wait while the download should hold; true if the app exits meanwhile.
+async fn hold_back(cancel: &AtomicBool) -> bool {
+    if !held() {
+        return cancel.load(Ordering::Relaxed);
+    }
+    let started = std::time::Instant::now();
+    tracing::info!(studying = PAUSED.load(Ordering::Relaxed), boost = crate::boost::held(), "update download holds");
+    while held() {
+        if wait(PAUSE_POLL, cancel).await {
+            return true;
+        }
+    }
+    tracing::info!(ms = started.elapsed().as_millis() as u64, "update download goes on");
+    cancel.load(Ordering::Relaxed)
+}
+
 /// Sleep, unless the app exits first (then true).
 async fn wait(duration: Duration, cancel: &AtomicBool) -> bool {
     let mut left = duration;
@@ -362,6 +389,9 @@ async fn fetch(
     if request.size > 0 && have == request.size {
         progress.lock().unwrap().received = have;
         return Ok(());
+    }
+    if hold_back(cancel).await {
+        return Err(Stop::Cancelled);
     }
     let mut get = client.get(&request.url).header("User-Agent", USER_AGENT);
     if have > 0 {
@@ -404,10 +434,8 @@ async fn fetch(
     // a wrong asset) before writing much.
     let mut head = Vec::new();
     loop {
-        while PAUSED.load(Ordering::Relaxed) {
-            if wait(PAUSE_POLL, cancel).await {
-                return Err(Stop::Cancelled);
-            }
+        if hold_back(cancel).await {
+            return Err(Stop::Cancelled);
         }
         let chunk = tokio::select! {
             chunk = tokio::time::timeout(STALL, response.chunk()) => match chunk {
