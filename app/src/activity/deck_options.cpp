@@ -190,6 +190,8 @@ void DeckOptionsActivity::fill(const anki::json& options)
     sharedNote->setFontSize(16);
     sharedNote->setMarginLeft(16);
     sharedNote->setMarginBottom(8);
+    // (under Manage presets: clear of its highlight border)
+    sharedNote->setMarginTop(10);
     list->addView(sharedNote);
     showPresets(options);
 
@@ -307,6 +309,9 @@ brls::Label* DeckOptionsActivity::note(const std::string& text)
     note->setMarginLeft(16);
     note->setMarginRight(16);
     note->setMarginBottom(8);
+    // (under a row that takes focus: clear of its highlight border)
+    if (!list->getChildren().empty() && list->getChildren().back()->isFocusable())
+        note->setMarginTop(10);
     // (the full row width: some notes wrapped at their first measure)
     note->setWidthPercentage(100);
     // (readable in both themes)
@@ -359,8 +364,6 @@ void DeckOptionsActivity::fillFsrs(const anki::json& options)
     list->addView(rescheduleCell);
     // Shown while Reschedule is on (not one of the rows FSRS shows).
     rescheduleWarning = note(label("reschedule_warning", ""));
-    // (clear of the switch's focus highlight, which reaches below the row)
-    rescheduleWarning->setMarginTop(10);
     rescheduleWarning->setVisibility(brls::Visibility::GONE);
     healthCheckCell = new brls::BooleanCell();
     healthCheckCell->init(label("health_check", t("health_check")), options.value("fsrs_health_check", false),
