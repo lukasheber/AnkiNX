@@ -130,8 +130,11 @@ computer and the other way round.
 > from the Album. AnkiNX then has the console's full memory, which large
 > collections and media need.
 
-Later versions install themselves: AnkiNX tells you when an update is
-available, and **Settings › About › Updates** downloads it.
+Later versions install themselves: AnkiNX downloads a new version in the
+background (it waits while you study) and installs it when you exit the app.
+To decide yourself, turn off **Download and install updates automatically** in
+**Settings › About**: AnkiNX then tells you about new versions, and
+**Updates** downloads them.
 
 ### 2. Bring your cards
 

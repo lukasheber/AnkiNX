@@ -7,6 +7,7 @@
 #include "util/keyboard.hpp"
 #include "util/rumble.hpp"
 #include "util/settings.hpp"
+#include "util/update.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -219,6 +220,7 @@ ReviewerActivity::ReviewerActivity(int64_t deckId, std::string deckName)
     : deckId(deckId)
     , deckName(std::move(deckName))
 {
+    update::setStudying(true); // an update's download holds meanwhile
 }
 
 ReviewerActivity::~ReviewerActivity()
@@ -227,6 +229,7 @@ ReviewerActivity::~ReviewerActivity()
     if (screenSubscribed)
         brls::Application::getWindowSizeChangedEvent()->unsubscribe(screenChange);
     audio::stop();
+    update::setStudying(false);
 }
 
 // Larger card text on a TV (Settings > Study), read from across the room;

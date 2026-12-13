@@ -491,6 +491,10 @@
   "update": {
     "title": "更新",
     "auto_check": "打开应用时检查更新",
+    "auto_install": "自动下载并安装更新",
+    "ready": "AnkiNX {} 已下载，将在退出 AnkiNX 时安装。",
+    "ready_short": "{} 将在退出时安装",
+    "downloading_short": "正在下载 {0}（{1}%）",
     "checking": "正在检查更新…",
     "check_failed": "无法检查更新。",
     "latest": "已是最新版本",

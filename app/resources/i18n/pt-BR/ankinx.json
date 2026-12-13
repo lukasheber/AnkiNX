@@ -491,6 +491,10 @@
   "update": {
     "title": "Atualizações",
     "auto_check": "Procurar atualizações ao abrir o app",
+    "auto_install": "Baixar e instalar atualizações automaticamente",
+    "ready": "O AnkiNX {} foi baixado. Ele é instalado quando você sai do AnkiNX.",
+    "ready_short": "{} é instalado ao sair",
+    "downloading_short": "Baixando {0} ({1}%)",
     "checking": "Procurando atualizações…",
     "check_failed": "Não foi possível procurar atualizações.",
     "latest": "Atualizado",
