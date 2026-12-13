@@ -8,6 +8,22 @@ features are still arriving). The version lives in `VERSION`: the `.nro`
 How to release: update `VERSION` and the crate version, add a section here,
 build, then commit and tag (`git tag v0.2.0`).
 
+## 0.12.10 (2026-12-13)
+
+AnkiNX now runs on Anki 26.11.
+
+### Anki 26.11
+
+- **Lower memory in full syncs.** Uploading or downloading the whole
+  collection needs less memory, which helps with large collections.
+- **Typed answers ignoring case.** Cards with `{{type:ci:Field}}`
+  compare your answer without regard to upper and lower case, as in
+  Anki.
+- **Numeric field searches.** The browser understands Anki 26.11's
+  searches that compare a field's number, such as `Frequency<500`.
+- **Filtered decks.** Rebuilding a filtered deck works again when FSRS
+  is off.
+
 ## 0.12.9 (2026-12-13)
 
 AnkiNX now keeps itself up to date, and deck options get an FSRS
