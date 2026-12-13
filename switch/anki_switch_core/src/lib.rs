@@ -3,12 +3,15 @@
 //! See `include/anki_switch_core.h`.
 
 mod api;
+mod boost;
 pub mod forest;
 mod display_order;
 mod easy_days;
 mod math;
 mod mhchem;
 mod occlusion;
+mod optimize;
+mod threads;
 pub mod presets;
 mod scheduling;
 mod update;

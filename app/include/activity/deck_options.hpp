@@ -13,9 +13,9 @@
 
 // A deck's options (Y on the deck overview), as Anki's deck options screen:
 // the deck's preset (chosen, added, cloned, renamed, removed), daily limits,
-// steps, lapses, display order, burying, audio, timer, auto advance, easy
-// days, FSRS or SM-2 values, and whether there is custom scheduling (which
-// can be turned off here). Changes apply at once to the deck's preset
+// steps, lapses, display order, FSRS (with optimizing its parameters),
+// burying, audio, timer, auto advance, easy days, SM-2 values, and whether
+// there is custom scheduling (which can be turned off here). Changes apply at once to the deck's preset
 // (shared presets say so at the top).
 class DeckOptionsActivity : public brls::Activity
 {
@@ -40,6 +40,16 @@ class DeckOptionsActivity : public brls::Activity
     // The preset selector and its menu (the desktop's Save menu actions).
     void showPresets(const anki::json& options);
     void presetActions();
+    // The desktop's FSRS section: the switch, desired retention, the
+    // parameters (default or optimized), the optimizer's search, Reschedule
+    // cards on change, the health check, and Optimize.
+    void fillFsrs(const anki::json& options);
+    void showParams();
+    // Optimize the preset's parameters (a dialog with its progress and
+    // Cancel), then compare the current and optimized ones to choose.
+    void optimize();
+    void showOptimized(const anki::json& result);
+    void applyOptimized();
     // The desktop's Display Order and Easy Days sections.
     void fillDisplayOrder();
     void fillEasyDays();
@@ -57,6 +67,9 @@ class DeckOptionsActivity : public brls::Activity
     void number(const std::string& title, const std::string& key, bool decimal);
     void steps(const std::string& title, const std::string& key);
     void toggle(const std::string& title, const std::string& key);
+    // A search (empty: the backend's default, shown instead).
+    void search(const std::string& title, const std::string& key);
+    void showSearch();
     // A choice among `options` (backend values), shown as `names`.
     void choice(const std::string& title, const std::string& key, const std::vector<std::string>& options,
                 const std::vector<std::string>& names);
@@ -70,6 +83,16 @@ class DeckOptionsActivity : public brls::Activity
     std::map<std::string, std::pair<brls::SelectorCell*, std::vector<std::string>>> choices;
     brls::BooleanCell* fsrsCell = nullptr;
     std::vector<brls::View*> fsrsRows, sm2Rows;
+    // How many FSRS parameters the preset has (0: the defaults).
+    int fsrsParams                = 0;
+    brls::DetailCell* paramsCell  = nullptr;
+    brls::DetailCell* searchCell  = nullptr;
+    std::string defaultParamSearch;
+    brls::BooleanCell* healthCheckCell = nullptr;
+    // The desktop's "Reschedule cards on change": for the changes made here
+    // while it is on, not kept.
+    bool reschedule                = false;
+    brls::Label* rescheduleWarning = nullptr;
     // The desktop's wording (deck_options' labels).
     anki::json labels;
     // The presets (ids in the selector's order) and the deck's.

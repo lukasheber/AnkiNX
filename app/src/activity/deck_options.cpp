@@ -35,6 +35,80 @@ std::string formatValue(const anki::json& value, bool decimal)
     return buf;
 }
 
+// A dialog whose button doesn't close it (borealis' buttons do): it stays
+// until its owner closes it, so only one place ever does.
+class StayingDialog : public brls::Dialog
+{
+  public:
+    StayingDialog(brls::Box* content, const std::string& button, std::function<void()> onPress)
+        : brls::Dialog(content)
+    {
+        setCancelable(false);
+        addButton(button, [] {});
+        button1->registerClickAction([onPress](brls::View*) {
+            onPress();
+            return true;
+        });
+    }
+};
+
+// An optimization's progress dialog.
+struct OptimizeRun
+{
+    StayingDialog* dialog = nullptr;
+    brls::Label* label    = nullptr;
+    bool cancelling       = false;
+};
+
+// Text styled as borealis' text dialogs; `label` gets the label, to update.
+brls::Box* dialogText(const std::string& text, brls::Label** label)
+{
+    brls::Style style = brls::Application::getStyle();
+    auto* textLabel   = new brls::Label();
+    textLabel->setText(text);
+    textLabel->setFontSize(style["brls/dialog/fontSize"]);
+    textLabel->setHorizontalAlign(brls::HorizontalAlign::CENTER);
+    textLabel->setSingleLine(false);
+    auto* box = new brls::Box();
+    box->addView(textLabel);
+    box->setAlignItems(brls::AlignItems::CENTER);
+    box->setJustifyContent(brls::JustifyContent::CENTER);
+    box->setPadding(style["brls/dialog/paddingTopBottom"], style["brls/dialog/paddingLeftRight"],
+                    style["brls/dialog/paddingTopBottom"], style["brls/dialog/paddingLeftRight"]);
+    *label = textLabel;
+    return box;
+}
+
+// Follow the optimization until it ends, then close the dialog and pass on
+// its result (on the UI thread).
+void watchOptimize(std::shared_ptr<OptimizeRun> run, std::function<void(const anki::json&)> done)
+{
+    brls::delay(500, [run, done] {
+        anki::json status;
+        try
+        {
+            status = anki::call("optimize_status");
+        }
+        catch (const anki::Error& e)
+        {
+            status = { { "active", false }, { "result", { { "outcome", "error" }, { "message", e.what() } } } };
+        }
+        if (status.value("active", false))
+        {
+            if (!run->cancelling)
+            {
+                std::string progress = status.value("progress", "");
+                run->label->setText(progress.empty() ? t("optimizing") : t("optimizing") + "\n\n" + progress);
+            }
+            watchOptimize(run, done);
+            return;
+        }
+        brls::Application::getPlatform()->disableScreenDimming(false, "optimize", "AnkiNX");
+        anki::json result = status["result"].is_object() ? status["result"] : anki::json::object();
+        run->dialog->close([done, result] { done(result); });
+    });
+}
+
 } // namespace
 
 DeckOptionsActivity::DeckOptionsActivity(int64_t deckId)
@@ -135,6 +209,7 @@ void DeckOptionsActivity::fill(const anki::json& options)
     choice(t("leech_action"), "leech_action", { "suspend", "tag" }, { t("leech_suspend"), t("leech_tag") });
 
     fillDisplayOrder();
+    fillFsrs(options);
 
     list->addView(header(t("burying")));
     toggle(t("bury_new"), "bury_new");
@@ -163,14 +238,7 @@ void DeckOptionsActivity::fill(const anki::json& options)
 
     list->addView(header(t("advanced")));
     number(t("maximum_interval"), "maximum_review_interval", false);
-    // FSRS is collection-wide in Anki; turning it on computes memory states.
-    fsrsCell = new brls::BooleanCell();
-    fsrsCell->init(t("fsrs"), fsrs, [this](bool on) { apply({ { "fsrs", on } }); });
-    list->addView(fsrsCell);
-    // Both sets of rows exist; FSRS shows one or the other (rebuilding the
-    // list would delete the focused row).
-    number(t("desired_retention"), "desired_retention", true);
-    fsrsRows.push_back(list->getChildren().back());
+    // SM-2's values, without FSRS (FSRS's are in its section).
     for (const char* key : { "starting_ease", "easy_bonus", "interval_modifier", "hard_interval", "new_interval" })
     {
         number(t(key), key, true);
@@ -245,6 +313,76 @@ brls::Label* DeckOptionsActivity::note(const std::string& text)
     note->setTextColor(brls::Application::getTheme()["brls/header/subtitle"]);
     list->addView(note);
     return note;
+}
+
+// The desktop's FSRS section. FSRS is collection-wide in Anki; turning it on
+// computes memory states. Its rows exist either way and show with it on
+// (rebuilding the list would delete the focused row).
+void DeckOptionsActivity::fillFsrs(const anki::json& options)
+{
+    list->addView(header("FSRS"));
+    fsrsCell = new brls::BooleanCell();
+    fsrsCell->init(t("fsrs"), fsrs, [this](bool on) { apply({ { "fsrs", on } }); });
+    list->addView(fsrsCell);
+    size_t start = list->getChildren().size();
+    number(t("desired_retention"), "desired_retention", true);
+    // The preset's parameters: optimized, or the defaults (selecting the row
+    // offers to go back to them, as the desktop's reset).
+    paramsCell = new brls::DetailCell();
+    paramsCell->setText(label("fsrs_params", t("fsrs_params")));
+    paramsCell->registerClickAction([this](brls::View*) {
+        if (fsrsParams == 0)
+        {
+            brls::Application::notify(
+                brls::getStr("ankinx/options/fsrs_params_note", label("optimize", t("optimize"))));
+            return true;
+        }
+        auto* dialog = new brls::Dialog(t("fsrs_params_reset_confirm"));
+        dialog->addButton("hints/cancel"_i18n, [] {});
+        dialog->addButton(t("fsrs_params_reset"), [this, token = alive] {
+            if (*token)
+                apply({ { "reset_fsrs_params", true } });
+        });
+        dialog->open();
+        return true;
+    });
+    list->addView(paramsCell);
+    // The cards the optimizer learns from (empty: the preset's).
+    defaultParamSearch = options.value("default_param_search", "");
+    search(t("param_search"), "param_search");
+    // As the desktop's: for the changes made here, not kept.
+    auto* rescheduleCell = new brls::BooleanCell();
+    rescheduleCell->init(label("reschedule", t("reschedule")), false, [this](bool on) {
+        reschedule = on;
+        rescheduleWarning->setVisibility(on ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
+    });
+    list->addView(rescheduleCell);
+    // Shown while Reschedule is on (not one of the rows FSRS shows).
+    rescheduleWarning = note(label("reschedule_warning", ""));
+    // (clear of the switch's focus highlight, which reaches below the row)
+    rescheduleWarning->setMarginTop(10);
+    rescheduleWarning->setVisibility(brls::Visibility::GONE);
+    healthCheckCell = new brls::BooleanCell();
+    healthCheckCell->init(label("health_check", t("health_check")), options.value("fsrs_health_check", false),
+                          [this](bool on) { apply({ { "fsrs_health_check", on } }); });
+    list->addView(healthCheckCell);
+    auto* optimizeCell = new brls::DetailCell();
+    optimizeCell->setText(label("optimize", t("optimize")));
+    optimizeCell->registerClickAction([this](brls::View*) {
+        optimize();
+        return true;
+    });
+    list->addView(optimizeCell);
+    for (size_t i = start; i < list->getChildren().size(); i++)
+        if (list->getChildren()[i] != rescheduleWarning)
+            fsrsRows.push_back(list->getChildren()[i]);
+    fsrsParams = options.value("fsrs_params", 0);
+    showParams();
+}
+
+void DeckOptionsActivity::showParams()
+{
+    paramsCell->setDetailText(t(fsrsParams == 0 ? "fsrs_params_default" : "fsrs_params_optimized"));
 }
 
 // The presets (the desktop's list: by name, with how many decks use each),
@@ -492,12 +630,42 @@ void DeckOptionsActivity::toggle(const std::string& title, const std::string& ke
     list->addView(cell);
 }
 
+void DeckOptionsActivity::search(const std::string& title, const std::string& key)
+{
+    searchCell = new brls::DetailCell();
+    searchCell->setText(title);
+    auto shown = [this, key] {
+        std::string value = values.value(key, "");
+        return value.empty() ? defaultParamSearch : value;
+    };
+    showSearch();
+    searchCell->registerClickAction([this, title, key, shown](brls::View*) {
+        keyboard::text(title, shown(), 200, [this, key](const std::string& text) {
+            // (the default search typed back: none of its own)
+            apply({ { "values", { { key, text == defaultParamSearch ? "" : text } } } });
+        });
+        return true;
+    });
+    list->addView(searchCell);
+}
+
+// The preset's own search, or the default one greyed (the desktop's
+// placeholder), as values that are off.
+void DeckOptionsActivity::showSearch()
+{
+    std::string own = values.value("param_search", "");
+    auto theme = brls::Application::getTheme();
+    searchCell->setDetailText(own.empty() ? defaultParamSearch : own);
+    searchCell->setDetailTextColor(own.empty() ? theme["brls/text_disabled"] : theme["brls/list/listItem_value_color"]);
+}
+
 void DeckOptionsActivity::showSchedulerRows()
 {
     for (brls::View* row : fsrsRows)
         row->setVisibility(fsrs ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
     for (brls::View* row : sm2Rows)
         row->setVisibility(fsrs ? brls::Visibility::GONE : brls::Visibility::VISIBLE);
+    rescheduleWarning->setVisibility(fsrs && reschedule ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
 }
 
 // Every row shows what the backend saved (a refused change goes back too);
@@ -515,6 +683,11 @@ void DeckOptionsActivity::refresh(const anki::json& options)
             if (values.value(key, "") == choice.second[i])
                 choice.first->setSelection((int)i, true);
     fsrsCell->setOn(fsrs, false);
+    healthCheckCell->setOn(options.value("fsrs_health_check", false), false);
+    fsrsParams         = options.value("fsrs_params", 0);
+    defaultParamSearch = options.value("default_param_search", "");
+    showSearch();
+    showParams();
     labels           = options["labels"];
     orderChoicesJson = options["choices"];
     showOrderChoices();
@@ -525,11 +698,103 @@ void DeckOptionsActivity::refresh(const anki::json& options)
     showSchedulerRows();
 }
 
+void DeckOptionsActivity::optimize()
+{
+    try
+    {
+        anki::call("optimize", { { "deck_id", deckId } });
+    }
+    catch (const anki::Error& e)
+    {
+        // Both report through the collection's one progress.
+        sync_flow::showMessage(e.kind == "media_sync" ? t("optimize_wait_media") : std::string(e.what()));
+        return;
+    }
+    auto run    = std::make_shared<OptimizeRun>();
+    auto* text  = dialogText(t("optimizing"), &run->label);
+    run->dialog = new StayingDialog(text, "hints/cancel"_i18n, [run] {
+        if (run->cancelling)
+            return;
+        run->cancelling = true;
+        run->label->setText(t("optimize_stopping"));
+        try
+        {
+            anki::call("optimize_cancel");
+        }
+        catch (const anki::Error&)
+        {
+        }
+    });
+    run->dialog->open();
+    // It can take minutes: don't dim the screen meanwhile.
+    brls::Application::getPlatform()->disableScreenDimming(true, "optimize", "AnkiNX");
+    watchOptimize(run, [this, token = alive](const anki::json& result) {
+        if (*token)
+            showOptimized(result);
+    });
+}
+
+void DeckOptionsActivity::showOptimized(const anki::json& result)
+{
+    std::string outcome = result.value("outcome", "");
+    if (outcome == "cancelled")
+        return;
+    std::string health = result["health"].is_string() ? result["health"].get<std::string>() : "";
+    if (outcome != "changed")
+    {
+        // "Already optimal", "no reviews" (Anki's texts), or an error; with
+        // the health check's verdict when it ran, as the desktop adds it.
+        std::string message = result.value("message", "");
+        sync_flow::showMessage(health.empty() ? message : message + "\n\n" + health);
+        return;
+    }
+    auto fit = [&result](const char* side, const char* key) {
+        return result.contains(side) && result[side].is_object() ? result[side].value(key, "") : std::string();
+    };
+    std::string text = brls::getStr("ankinx/options/optimize_compare", fit("current", "log_loss"),
+                                    fit("optimized", "log_loss"), fit("current", "rmse"), fit("optimized", "rmse"));
+    text += "\n\n" + result.value("note", "");
+    if (!health.empty())
+        text += "\n\n" + health;
+    auto* dialog = new brls::Dialog(text);
+    dialog->addButton(t("optimize_keep"), [] {});
+    dialog->addButton(t("optimize_use"), [this, token = alive] {
+        // (after the dialog has gone: another one opens)
+        brls::sync([this, token] {
+            if (*token)
+                applyOptimized();
+        });
+    });
+    dialog->open();
+}
+
+// Saving updates the memory state of the preset's cards: it can take a while.
+void DeckOptionsActivity::applyOptimized()
+{
+    sync_flow::blocking(
+        t("optimize_saving"),
+        [id = deckId, reschedule = reschedule] {
+            return anki::call("set_deck_options",
+                              { { "deck_id", id }, { "apply_optimized", true }, { "reschedule", reschedule } });
+        },
+        [this, token = alive](const anki::json*, const anki::Error* error) {
+            if (!*token)
+                return;
+            if (error)
+                sync_flow::showMessage(error->what());
+            else
+                brls::Application::notify(t("optimize_saved"));
+            load();
+        });
+}
+
 // Rows show the backend's values: after a change, the saved values are shown
 // again (a refused change rebuilds the list, so switches go back too).
 void DeckOptionsActivity::apply(anki::json args, std::string done)
 {
     args["deck_id"] = deckId;
+    if (reschedule)
+        args["reschedule"] = true;
     brls::async([this, args, done, token = alive] {
         std::string error;
         try

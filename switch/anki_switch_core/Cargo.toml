@@ -29,6 +29,10 @@ prost = "0.13"
 zip = { version = "4.1.0", default-features = false, features = ["deflate", "time"] }
 zstd = "0.13.3"
 regex = "1.11.1"
+# Its global pool: one worker per core on the console (src/threads.rs).
+rayon = "1"
+# Logged by the pool and the CPU boost (no output without a subscriber).
+tracing = "0.1"
 # Memory Forest (src/forest.rs): its trees' seeds and the day's rolls, as the add-on hashes them.
 sha1 = "0.10"
 # Card maths (src/math.rs): LaTeX -> Typst (MiTeX) -> SVG.
@@ -40,6 +44,10 @@ typst-svg = "=0.15.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread"] }
+
+[target.'cfg(target_os = "horizon")'.dependencies]
+# The rayon pool's own threads, ended and joined at exit (src/threads.rs).
+libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"

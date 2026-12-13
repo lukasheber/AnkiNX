@@ -264,6 +264,9 @@ struct MediaSync {
 struct SharedProgress {
     attach: Box<dyn Fn(&mut CollectionBuilder) + Send + Sync>,
     read: Box<dyn Fn() -> String + Send + Sync>,
+    /// Ask the operation running to stop (Anki's `want_abort`): it ends with
+    /// [AnkiError::Interrupted] at its next progress update.
+    abort: Box<dyn Fn() + Send + Sync>,
     /// Forget the last progress (a new media sync starts from nothing).
     clear: Box<dyn Fn() + Send + Sync>,
 }
@@ -275,6 +278,12 @@ impl SharedProgress {
         let attach = Box::new(move |builder: &mut CollectionBuilder| {
             builder.set_shared_progress_state(shared.clone());
         });
+        let aborted = state.clone();
+        let abort = Box::new(move || {
+            if let Ok(mut guard) = aborted.lock() {
+                guard.want_abort = true;
+            }
+        });
         let cleared = state.clone();
         let clear = Box::new(move || {
             if let Ok(mut guard) = cleared.lock() {
@@ -285,7 +294,7 @@ impl SharedProgress {
             Ok(guard) => format!("{:?}", guard.last_progress),
             Err(_) => String::new(),
         });
-        SharedProgress { attach, read, clear }
+        SharedProgress { attach, read, abort, clear }
     }
 
     /// The media sync's (downloaded files, downloaded deletions), if it is
@@ -298,6 +307,12 @@ impl SharedProgress {
     /// reported last.
     fn media_transfers(&self) -> Option<i64> {
         media_transfers(&(self.read)())
+    }
+
+    /// The optimizer's (current iteration, total iterations, reviews), if
+    /// it reported last.
+    fn optimizing(&self) -> Option<(i64, i64, i64)> {
+        optimizing(&(self.read)())
     }
 }
 
@@ -327,6 +342,30 @@ fn media_transfers(debug: &str) -> Option<i64> {
         .iter()
         .map(|name| debug_field(debug, name))
         .sum()
+}
+
+/// Reads `Some(ComputeParams(ComputeParamsProgress { current_iteration: 3,
+/// total_iterations: 10, reviews: 1200, .. }))`.
+fn optimizing(debug: &str) -> Option<(i64, i64, i64)> {
+    if !debug.starts_with("Some(ComputeParams(") {
+        return None;
+    }
+    Some((
+        debug_field(debug, "current_iteration")?,
+        debug_field(debug, "total_iterations")?,
+        debug_field(debug, "reviews")?,
+    ))
+}
+
+/// An FSRS optimization (`optimize`) on its own thread, which has the
+/// collection until it ends (Anki's optimizer needs it the whole time; the
+/// collection is opened in exclusive mode, so there can't be a second one).
+struct Optimizing {
+    task: JoinHandle<(Collection, Result<crate::optimize::Outcome>)>,
+    deck_id: DeckId,
+    config_id: DeckConfigId,
+    stage: Arc<std::sync::atomic::AtomicU8>,
+    cancelled: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// Ask AnkiWeb where its media history ends (the media sync's first
@@ -378,6 +417,13 @@ struct State {
     media_error: Option<String>,
     /// Whether the last finished media sync moved any file, reported once.
     media_changed: bool,
+    /// An FSRS optimization while it runs (it has the collection).
+    optimizing: Option<Optimizing>,
+    /// How the last one ended, until `optimize_status` has reported it.
+    optimize_report: Option<Value>,
+    /// Its optimized parameters, until applied (`set_deck_options`
+    /// `apply_optimized`) or another one starts: (deck, preset, outcome).
+    optimized: Option<(DeckId, DeckConfigId, crate::optimize::Outcome)>,
     /// Typesets card maths; created when first needed (see math.rs).
     math: Option<crate::math::MathRenderer>,
     /// Streak and pace for the deck list, computed once per Anki day.
@@ -555,6 +601,9 @@ pub fn call(cmd: &str, args: &str) -> ApiResult {
         "preview_card" => state.preview_card(&args),
         "deck_options" => state.deck_options(&args),
         "set_deck_options" => state.set_deck_options(&args),
+        "optimize" => state.optimize(&args),
+        "optimize_status" => state.optimize_status(),
+        "optimize_cancel" => state.optimize_cancel(),
         "custom_study_defaults" => state.custom_study_defaults(&args),
         "custom_study" => state.custom_study(&args),
         "filtered_deck" => state.filtered_deck(&args),
@@ -620,6 +669,7 @@ fn init(slot: &mut Option<State>, args: &Value) -> ApiResult {
             .map_err(|e| ApiError::new("io", format!("{}: {e}", dir.display())))?;
     }
     log_panics_to(root.join(CRASH_LOG));
+    crate::threads::start();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(1)
         .enable_all()
@@ -644,6 +694,9 @@ fn init(slot: &mut Option<State>, args: &Value) -> ApiResult {
         progress: SharedProgress::new(),
         media_error: None,
         media_changed: false,
+        optimizing: None,
+        optimize_report: None,
+        optimized: None,
         math: None,
         daily: None,
         forest: None,
@@ -860,6 +913,7 @@ fn shutdown(slot: &mut Option<State>) -> ApiResult {
     } = state;
     drop(client); // its connection pool lives on the runtime
     runtime.shutdown_timeout(std::time::Duration::from_secs(3));
+    crate::threads::stop();
     closed
 }
 
@@ -869,6 +923,10 @@ impl State {
     }
 
     fn col(&mut self) -> std::result::Result<&mut Collection, ApiError> {
+        self.collect_optimize();
+        if self.optimizing.is_some() {
+            return Err(ApiError::new("busy", "the collection is busy optimizing FSRS parameters"));
+        }
         self.col
             .as_mut()
             .ok_or_else(|| ApiError::new("not_open", "the collection is not open"))
@@ -902,7 +960,8 @@ impl State {
             "profile_count": self.profile_count,
             "media_dir": self.base.join(MEDIA_FOLDER).to_string_lossy(),
             "collection_exists": self.base.join(COLLECTION_FILE).exists(),
-            "open": self.col.is_some(),
+            // (an optimization has it meanwhile: still open)
+            "open": self.col.is_some() || self.optimizing.is_some(),
             "username": self.login.as_ref().map(|l| l.username.clone()),
             "sync_needed": sync_needed,
         }))
@@ -910,7 +969,8 @@ impl State {
 
     /// Open (or create) the collection.
     fn open(&mut self) -> ApiResult {
-        if self.col.is_none() {
+        self.collect_optimize();
+        if self.col.is_none() && self.optimizing.is_none() {
             self.col = Some(self.builder().build().map_err(|e| self.err(e))?);
         }
         self.status()
@@ -924,6 +984,9 @@ impl State {
     /// Close; `force` backs up even when no backup is due, `prune` then
     /// keeps only the newest [MAX_BACKUPS].
     fn close_with(&mut self, force: bool, prune: bool) -> ApiResult {
+        self.stop_optimize();
+        self.optimized = None;
+        self.optimize_report = None;
         self.stop_media_sync();
         self.shown = None;
         self.forest = None;
@@ -1317,6 +1380,8 @@ impl State {
         let mut labels = crate::display_order::labels(&tr);
         merge(&mut labels, crate::easy_days::labels(&tr));
         merge(&mut labels, preset_labels(&tr));
+        merge(&mut labels, fsrs_labels(&tr));
+        let fsrs_params = anki::deckconfig::DeckConfig::from(config.clone()).fsrs_params().len();
         Ok(json!({
             "preset": config.name,
             "preset_id": config.id,
@@ -1326,6 +1391,12 @@ impl State {
             "fsrs": info.fsrs,
             "custom_scheduling": !info.card_state_customizer.is_empty(),
             "values": deck_option_values(&inner),
+            // How many FSRS parameters the preset has (none: the defaults).
+            "fsrs_params": fsrs_params,
+            // Collection-wide, like FSRS itself.
+            "fsrs_health_check": info.fsrs_health_check,
+            // The optimizer's search when the preset has none of its own.
+            "default_param_search": crate::optimize::preset_search(&config.name),
             // Display order's choices (values and the desktop's words).
             "choices": crate::display_order::choices(&inner, info.fsrs, &tr),
             // The desktop's own wording, translated as there.
@@ -1345,6 +1416,19 @@ impl State {
         let did = DeckId(i64_arg(args, "deck_id")?);
         let tr = self.tr.clone();
         let err = |e| ApiError::anki(e, &tr);
+        if args.get("apply_optimized").and_then(Value::as_bool) == Some(true) {
+            // The parameters `optimize` found for this deck's preset.
+            let Some((deck, config_id, outcome)) = self.optimized.take().filter(|(deck, ..)| *deck == did) else {
+                return Err(ApiError::new("args", "no optimized parameters for this deck"));
+            };
+            let reschedule = args.get("reschedule").and_then(Value::as_bool) == Some(true);
+            let saved = crate::optimize::save(self.col()?, did, config_id, &outcome, reschedule);
+            if saved.is_err() {
+                self.optimized = Some((deck, config_id, outcome));
+            }
+            saved.map_err(err)?;
+            return Ok(json!({}));
+        }
         if let Some(preset) = args.get("preset") {
             let action = preset_action(preset)?;
             let col = self.col()?;
@@ -1372,9 +1456,21 @@ impl State {
             Some(Value::Bool(false)) => String::new(),
             Some(_) => return Err(ApiError::new("args", "custom scheduling can only be turned off")),
         };
+        if args.get("reset_fsrs_params").and_then(Value::as_bool) == Some(true) {
+            crate::optimize::clear_params(&mut config);
+        }
+        let flag = |key: &str, current: bool| match args.get(key) {
+            None => Ok(current),
+            Some(value) => value.as_bool().ok_or_else(|| ApiError::new("args", format!("{key} is not a boolean"))),
+        };
+        let health_check = flag("fsrs_health_check", info.fsrs_health_check)?;
+        // The desktop's "Reschedule cards on change": for this save only.
+        let reschedule = flag("reschedule", false)?;
         let mut request = crate::presets::update_request(&info, did, vec![config], UpdateDeckConfigsMode::Normal);
         request.fsrs = fsrs;
         request.card_state_customizer = card_state_customizer;
+        request.fsrs_health_check = health_check;
+        request.fsrs_reschedule = reschedule;
         col.update_deck_configs(request).map_err(err)?;
         Ok(json!({}))
     }
@@ -2219,6 +2315,7 @@ impl State {
             .require_login()?
             .auth()
             .map_err(|e| self.err(e))?;
+        self.stop_optimize();
         self.stop_media_sync();
         self.shown = None;
         let col = self
@@ -2288,6 +2385,177 @@ impl State {
     }
 
     /// Record the result of a finished media sync, if any.
+    /// `optimize {deck_id}`: optimize the FSRS parameters of the deck's
+    /// preset in the background, as Anki's deck options do (see
+    /// src/optimize.rs); `optimize_status` follows it, `optimize_cancel`
+    /// stops it. Meanwhile the collection is busy (kind "busy"). Not while
+    /// the media sync runs (kind "media_sync"): both report through the
+    /// collection's one progress, so stopping one could stop the other.
+    fn optimize(&mut self, args: &Value) -> ApiResult {
+        use std::sync::atomic::AtomicBool;
+        use std::sync::atomic::AtomicU8;
+        let did = DeckId(i64_arg(args, "deck_id")?);
+        self.collect_media_sync();
+        if self.media_sync.is_some() {
+            return Err(ApiError::new("media_sync", "wait for the media sync to finish"));
+        }
+        let tr = self.tr.clone();
+        let info = self.col()?.get_deck_configs_for_update(did).map_err(|e| ApiError::anki(e, &tr))?;
+        let (config, _) = current_preset(&info)?;
+        let config: anki::deckconfig::DeckConfig = config.clone().into();
+        let job = crate::optimize::job(&config, info.fsrs_health_check);
+        let mut col = self.col.take().expect("checked by col()");
+        self.optimized = None;
+        self.optimize_report = None;
+        let stage = Arc::new(AtomicU8::new(crate::optimize::OPTIMIZING));
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let (at, stop) = (stage.clone(), cancelled.clone());
+        let spawned = std::thread::Builder::new()
+            .name("optimize".into())
+            // (training runs here; the desktop runs it on an 8 MB thread too)
+            .stack_size(8 << 20)
+            .spawn(move || {
+                let result = crate::optimize::run(&mut col, &job, &at, &stop);
+                (col, result)
+            });
+        match spawned {
+            Ok(task) => {
+                self.optimizing = Some(Optimizing { task, deck_id: did, config_id: config.id, stage, cancelled });
+                Ok(json!({}))
+            }
+            Err(e) => {
+                // The collection went with the closure (closed): open it again.
+                self.col = Some(self.builder().build().map_err(|e| self.err(e))?);
+                Err(ApiError::new("backend", format!("could not start the optimizer: {e}")))
+            }
+        }
+    }
+
+    /// `optimize_status`: while an optimization runs, `active` and
+    /// `progress` (Anki's text: "42.0% of 1200 reviews", "Checking for
+    /// improvement..."; empty before it is known). Once it has ended, once:
+    /// `result` with `outcome` "changed" (with `current` and `optimized`, the
+    /// fit of each, `note` and `health`: apply with `set_deck_options
+    /// {apply_optimized}`), "optimal" or "no_reviews" (with `message`, and
+    /// `health` when the health check failed), "cancelled", or "error" (with
+    /// `message`).
+    fn optimize_status(&mut self) -> ApiResult {
+        use crate::optimize::CHECKING;
+        use crate::optimize::OPTIMIZING;
+        self.collect_optimize();
+        let Some(run) = &self.optimizing else {
+            return Ok(json!({ "active": false, "result": self.optimize_report.take() }));
+        };
+        if run.cancelled.load(Ordering::Relaxed) {
+            // (again: Anki clears the request when the optimizer starts)
+            (self.progress.abort)();
+            return Ok(json!({ "active": true, "cancelling": true, "progress": "" }));
+        }
+        let tr = &self.tr;
+        let checking = || tr.deck_config_checking_for_improvement().to_string();
+        let progress = match run.stage.load(Ordering::Relaxed) {
+            CHECKING => checking(),
+            OPTIMIZING => match self.progress.optimizing() {
+                Some((current, total, reviews)) if total > 0 => {
+                    if current >= total {
+                        checking()
+                    } else {
+                        let pct = format!("{:.1}", current as f64 * 100.0 / total as f64);
+                        tr.deck_config_percent_of_reviews(reviews, pct).to_string()
+                    }
+                }
+                _ => String::new(),
+            },
+            _ => String::new(),
+        };
+        Ok(json!({ "active": true, "progress": without_bidi_isolates(&progress) }))
+    }
+
+    /// `optimize_cancel`: stop the optimization running, if any; it ends as
+    /// "cancelled" (at the optimizer's next progress update).
+    fn optimize_cancel(&mut self) -> ApiResult {
+        if let Some(run) = &self.optimizing {
+            run.cancelled.store(true, Ordering::Relaxed);
+            (self.progress.abort)();
+        }
+        Ok(json!({}))
+    }
+
+    /// If the optimization has ended: the collection back, and its report.
+    fn collect_optimize(&mut self) {
+        if !self.optimizing.as_ref().is_some_and(|run| run.task.is_finished()) {
+            return;
+        }
+        let run = self.optimizing.take().unwrap();
+        let cancelled = run.cancelled.load(Ordering::Relaxed);
+        let result = match run.task.join() {
+            Ok((col, result)) => {
+                self.col = Some(col);
+                result
+            }
+            Err(_) => {
+                // (a panic, on the host: the console aborts) The collection
+                // was dropped with the thread: open it again.
+                self.col = self.builder().build().ok();
+                self.optimize_report = Some(json!({ "outcome": "error", "message": "the optimizer crashed" }));
+                return;
+            }
+        };
+        let tr = &self.tr;
+        let text = |s: std::borrow::Cow<str>| without_bidi_isolates(&s);
+        let fit = |fit: Option<crate::optimize::Fit>| {
+            fit.map(|f| json!({ "log_loss": format!("{:.4}", f.log_loss), "rmse": format!("{:.2}%", f.rmse_bins * 100.0) }))
+        };
+        // The health check's verdict, when it ran, as the desktop adds it.
+        let health = |outcome: &crate::optimize::Outcome| {
+            outcome.response.health_check_passed.map(|passed| {
+                text(if passed { tr.deck_config_fsrs_good_fit() } else { tr.deck_config_fsrs_bad_fit_warning() })
+            })
+        };
+        let report = match result {
+            Err(_) if cancelled => json!({ "outcome": "cancelled" }),
+            Err(AnkiError::Interrupted) => json!({ "outcome": "cancelled" }),
+            Err(e) => json!({ "outcome": "error", "message": without_bidi_isolates(&e.message(tr)) }),
+            Ok(outcome) if outcome.response.fsrs_items == 0 => {
+                json!({ "outcome": "no_reviews", "message": text(tr.deck_config_fsrs_params_no_reviews()) })
+            }
+            Ok(outcome) if !outcome.changed => json!({
+                "outcome": "optimal",
+                "message": text(tr.deck_config_fsrs_params_optimal()),
+                "health": health(&outcome),
+            }),
+            Ok(outcome) => {
+                let report = json!({
+                    "outcome": "changed",
+                    "reviews": outcome.response.fsrs_items,
+                    "current": fit(outcome.current),
+                    "optimized": fit(outcome.optimized),
+                    "note": text(tr.deck_config_smaller_is_better()),
+                    "health": health(&outcome),
+                });
+                self.optimized = Some((run.deck_id, run.config_id, outcome));
+                report
+            }
+        };
+        self.optimize_report = Some(report);
+    }
+
+    /// Stop an optimization and wait for it (closing, full sync).
+    fn stop_optimize(&mut self) {
+        let Some(run) = self.optimizing.take() else {
+            return;
+        };
+        run.cancelled.store(true, Ordering::Relaxed);
+        while !run.task.is_finished() {
+            (self.progress.abort)();
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        match run.task.join() {
+            Ok((col, _)) => self.col = Some(col),
+            Err(_) => self.col = self.builder().build().ok(),
+        }
+    }
+
     fn collect_media_sync(&mut self) {
         if self.media_sync.as_ref().is_some_and(|m| m.task.is_finished()) {
             let sync = self.media_sync.take().unwrap();
@@ -2637,6 +2905,18 @@ fn preset_action(preset: &Value) -> std::result::Result<crate::presets::PresetAc
     })
 }
 
+/// The FSRS section's wording, as the desktop's.
+fn fsrs_labels(tr: &I18n) -> Value {
+    let s = |text: std::borrow::Cow<str>| without_bidi_isolates(&text);
+    json!({
+        "fsrs_params": s(tr.deck_config_weights()),
+        "optimize": s(tr.deck_config_optimize_button()),
+        "reschedule": s(tr.deck_config_reschedule_cards_on_change()),
+        "reschedule_warning": s(tr.deck_config_reschedule_cards_warning()),
+        "health_check": s(tr.deck_config_slow_suffix(tr.deck_config_health_check())),
+    })
+}
+
 /// The preset selector's and its menu's wording.
 fn preset_labels(tr: &I18n) -> Value {
     let s = |text: std::borrow::Cow<str>| without_bidi_isolates(&text);
@@ -2715,6 +2995,8 @@ fn deck_option_values(c: &DeckConfigInner) -> Value {
         "bury_interday_learning": c.bury_interday_learning,
         "maximum_review_interval": c.maximum_review_interval,
         "desired_retention": c.desired_retention,
+        // The optimizer's search (empty: the preset's cards).
+        "param_search": c.param_search,
         "starting_ease": c.initial_ease,
         "easy_bonus": c.easy_multiplier,
         "interval_modifier": c.interval_multiplier,
@@ -2756,6 +3038,7 @@ fn set_deck_option(c: &mut DeckConfigInner, key: &str, value: &Value) -> std::re
     }
     match key {
         "easy_days" => crate::easy_days::set_easy_days(c, value).map_err(|e| ApiError::new("args", e))?,
+        "param_search" => c.param_search = value.as_str().ok_or_else(bad)?.trim().to_string(),
         "new_per_day" => c.new_per_day = count()?,
         "reviews_per_day" => c.reviews_per_day = count()?,
         "learn_steps" => c.learn_steps = steps()?,
@@ -2983,6 +3266,14 @@ mod test {
         collapse_quietly(&mut col, parent, true).unwrap();
         assert!(col.get_deck(parent).unwrap().unwrap().common.study_collapsed);
         assert_eq!(col.sync_status_offline().unwrap(), Required::NoChanges);
+    }
+
+    #[test]
+    fn optimizer_progress_read_from_debug_form() {
+        let debug = "Some(ComputeParams(ComputeParamsProgress { current_iteration: 3, total_iterations: 10,                      reviews: 1200, current_preset: 1, total_presets: 1 }))";
+        assert_eq!(optimizing(debug), Some((3, 10, 1200)));
+        assert_eq!(optimizing("Some(MediaSync(MediaSyncProgress { checked: 1 }))"), None);
+        assert_eq!(optimizing("None"), None);
     }
 
     #[test]
