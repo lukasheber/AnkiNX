@@ -121,7 +121,7 @@ or decided against; the screens are described in
 | Deck list actions: collapse all, filter, show only decks with due cards | — | Not planned (2026-10-24) |
 | Study streak and time estimate on the deck list | ✅ | Streak (days in a row with reviews) on the status line; "about N min" next to the due count, from the last 30 days' pace. Computed once per Anki day from rslib's graph data |
 | Restore a backup, Check Database, back up now | ✅ | Settings > Collection. Restore unpacks the .colpkg to a checked temp file renamed into place (as full download, for Horizon), backs up the current collection first and requires a full sync, as Anki's colpkg import |
-| Update check and download from GitHub releases | ✅ | On open (can be turned off) and in Settings > About; the .nro is downloaded next to the running one and swapped in at exit (after romfs is unmounted). Needs an on-console check |
+| Update check and download from GitHub releases | ✅ | On open (can be turned off) and in Settings > About. By default a newer release downloads in the background (held while studying and during heavy work, resumed after interruptions, checked against its SHA-256) and replaces the .nro at exit; "Download and install updates automatically" turns that off. Verified on console |
 | Import .apkg from the SD card | — | Not planned (2026-10-18): needs a PC and a file browser; AnkiWeb covers it |
 | Audio playback speed | — | Not planned (2026-10-18) |
 

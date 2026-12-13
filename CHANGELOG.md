@@ -8,6 +8,63 @@ features are still arriving). The version lives in `VERSION`: the `.nro`
 How to release: update `VERSION` and the crate version, add a section here,
 build, then commit and tag (`git tag v0.2.0`).
 
+## 0.13.8-fsrs7 (2026-12-13, experimental)
+
+The FSRS-7 edition now keeps itself up to date, with only FSRS-7
+releases.
+
+### Updates
+
+- **Automatic updates.** When a new FSRS-7 release is out, AnkiNX
+  downloads it in the background and installs it when you exit the
+  app. It never switches you to the regular build. A message says when
+  it is ready, and **Settings › About › Updates** shows the progress.
+  It is on by default; turn off **Download and install updates
+  automatically** to be asked first, as before.
+- **Studying comes first.** The download pauses while you study, while
+  RWKV loads or rebuilds its model and while the FSRS optimizer runs,
+  and carries on afterwards. If the connection drops or you close
+  AnkiNX, it continues where it stopped next time. A file that doesn't
+  match the release exactly is never installed.
+
+### Deck options
+
+- **Faster optimizing.** **Optimize parameters** now runs with the
+  console's full CPU speed.
+- **Readable notes.** The notes under options, such as the Fallback's
+  description and the RWKV model note, are no longer partly covered by
+  the highlight of the row above them.
+
+## 0.12.9 (2026-12-13)
+
+AnkiNX now keeps itself up to date, and deck options get an FSRS
+section that can optimize your parameters on the console.
+
+### Updates
+
+- **Automatic updates.** When a new version is out, AnkiNX downloads it
+  in the background and installs it when you exit the app. A message
+  says when it is ready, and **Settings › About › Updates** shows the
+  progress. It is on by default; turn off **Download and install
+  updates automatically** to be asked first, as before.
+- **Studying comes first.** The download pauses while you study and
+  while the FSRS optimizer runs, and carries on afterwards. If the
+  connection drops or you close AnkiNX, it continues where it stopped
+  next time. A file that doesn't match the release exactly is never
+  installed.
+
+### Deck options
+
+- **An FSRS section, as in Anki.** FSRS, desired retention, the
+  preset's parameters (default or optimized), the optimizer's search,
+  rescheduling on change and the health check now sit together in their
+  own section.
+- **Optimize on the console.** **Optimize parameters** fits FSRS to
+  your own reviews, with progress and Cancel. When it finds better
+  parameters, it shows how well the current and the optimized ones
+  predict your reviews, and you choose which to keep.
+- **Readable notes.** The notes under options are no longer partly
+  covered by the highlight of the row above them.
 ## 0.13.7-fsrs7 (2026-12-12, experimental)
 
 0.12.8's filtered deck actions and quieter sync icon, in the FSRS-7
