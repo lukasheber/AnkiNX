@@ -179,7 +179,7 @@
     "fsrs_params": "FSRS parameters",
     "fsrs_params_default": "Default",
     "fsrs_params_optimized": "Optimized",
-    "fsrs_params_note": "This preset uses the default FSRS parameters. To fit them to your own reviews, select Optimize parameters.",
+    "fsrs_params_note": "This preset uses the default FSRS parameters. To fit them to your own reviews, select {}.",
     "fsrs_params_reset_confirm": "Go back to the default FSRS parameters for this preset? Its optimized parameters are deleted. To get them back, optimize the preset again.",
     "fsrs_params_reset": "Use defaults",
     "fsrs_minimum_interval": "Minimum same-day interval",

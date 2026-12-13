@@ -2,7 +2,8 @@
 //! api.rs), as the FSRS-7 fork's deck options do: Anki's optimizer with the
 //! preset's FSRS version and options, then, when it found other parameters,
 //! the current and the optimized ones evaluated on the review history, for
-//! the user to choose. Runs on its own thread with the collection.
+//! the user to choose. Runs on its own thread with the collection, the CPU
+//! boosted.
 
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU8;
@@ -290,6 +291,8 @@ fn same_params(current: &[f32], optimized: &[f32]) -> bool {
 /// calibration of dynamic desired retention is new, it is saved at once, as
 /// the desktop keeps it with unchanged parameters.
 pub fn run(col: &mut Collection, job: &Job, stage: &AtomicU8, cancelled: &AtomicBool) -> Result<Outcome> {
+    // All CPU: the console's games boost it while they load, too.
+    let _boost = crate::boost::hold();
     let check = || {
         if cancelled.load(Ordering::Relaxed) {
             Err(AnkiError::Interrupted)

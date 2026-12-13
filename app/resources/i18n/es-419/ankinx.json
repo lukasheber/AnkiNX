@@ -179,7 +179,7 @@
     "fsrs_params": "Parámetros de FSRS",
     "fsrs_params_default": "Predeterminados",
     "fsrs_params_optimized": "Optimizados",
-    "fsrs_params_note": "Este preajuste usa los parámetros predeterminados de FSRS. Para ajustarlos a tus repasos, elige Optimizar parámetros.",
+    "fsrs_params_note": "Este preajuste usa los parámetros predeterminados de FSRS. Para ajustarlos a tus repasos, elige {}.",
     "fsrs_params_reset_confirm": "¿Volver a los parámetros predeterminados de FSRS en este preajuste? Se borran sus parámetros optimizados. Para recuperarlos, vuelve a optimizar el preajuste.",
     "fsrs_params_reset": "Usar predeterminados",
     "fsrs_minimum_interval": "Intervalo mínimo en el mismo día",

@@ -179,7 +179,7 @@
     "fsrs_params": "FSRS 参数",
     "fsrs_params_default": "默认",
     "fsrs_params_optimized": "已优化",
-    "fsrs_params_note": "这个预设使用默认的 FSRS 参数。要让参数适合你自己的复习，请选择“优化参数”。",
+    "fsrs_params_note": "这个预设使用默认的 FSRS 参数。要让参数适合你自己的复习，请选择“{}”。",
     "fsrs_params_reset_confirm": "将这个预设恢复为默认的 FSRS 参数吗？已优化的参数会被删除。要找回它们，请再次优化这个预设。",
     "fsrs_params_reset": "使用默认值",
     "fsrs_minimum_interval": "当天最小间隔",

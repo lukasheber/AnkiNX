@@ -179,7 +179,7 @@
     "fsrs_params": "FSRS パラメーター",
     "fsrs_params_default": "既定",
     "fsrs_params_optimized": "最適化済み",
-    "fsrs_params_note": "このプリセットは FSRS の既定のパラメーターを使っています。自分の復習に合わせるには、「パラメーターを最適化」を選んでください。",
+    "fsrs_params_note": "このプリセットは FSRS の既定のパラメーターを使っています。自分の復習に合わせるには、「{}」を選んでください。",
     "fsrs_params_reset_confirm": "このプリセットを FSRS の既定のパラメーターに戻しますか？最適化したパラメーターは削除されます。元に戻すには、もう一度最適化してください。",
     "fsrs_params_reset": "既定に戻す",
     "fsrs_minimum_interval": "同日内の最小間隔",

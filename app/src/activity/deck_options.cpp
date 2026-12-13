@@ -601,6 +601,8 @@ void DeckOptionsActivity::fillFsrs(const anki::json& options)
     });
     list->addView(rescheduleCell);
     rescheduleWarning = note(label("reschedule_warning", ""));
+    // (clear of the switch's focus highlight, which reaches below the row)
+    rescheduleWarning->setMarginTop(10);
     rescheduleWarning->setVisibility(brls::Visibility::GONE);
     collectionToggle(label("health_check", t("health_check")), "fsrs_health_check",
                      options.value("fsrs_health_check", false));
@@ -1042,7 +1044,8 @@ void DeckOptionsActivity::paramsRow()
     paramsCell->registerClickAction([this](brls::View*) {
         if (fsrsParams == 0)
         {
-            brls::Application::notify(t("fsrs_params_note"));
+            brls::Application::notify(
+                brls::getStr("ankinx/options/fsrs_params_note", label("optimize", t("optimize"))));
             return true;
         }
         auto* dialog = new brls::Dialog(t("fsrs_params_reset_confirm"));
