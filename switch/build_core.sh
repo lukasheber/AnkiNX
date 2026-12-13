@@ -26,7 +26,7 @@ LOCK="$ANKISWITCH_SRC/switch/anki_switch_core/Cargo.lock"
 if [[ -f "$LOCK" ]]; then
     cp "$LOCK" "$CRATE/Cargo.lock"
 else
-    cp "$ANKISWITCH_WORK/source_code/anki-26.09.4/Cargo.lock" "$CRATE/Cargo.lock"
+    cp "$ANKISWITCH_WORK/source_code/anki-26.11/Cargo.lock" "$CRATE/Cargo.lock"
 fi
 bash "$ANKISWITCH_SRC/tools/pin_vendored.sh" "$CRATE"
 

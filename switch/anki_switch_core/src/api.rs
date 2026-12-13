@@ -108,6 +108,8 @@ struct Typing {
     expected: String,
     /// False for {{type:nc:...}}: compare ignoring combining characters.
     combining: bool,
+    /// {{type:ci:...}} (Anki 26.11): compare ignoring case.
+    ignore_case: bool,
     font: String,
     size: u32,
 }
@@ -154,16 +156,19 @@ fn prepare_type_answer(
     let Some((_, _, inner)) = find_type_pattern(question) else {
         return Ok((question.to_string(), None));
     };
-    let mut field = inner;
+    // As the desktop's typeAnsQuestionFilter: field names can't contain a
+    // colon, so what comes before the last one is modifiers, in any order.
+    let (modifiers, field) = inner.rsplit_once(':').unwrap_or(("", inner));
     let mut cloze = false;
     let mut combining = true;
-    if let Some(rest) = field.strip_prefix("cloze:") {
-        cloze = true;
-        field = rest;
-    }
-    if let Some(rest) = field.strip_prefix("nc:") {
-        combining = false;
-        field = rest;
+    let mut ignore_case = false;
+    for modifier in modifiers.split(':') {
+        match modifier {
+            "cloze" => cloze = true,
+            "nc" => combining = false,
+            "ci" => ignore_case = true,
+            _ => {}
+        }
     }
     let note = col.storage.get_note(card.note_id())?.or_not_found(card.note_id())?;
     let notetype = col.get_notetype(note.notetype_id)?.or_not_found(note.notetype_id)?;
@@ -202,7 +207,7 @@ fn prepare_type_answer(
     );
     Ok((
         replace_type_patterns(question, &box_html),
-        Some(Typing { expected, combining, font, size }),
+        Some(Typing { expected, combining, ignore_case, font, size }),
     ))
 }
 
@@ -231,6 +236,7 @@ fn compare_type_answer(col: &mut Collection, answer: &str, typing: Option<&Typin
             expected: typing.expected.clone(),
             provided: typed.to_string(),
             combining: typing.combining,
+            ignore_case: typing.ignore_case,
         })?
         .val;
     let mut block = format!(
@@ -835,7 +841,7 @@ fn restore_colpkg(colpkg: &Path, col_path: &Path) -> Result<()> {
     let written = (|| -> Result<()> {
         let mut zip = zip::ZipArchive::new(std::fs::File::open(colpkg).map_err(io)?).map_err(zip_err)?;
         let mut out = std::fs::File::create(&temp).map_err(io)?;
-        if zip.file_names().any(|n| n == "collection.anki21b") {
+        if zip.index_for_name("collection.anki21b").is_some() {
             let mut entry = zip.by_name("collection.anki21b").map_err(zip_err)?;
             zstd::stream::copy_decode(&mut entry, &mut out).map_err(io)?;
         } else {

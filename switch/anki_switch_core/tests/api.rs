@@ -495,6 +495,19 @@ fn study_flow() {
         note.set_field(0, "to speak").unwrap();
         note.set_field(1, "hablar").unwrap();
         col.add_note(&mut note, deck.id).unwrap();
+        // {{type:ci:Back}} (Anki 26.11): compared ignoring case.
+        let mut ci = (*notetype).clone();
+        ci.id = anki::notetype::NotetypeId(0);
+        ci.name = "Typing ignoring case".into();
+        ci.templates[0].config.q_format = "{{Front}}
+
+{{type:ci:Back}}".into();
+        col.add_notetype(&mut ci, false).unwrap();
+        let deck = col.get_or_create_normal_deck("Typing ci").unwrap();
+        let mut note = ci.new_note();
+        note.set_field(0, "to eat").unwrap();
+        note.set_field(1, "comer").unwrap();
+        col.add_note(&mut note, deck.id).unwrap();
         // Maths, as MathJax delimiters in a field.
         let basic = col.get_notetype_by_name("Basic").unwrap().unwrap();
         let deck = col.get_or_create_normal_deck("Maths").unwrap();
@@ -551,6 +564,11 @@ fn study_flow() {
     assert!(wrong["answer"].as_str().unwrap().contains("typeBad"), "{wrong}");
     ok("answer", json!({ "ease": 3 }));
     assert!(card["occlusions"].is_null());
+    ok("select_deck", json!({ "deck_id": deck_id(&decks, "Typing ci") }));
+    assert_eq!(ok("next_card", json!({}))["type_answer"], true);
+    let right = ok("type_answer", json!({ "typed": "COMER" }));
+    assert!(right["answer"].as_str().unwrap().contains("typeGood"), "{right}");
+    ok("answer", json!({ "ease": 3 }));
 
     // Maths: rendered to cached SVGs, referenced by absolute path.
     ok("select_deck", json!({ "deck_id": deck_id(&decks, "Maths") }));

@@ -1,6 +1,6 @@
 # Anki for Nintendo Switch: native port
 
-Anki's Rust backend (`rslib`, Anki 26.09.4, pinned in `tools/env.sh`)
+Anki's Rust backend (`rslib`, Anki 26.11, pinned in `tools/env.sh`)
 cross-compiled for Horizon OS as a C static library,
 `dist/libanki_switch_core.a`, with `dist/anki_switch_core.h`, plus the
 `anki_switch_core` crate the app talks to (a JSON API over Anki's
@@ -240,7 +240,7 @@ Horizon exposes no OS certificate store to homebrew. switch-curl and
 switch-mbedtls remain installed for the frontend if it needs them.
 
 **Translations.** `tools/fetch_ftl.sh` fetches `ftl/core-repo` and `ftl/qt-repo`
-at the commits pinned by the Anki 26.09.4 tag; source archives ship them empty.
+at the commits pinned by the Anki 26.11 tag; source archives ship them empty.
 
 ## JSON API for the frontend
 
