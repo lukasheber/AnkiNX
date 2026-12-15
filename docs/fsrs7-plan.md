@@ -37,7 +37,8 @@ reference for the parts below that it already solved.
 ## Source
 
 `tools/env.sh` pins the fork: `ANKI_DIR=anki-fsrs7`, `ANKI_REPO`
-(JSchoreels/anki), `ANKI_COMMIT` (the tag `26.11b1+fsrs7.build.124`).
+(JSchoreels/anki), `ANKI_COMMIT` (the tag `26.11b1+fsrs7.build.124`; on the
+`fsrs7-next` branch, the fork's main after it, until its next release).
 `tools/fetch_anki.sh` puts it, unmodified, in `source_code/anki-fsrs7` and
 fetches its translations (the fork's own `anki-core-i18n`). `tools/sync.sh`
 applies `ANKI_PATCHES` to the copy that is built: `anki-rwkv.patch` (RWKV's
@@ -101,11 +102,47 @@ Build 124 merge notes:
   console to follow the desktop's settings.
 
 
+Next release (fork main after build 124, prepared 2026-12-14 on
+`ankinx-next` / `fsrs7-next` before the fork tagged it):
+- Merge conflicts: the fork moved most tests into their own files (our test
+  changes were moved with them), rewrote bulk replay (its `run_module` and
+  layer plans replace our `ModuleWork`; our state maps' take/put and the
+  replay timing logs stay) and moved RWKV scores to
+  `collection/rwkv_scores.rs`. Our test that the Big curve ignores ahead
+  logits is gone: the fork's Big app curve uses them (Big isn't bundled).
+- The new models read six session inputs (SM179) from show times. Our
+  driver gave answered reviews none; now replayed and live answers carry the
+  desktop replay's show time (review id minus duration), queries none (as
+  the desktop). The desktop itself gives a live answer no show time and
+  sets it only when the answer is replayed from its delta file, so after a
+  session its state can differ from a fresh replay; ours always matches a
+  replay.
+- A pair's Instant-Only weight is now the fork's `instant_ensemble_weight`
+  for the two models (named by their folders): 0.68 for sm217tth + sm217tio.
+- The state file is keyed by the weights, so the new models rebuild it once,
+  as on the desktop.
+- Comes with the merge, no AnkiNX change: faster, smaller replays (the
+  fork's bulk replay), the RWKV-Instant review-limit increase in Custom
+  Study keeping progress toward the minimum, and the congratulations screen
+  using the deck list's counts (602c8d2a); deck-specific and Today-only
+  minimum reviews set on the desktop are kept by console saves (they travel
+  with the deck's limits, which `presets.rs` passes through).
+- rslib tests on the merge: 12 expected failures. WAL (our SQLite omits it):
+  `retrievability_cache_relocation_preserves_wal_predictions` and the fork's
+  new backup tests, which checkpoint the WAL (AnkiNX writes its own backups,
+  `write_backup` in api.rs). `rwkv_rebuild_matches_regular_replay_at_each_checkpoint`
+  needs the fork's default `rwkv-sm40` feature, off in our branch.
+- When the fork tags the release: on `ankinx-next`, merge the tag (a few
+  commits at most), regenerate the patch against it, set `ANKI_COMMIT` to the
+  tag, rerun the tests, then console-test both sizes.
+
 In the core (`switch/anki_switch_core/src/rwkv.rs`): after a collection
 opens (and after a full sync), if presets use RWKV (set on the desktop:
 AnkiNX never turns it on), RWKV starts with the bundled models after checking
-the memory free. Models (`app/resources/rwkv`, from build 118): Small,
-the default, sm118 + sm113; Tiny sm130th + sm130io (Deck options › RWKV ›
+the memory free. Models (`app/resources/rwkv`, the fork's session-input family since its
+release after build 124; build 118's sm118 + sm113 and sm130th + sm130io
+before): Small, the default, sm195th + sm205sio; Tiny sm217tth + sm217tio
+(Deck options › RWKV ›
 Advanced, kept per console like the desktop's per-profile setting); states
 `compact_lowrank`, the desktop's default. The state file sits next to the
 collection, so a start only replays newer reviews; leftover temporary saves

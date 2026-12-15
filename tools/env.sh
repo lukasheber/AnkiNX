@@ -18,7 +18,7 @@ export LIBSQLITE3_FLAGS="-DSQLITE_OMIT_WAL -DSQLITE_MAX_MMAP_SIZE=0 -DSQLITE_TEM
 # names the same directory.
 export ANKI_DIR=anki-fsrs7
 export ANKI_REPO=https://github.com/JSchoreels/anki.git
-export ANKI_COMMIT=b9fa84c87ec07b85c6d803290ca62c08c5d60060  # 26.11b1+fsrs7.build.124
+export ANKI_COMMIT=bf527905c4cbbcbebebe832659f7501b20915845  # fork main after build 124 (unreleased; the next release's tag replaces it)
 # Our changes to it (switch/patches/), applied in this order by tools/sync.sh:
 # anki-rwkv.patch is our RWKV layer: `git diff $ANKI_COMMIT ankinx -- rslib
 # proto ftl/core Cargo.toml Cargo.lock` in source_code/ankinx-anki (branch

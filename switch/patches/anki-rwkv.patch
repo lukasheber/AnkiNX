@@ -147,7 +147,7 @@ index 477c85eb3..714db25af 100644
  bytes = "1.11.1"
  camino = "1.1.10"
 diff --git a/ftl/core/deck-config.ftl b/ftl/core/deck-config.ftl
-index b06bbd3de..be1b28baa 100644
+index b2dc97dbc..0d55c3f72 100644
 --- a/ftl/core/deck-config.ftl
 +++ b/ftl/core/deck-config.ftl
 @@ -214,6 +214,10 @@ deck-config-new-card-sort-order-tooltip-2 =
@@ -162,7 +162,7 @@ index b06bbd3de..be1b28baa 100644
  deck-config-interday-step-priority-tooltip =
      When to show (re)learning cards that cross a day boundary.
 diff --git a/proto/anki/scheduler.proto b/proto/anki/scheduler.proto
-index 18042212f..1a8ff9db2 100644
+index b3faeb6ef..ac6a0b753 100644
 --- a/proto/anki/scheduler.proto
 +++ b/proto/anki/scheduler.proto
 @@ -27,6 +27,7 @@ service SchedulerService {
@@ -173,7 +173,7 @@ index 18042212f..1a8ff9db2 100644
    rpc CongratsInfo(generic.Empty) returns (CongratsInfoResponse);
    rpc RestoreBuriedAndSuspendedCards(cards.CardIds)
        returns (collection.OpChanges);
-@@ -152,6 +153,24 @@ service SchedulerService {
+@@ -153,6 +154,24 @@ service SchedulerService {
        returns (RwkvHistoricalReviewFingerprintResponse);
    rpc RwkvHistoricalReviewInputs(RwkvHistoricalReviewInputsRequest)
        returns (RwkvHistoricalReviewInputsResponse);
@@ -198,7 +198,7 @@ index 18042212f..1a8ff9db2 100644
    // Computes the RWKV answer-time head's history features for cards from the
    // canonical RWKV history (the same traversal as the inputs above).
    rpc RwkvAnswerTimeHistoryFeatures(RwkvAnswerTimeHistoryFeaturesRequest)
-@@ -172,6 +191,7 @@ service BackendSchedulerService {
+@@ -216,6 +235,7 @@ service BackendSchedulerService {
    // preset.
    rpc RebuildFsrsReviewRetrievabilityCache(generic.Empty)
        returns (generic.UInt32);
@@ -206,7 +206,7 @@ index 18042212f..1a8ff9db2 100644
    rpc ComputeFsrsReviewRetrievabilityCalibration(
        ComputeFsrsReviewRetrievabilityCalibrationRequest)
        returns (generic.UInt32);
-@@ -267,6 +287,11 @@ message QueuedCards {
+@@ -311,6 +331,11 @@ message QueuedCards {
    uint32 rwkv_waiting_review_count = 6;
  }
  
@@ -218,7 +218,7 @@ index 18042212f..1a8ff9db2 100644
  message GetQueuedCardsRequest {
    uint32 fetch_limit = 1;
    bool intraday_learning_only = 2;
-@@ -1056,6 +1081,77 @@ message FsrsIntervalAtRetrievabilityByConfigBatchResponse {
+@@ -1100,6 +1125,77 @@ message FsrsIntervalAtRetrievabilityByConfigBatchResponse {
    repeated Item items = 1;
  }
  
@@ -297,7 +297,7 @@ index 18042212f..1a8ff9db2 100644
    message Score {
      int64 card_id = 1;
 diff --git a/rslib/Cargo.toml b/rslib/Cargo.toml
-index 7608b8c9b..fd0553a04 100644
+index b6ed92356..ea91d636b 100644
 --- a/rslib/Cargo.toml
 +++ b/rslib/Cargo.toml
 @@ -10,7 +10,7 @@ workspace = ".."
@@ -309,7 +309,7 @@ index 7608b8c9b..fd0553a04 100644
  # Select the primary engine for offline comparisons; both models are always available at runtime.
  rwkv-sm40 = []
  bench = ["criterion"]
-@@ -64,6 +64,7 @@ axum.workspace = true
+@@ -67,6 +67,7 @@ axum.workspace = true
  axum-client-ip.workspace = true
  axum-extra.workspace = true
  bitflags.workspace = true
@@ -318,10 +318,10 @@ index 7608b8c9b..fd0553a04 100644
  bytes.workspace = true
  chrono.workspace = true
 diff --git a/rslib/io/src/lib.rs b/rslib/io/src/lib.rs
-index 44787ef50..ecc1accbe 100644
+index 9a85ae441..228dfa579 100644
 --- a/rslib/io/src/lib.rs
 +++ b/rslib/io/src/lib.rs
-@@ -277,7 +277,18 @@ fn persist_tempfile(
+@@ -284,7 +284,18 @@ fn persist_tempfile(
      if overwrite {
          file.persist(target)?;
      } else {
@@ -342,7 +342,7 @@ index 44787ef50..ecc1accbe 100644
      #[cfg(not(windows))]
      if fsync {
 diff --git a/rslib/src/backend/collection.rs b/rslib/src/backend/collection.rs
-index 1152ce8bd..032928d08 100644
+index c9c6c102b..28f29a14b 100644
 --- a/rslib/src/backend/collection.rs
 +++ b/rslib/src/backend/collection.rs
 @@ -26,7 +26,7 @@ impl BackendCollectionService for Backend {
@@ -1331,26 +1331,27 @@ index 000000000..049940190
 +    Ok(())
 +}
 diff --git a/rslib/src/collection/mod.rs b/rslib/src/collection/mod.rs
-index 94ba4ffb4..212f48142 100644
+index 4be960af4..6e41683ad 100644
 --- a/rslib/src/collection/mod.rs
 +++ b/rslib/src/collection/mod.rs
-@@ -8,6 +8,7 @@ mod transact;
+@@ -10,6 +10,7 @@ mod transact;
  pub(crate) mod undo;
  
  use std::collections::HashMap;
 +use std::collections::HashSet;
- use std::collections::VecDeque;
  use std::fmt::Debug;
  use std::fmt::Formatter;
-@@ -27,6 +28,7 @@ use crate::notetype::Notetype;
+ use std::path::PathBuf;
+@@ -33,6 +34,8 @@ use crate::error::Result;
+ use crate::notetype::Notetype;
  use crate::notetype::NotetypeId;
  use crate::progress::ProgressState;
- use crate::require;
++use crate::card::CardId;
 +use crate::revlog::RevlogId;
  use crate::scheduler::fsrs::preset::FsrsPresetOverlayCache;
  use crate::scheduler::queue::CardQueues;
- use crate::scheduler::queue::DeferredRwkvReview;
-@@ -146,9 +148,21 @@ pub struct CollectionState {
+ use crate::scheduler::queue::NewReviewMixProgress;
+@@ -149,9 +152,21 @@ pub struct CollectionState {
      pub(crate) deck_cache: HashMap<DeckId, Arc<Deck>>,
      pub(crate) scheduler_info: Option<SchedulerInfo>,
      pub(crate) card_queues: Option<CardQueues>,
@@ -1372,7 +1373,7 @@ index 94ba4ffb4..212f48142 100644
      pub(crate) rwkv_answer_time_history: Option<RwkvAnswerTimeHistoryCache>,
      pub(crate) active_browser_columns: Option<Arc<Vec<browser_table::Column>>>,
      /// True if legacy Python code has executed SQL that has modified the
-@@ -160,6 +174,12 @@ pub struct CollectionState {
+@@ -163,6 +178,12 @@ pub struct CollectionState {
      pub(crate) progress: Arc<Mutex<ProgressState>>,
  }
  
@@ -1433,7 +1434,7 @@ index 5e60b4af5..b50215fd3 100644
 +    }
  }
 diff --git a/rslib/src/config/undo.rs b/rslib/src/config/undo.rs
-index 4ae3c8cca..51d3b6aff 100644
+index dc9b7a1e6..977d6a668 100644
 --- a/rslib/src/config/undo.rs
 +++ b/rslib/src/config/undo.rs
 @@ -24,6 +24,9 @@ impl UndoableConfigChange {
@@ -1530,7 +1531,7 @@ index 0d9815015..593c2f15a 100644
          Ok(counts)
      }
 diff --git a/rslib/src/decks/tree.rs b/rslib/src/decks/tree.rs
-index b3fb54447..317f00d4b 100644
+index c505a1f64..37fb5a148 100644
 --- a/rslib/src/decks/tree.rs
 +++ b/rslib/src/decks/tree.rs
 @@ -405,6 +405,7 @@ impl Collection {
@@ -1598,7 +1599,7 @@ index 15f98406a..52fbbcc78 100644
          // With undo
          let notes: Vec<anki_proto::notes::Note> = col
 diff --git a/rslib/src/rwkv/bulk.rs b/rslib/src/rwkv/bulk.rs
-index 79f5bfff3..729e80658 100644
+index a398b154c..93319a362 100644
 --- a/rslib/src/rwkv/bulk.rs
 +++ b/rslib/src/rwkv/bulk.rs
 @@ -30,8 +30,7 @@ use std::sync::Mutex;
@@ -1611,7 +1612,7 @@ index 79f5bfff3..729e80658 100644
  
  #[derive(Clone, Copy)]
  #[cfg_attr(not(test), allow(dead_code))]
-@@ -236,6 +235,7 @@ fn warm_up_reviews_bulk_impl(
+@@ -339,6 +338,7 @@ fn warm_up_reviews_bulk_impl(
      // Feature prepass, in review order. Query features are assigned before
      // answer features for each review so first-seen ID encodings keep the
      // same benchmark-compatible order as the per-review path.
@@ -1619,7 +1620,7 @@ index 79f5bfff3..729e80658 100644
      let mut original_indices = Vec::new();
      let mut inputs = Vec::new();
      let mut answer_features: Vec<f32> = Vec::new();
-@@ -275,6 +275,8 @@ fn warm_up_reviews_bulk_impl(
+@@ -378,6 +378,8 @@ fn warm_up_reviews_bulk_impl(
      }
  
      let model = inference.model.clone();
@@ -1628,8 +1629,8 @@ index 79f5bfff3..729e80658 100644
  
      // Trunk activations for every row: answer lane, plus a query lane that
      // reads the same pre-review states but never advances them.
-@@ -284,6 +286,8 @@ fn warm_up_reviews_bulk_impl(
-     let mut x_query = record_predictions.then(|| feature_mlp_rows(&model, &query_features, rows));
+@@ -387,6 +389,8 @@ fn warm_up_reviews_bulk_impl(
+     let mut x_query = record_predictions.then(|| feature_mlp_rows(&model, query_features));
      #[cfg(test)]
      rwkv_warmup_profile_record(RwkvWarmupProfileBucket::FeatureMlp, profile_started);
 +    let mlp_ms = phase_started.elapsed().as_millis() as u64;
@@ -1637,7 +1638,7 @@ index 79f5bfff3..729e80658 100644
  
      if SMALL_MODEL {
          run_interleaved(
-@@ -322,6 +326,9 @@ fn warm_up_reviews_bulk_impl(
+@@ -427,6 +431,9 @@ fn warm_up_reviews_bulk_impl(
          )?;
      }
  
@@ -1647,7 +1648,7 @@ index 79f5bfff3..729e80658 100644
      // Recall curves: the per-review path stores one curve per answered
      // review, keyed by card, so only each card's chronologically last row
      // survives.
-@@ -331,6 +338,7 @@ fn warm_up_reviews_bulk_impl(
+@@ -436,6 +443,7 @@ fn warm_up_reviews_bulk_impl(
      for (row, input) in inputs.iter().enumerate() {
          last_row_by_card.insert(input.card_id, row);
      }
@@ -1655,7 +1656,7 @@ index 79f5bfff3..729e80658 100644
      #[cfg(test)]
      if let Some(captured) = &mut inference.captured_curves {
          *captured = (0..rows)
-@@ -354,6 +362,16 @@ fn warm_up_reviews_bulk_impl(
+@@ -459,6 +467,16 @@ fn warm_up_reviews_bulk_impl(
      for input in &inputs {
          inference.warm_up_states.mark_dirty(input);
      }
@@ -1672,7 +1673,7 @@ index 79f5bfff3..729e80658 100644
  
      let Some(x_query) = x_query else {
          #[cfg(test)]
-@@ -373,7 +391,7 @@ fn warm_up_reviews_bulk_impl(
+@@ -478,7 +496,7 @@ fn warm_up_reviews_bulk_impl(
  }
  
  #[cfg(test)]
@@ -1681,7 +1682,7 @@ index 79f5bfff3..729e80658 100644
      match module_id {
          0 => RwkvWarmupProfileBucket::ModuleCard,
          1 => RwkvWarmupProfileBucket::ModuleDeck,
-@@ -617,9 +635,9 @@ fn take_stream_state(
+@@ -718,9 +736,9 @@ fn take_stream_state(
      key: i64,
  ) -> Option<ModuleState> {
      match module_id {
@@ -1693,7 +1694,7 @@ index 79f5bfff3..729e80658 100644
          3 => states.preset.remove(&key),
          _ => states.global.take(),
      }
-@@ -628,13 +646,13 @@ fn take_stream_state(
+@@ -729,13 +747,13 @@ fn take_stream_state(
  fn put_stream_state(states: &mut ReviewStateMaps, module_id: usize, key: i64, state: ModuleState) {
      match module_id {
          0 => {
@@ -1709,154 +1710,6 @@ index 79f5bfff3..729e80658 100644
          }
          3 => {
              states.preset.insert(key, state);
-@@ -746,6 +764,85 @@ fn layer_states(initial: Option<ModuleState>, layer_count: usize) -> io::Result<
-     Ok(layers)
- }
- 
-+struct ModuleWork {
-+    plan: ModulePlan,
-+    stream_layers: Vec<Vec<LayerState>>,
-+    v0: Vec<f32>,
-+    v0_query: Option<Vec<f32>>,
-+}
-+
-+impl ModuleWork {
-+    fn take(
-+        module: &RwkvModule,
-+        module_id: usize,
-+        inputs: &[ReviewInput],
-+        states: &mut ReviewStateMaps,
-+        query: bool,
-+    ) -> io::Result<Self> {
-+        let rows = inputs.len();
-+        let mut plan = ModulePlan::build(module_id, inputs);
-+        plan.precision = module.precision;
-+        let layer_count = module.layers.len();
-+        let stream_layers = plan
-+            .streams
-+            .iter()
-+            .map(|stream| {
-+                let initial = stream
-+                    .key
-+                    .and_then(|key| take_stream_state(states, module_id, key));
-+                layer_states(initial, layer_count)
-+            })
-+            .collect::<io::Result<_>>()?;
-+        Ok(Self {
-+            plan,
-+            stream_layers,
-+            v0: vec![0.0; rows * D_MODEL],
-+            v0_query: query.then(|| vec![0.0; rows * D_MODEL]),
-+        })
-+    }
-+
-+    fn run_layer(
-+        &mut self,
-+        layer: &RwkvLayer,
-+        layer_id: usize,
-+        x: &mut [f32],
-+        x_query: Option<&mut [f32]>,
-+        chunk_size: usize,
-+        query_recurrence: QueryRecurrence,
-+    ) {
-+        run_layer_chunks(LayerChunks {
-+            layer,
-+            layer_id,
-+            plan: &self.plan,
-+            stream_layers: &mut self.stream_layers,
-+            rows: self.plan.stream_of_row.len(),
-+            chunk_size,
-+            x,
-+            v0: &mut self.v0,
-+            x_query,
-+            v0_query: self.v0_query.as_deref_mut(),
-+            query_recurrence,
-+        });
-+    }
-+
-+    fn put(self, module_id: usize, states: &mut ReviewStateMaps) {
-+        for (stream, layers) in self.plan.streams.iter().zip(self.stream_layers) {
-+            if let Some(key) = stream.key {
-+                put_stream_state(
-+                    states,
-+                    module_id,
-+                    key,
-+                    ModuleState {
-+                        layers,
-+                        packed: None,
-+                    }
-+                    .compact(self.plan.precision),
-+                );
-+            }
-+        }
-+    }
-+}
-+
- #[allow(clippy::too_many_arguments)]
- fn run_module(
-     module: &RwkvModule,
-@@ -757,55 +854,18 @@ fn run_module(
-     chunk_size: usize,
-     query_recurrence: QueryRecurrence,
- ) -> io::Result<()> {
--    let rows = inputs.len();
--    let mut plan = ModulePlan::build(module_id, inputs);
--    plan.precision = module.precision;
--    let layer_count = module.layers.len();
--
--    let mut stream_layers: Vec<Vec<LayerState>> = plan
--        .streams
--        .iter()
--        .map(|stream| {
--            let initial = stream
--                .key
--                .and_then(|key| take_stream_state(states, module_id, key));
--            layer_states(initial, layer_count)
--        })
--        .collect::<io::Result<_>>()?;
--
--    let mut v0 = vec![0.0; rows * D_MODEL];
--    let mut v0_query = x_query.as_ref().map(|_| vec![0.0; rows * D_MODEL]);
--
-+    let mut work = ModuleWork::take(module, module_id, inputs, states, x_query.is_some())?;
-     for (layer_id, layer) in module.layers.iter().enumerate() {
--        run_layer_chunks(LayerChunks {
-+        work.run_layer(
-             layer,
-             layer_id,
--            plan: &plan,
--            stream_layers: &mut stream_layers,
--            rows,
--            chunk_size,
-             x,
--            v0: &mut v0,
--            x_query: x_query.as_deref_mut(),
--            v0_query: v0_query.as_deref_mut(),
-+            x_query.as_deref_mut(),
-+            chunk_size,
-             query_recurrence,
--        });
--    }
--
--    for (stream, layers) in plan.streams.iter().zip(stream_layers) {
--        if let Some(key) = stream.key {
--            put_stream_state(
--                states,
--                module_id,
--                key,
--                ModuleState {
--                    layers,
--                    packed: None,
--                }
--                .compact(module.precision),
--            );
--        }
-+        );
-     }
-+    work.put(module_id, states);
-     Ok(())
- }
- 
 diff --git a/rslib/src/rwkv/checkpoint_compression_bench.rs b/rslib/src/rwkv/checkpoint_compression_bench.rs
 index 0e18e0b4a..fcf338911 100644
 --- a/rslib/src/rwkv/checkpoint_compression_bench.rs
@@ -1871,7 +1724,7 @@ index 0e18e0b4a..fcf338911 100644
          &mut states.deck,
          &mut states.preset,
 diff --git a/rslib/src/rwkv/engine.rs b/rslib/src/rwkv/engine.rs
-index f87b48148..6cf124411 100644
+index 3912699ed..9b5c3c982 100644
 --- a/rslib/src/rwkv/engine.rs
 +++ b/rslib/src/rwkv/engine.rs
 @@ -335,11 +335,11 @@ fn record_rwkv_scan_step(
@@ -1956,7 +1809,7 @@ index f87b48148..6cf124411 100644
      }
  
      pub fn predict_retrievability_many_after_review(
-@@ -1470,7 +1481,8 @@ impl RwkvInference {
+@@ -1519,7 +1530,8 @@ impl RwkvInference {
              // The query and answer inputs share card/note/deck/preset ids, so
              // both passes read the same pre-review state and can run in
              // parallel; only the answer pass advances state below.
@@ -1966,7 +1819,7 @@ index f87b48148..6cf124411 100644
              let (query_retrievability, heads) = match &query_features {
                  Some(query_features) => {
                      let (retrievability, heads) = rayon::join(
-@@ -1515,15 +1527,16 @@ impl RwkvInference {
+@@ -1564,15 +1576,16 @@ impl RwkvInference {
              query_input.ease = None;
              query_input.duration_millis = None;
              let features = self.features.features_for(&query_input);
@@ -1987,7 +1840,7 @@ index f87b48148..6cf124411 100644
              self.features.store_review(input);
              self.curves.insert(input.card_id, heads.curve.clone());
              let next_state = match compression {
-@@ -1581,14 +1594,11 @@ impl RwkvInference {
+@@ -1630,14 +1643,11 @@ impl RwkvInference {
          path: PathBuf,
      ) -> io::Result<()> {
          let mut out = io::BufWriter::new(fs::OpenOptions::new().append(true).open(path)?);
@@ -2007,7 +1860,7 @@ index f87b48148..6cf124411 100644
          let global = match (
              self.warm_up_states.global.as_ref(),
              instant.warm_up_states.global.as_ref(),
-@@ -1996,6 +2006,59 @@ insert into segments (
+@@ -2045,6 +2055,59 @@ insert into segments (
          Ok(())
      }
  
@@ -2067,7 +1920,7 @@ index f87b48148..6cf124411 100644
      pub fn restore_warm_up_state(
          &mut self,
          card_id: i64,
-@@ -2057,8 +2120,8 @@ insert into segments (
+@@ -2106,8 +2169,8 @@ insert into segments (
              drop(mem::take(&mut self.warm_up_states.note));
              release_free_memory_to_os();
              let [card, note] = spill.read()?;
@@ -2078,7 +1931,7 @@ index f87b48148..6cf124411 100644
          }
          let stashed = self
              .stashed_warm_up_state
-@@ -2693,24 +2756,52 @@ insert into segments (
+@@ -2742,24 +2805,52 @@ insert into segments (
          inputs: &[ReviewInput],
          states: &SimulationStates<'_>,
      ) -> Vec<RwkvWorkloadQueryPrediction> {
@@ -2147,7 +2000,7 @@ index f87b48148..6cf124411 100644
      }
  
      fn selected_answer_intervals_for_inputs(
-@@ -2733,18 +2824,13 @@ insert into segments (
+@@ -2782,18 +2873,13 @@ insert into segments (
                  .map(|ease| simulated_answer_input(input, ease))
              })
              .collect::<Vec<_>>();
@@ -2169,7 +2022,7 @@ index f87b48148..6cf124411 100644
          let mut next = 0;
          inputs
              .iter()
-@@ -2782,7 +2868,7 @@ insert into segments (
+@@ -2831,7 +2917,7 @@ insert into segments (
          input: &ReviewInput,
          states: &mut SimulationStates<'_>,
      ) -> io::Result<()> {
@@ -2178,7 +2031,7 @@ index f87b48148..6cf124411 100644
          self.features.store_review(input);
          states.store(input, heads.next_state)
      }
-@@ -2934,7 +3020,7 @@ fn read_runtime_cache_state(bytes: &[u8]) -> io::Result<(FeatureState, HashMap<i
+@@ -2983,7 +3069,7 @@ fn read_runtime_cache_state(bytes: &[u8]) -> io::Result<(FeatureState, HashMap<i
          ));
      }
      let features = FeatureState::read_cache_state(&mut cursor, session)?;
@@ -2187,7 +2040,7 @@ index f87b48148..6cf124411 100644
      let mut curves = HashMap::with_capacity(curve_count);
      for _ in 0..curve_count {
          let card_id = cursor.i64()?;
-@@ -3705,12 +3791,18 @@ fn id_encoding_dim(kind: IdKind) -> usize {
+@@ -3762,12 +3848,18 @@ fn id_encoding_dim(kind: IdKind) -> usize {
  }
  
  fn read_id_encodings(cursor: &mut Cursor<'_>) -> io::Result<HashMap<(IdKind, i64), Vec<f32>>> {
@@ -2207,7 +2060,7 @@ index f87b48148..6cf124411 100644
          values.insert((kind, value), encoding);
      }
      Ok(values)
-@@ -4191,6 +4283,17 @@ impl<'a> Cursor<'a> {
+@@ -4248,6 +4340,17 @@ impl<'a> Cursor<'a> {
          }
      }
  
@@ -2225,7 +2078,7 @@ index f87b48148..6cf124411 100644
      fn bytes(&mut self, len: usize) -> io::Result<&'a [u8]> {
          let end = self
              .offset
-@@ -4298,7 +4401,7 @@ struct SrsModel {
+@@ -4355,7 +4458,7 @@ struct SrsModel {
      session_inputs: bool,
  }
  
@@ -2234,7 +2087,7 @@ index f87b48148..6cf124411 100644
  struct ReviewRetrievabilityScratch {
      feature_hidden: [f32; HEAD_DIM],
      normalized_features: [f32; HEAD_DIM],
-@@ -4309,7 +4412,7 @@ struct ReviewRetrievabilityScratch {
+@@ -4366,7 +4469,7 @@ struct ReviewRetrievabilityScratch {
      probabilities: [f32; 4],
  }
  
@@ -2243,7 +2096,7 @@ index f87b48148..6cf124411 100644
  #[derive(Default)]
  struct ReviewRetrievabilityBatchScratch {
      feature_input: Vec<f32>,
-@@ -4322,7 +4425,7 @@ struct ReviewRetrievabilityBatchScratch {
+@@ -4379,7 +4482,7 @@ struct ReviewRetrievabilityBatchScratch {
      logits: Vec<f32>,
  }
  
@@ -2252,7 +2105,7 @@ index f87b48148..6cf124411 100644
  impl Default for ReviewRetrievabilityScratch {
      fn default() -> Self {
          Self {
-@@ -4493,18 +4596,18 @@ impl SrsModel {
+@@ -4550,18 +4653,18 @@ impl SrsModel {
          &self,
          items: &[ReviewPredictionQueryRef<'_>],
      ) -> io::Result<Vec<f32>> {
@@ -2274,7 +2127,7 @@ index f87b48148..6cf124411 100644
      fn review_retrievability_query_refs_scalar(
          &self,
          items: &[ReviewPredictionQueryRef<'_>],
-@@ -4521,7 +4624,7 @@ impl SrsModel {
+@@ -4578,7 +4681,7 @@ impl SrsModel {
              .collect()
      }
  
@@ -2283,7 +2136,7 @@ index f87b48148..6cf124411 100644
      fn review_retrievability_query_refs_batched(
          &self,
          items: &[ReviewPredictionQueryRef<'_>],
-@@ -4539,7 +4642,7 @@ impl SrsModel {
+@@ -4596,7 +4699,7 @@ impl SrsModel {
          Ok(retrievabilities)
      }
  
@@ -2292,7 +2145,7 @@ index f87b48148..6cf124411 100644
      fn review_retrievability_query_batch(
          &self,
          items: &[ReviewPredictionQueryRef<'_>],
-@@ -4821,7 +4924,7 @@ impl SrsModel {
+@@ -4879,7 +4982,7 @@ impl SrsModel {
          (out, button_probabilities)
      }
  
@@ -2301,7 +2154,7 @@ index f87b48148..6cf124411 100644
      fn review_retrievability_features(
          &self,
          features: &[f32],
-@@ -5197,7 +5300,7 @@ impl<'a> SrsStateRef<'a> {
+@@ -5272,7 +5375,7 @@ impl<'a> SrsStateRef<'a> {
          Ok(decoded)
      }
  
@@ -2310,7 +2163,7 @@ index f87b48148..6cf124411 100644
      fn module(self, module_id: usize) -> Option<&'a ModuleState> {
          match module_id {
              0 => self.card,
-@@ -5210,6 +5313,26 @@ impl<'a> SrsStateRef<'a> {
+@@ -5285,6 +5388,26 @@ impl<'a> SrsStateRef<'a> {
      }
  }
  
@@ -2337,7 +2190,7 @@ index f87b48148..6cf124411 100644
  struct SrsStateOwned {
      card: Option<ModuleState>,
      deck: Option<ModuleState>,
-@@ -5238,10 +5361,42 @@ struct SrsState {
+@@ -5313,10 +5436,42 @@ struct SrsState {
      global: ModuleState,
  }
  
@@ -2382,7 +2235,7 @@ index f87b48148..6cf124411 100644
      deck: HashMap<i64, ModuleState>,
      preset: HashMap<i64, ModuleState>,
      global: Option<ModuleState>,
-@@ -5293,17 +5448,16 @@ impl ReviewStateMaps {
+@@ -5368,17 +5523,16 @@ impl ReviewStateMaps {
  
      /// Approximate memory used by the states of `ids`, plus the global state.
      fn state_len_for(&self, ids: &StreamIds) -> usize {
@@ -2406,7 +2259,7 @@ index f87b48148..6cf124411 100644
      }
  
      /// Copies the states without their checkpoint dirty-tracking.
-@@ -5319,11 +5473,25 @@ impl ReviewStateMaps {
+@@ -5394,11 +5548,25 @@ impl ReviewStateMaps {
          }
      }
  
@@ -2434,7 +2287,7 @@ index f87b48148..6cf124411 100644
              preset: input.preset_id.and_then(|id| self.preset.get(&id)),
              global: self.global.as_ref(),
          }
-@@ -5331,8 +5499,10 @@ impl ReviewStateMaps {
+@@ -5406,8 +5574,10 @@ impl ReviewStateMaps {
  
      fn state_owned(&self, input: &ReviewInput) -> SrsStateOwned {
          SrsStateOwned {
@@ -2447,7 +2300,7 @@ index f87b48148..6cf124411 100644
              deck: input.deck_id.and_then(|id| self.deck.get(&id).cloned()),
              preset: input.preset_id.and_then(|id| self.preset.get(&id).cloned()),
              global: self.global.clone(),
-@@ -5341,11 +5511,14 @@ impl ReviewStateMaps {
+@@ -5416,11 +5586,14 @@ impl ReviewStateMaps {
  
      fn serialized_state(&self, input: &ReviewInput) -> ReviewStateOwned {
          ReviewStateOwned {
@@ -2465,7 +2318,7 @@ index f87b48148..6cf124411 100644
              deck: input
                  .deck_id
                  .and_then(|id| self.deck.get(&id))
-@@ -5368,7 +5541,7 @@ impl ReviewStateMaps {
+@@ -5443,7 +5616,7 @@ impl ReviewStateMaps {
              card: if query.card_id == answer.card_id {
                  Some(next_state.card.clone())
              } else {
@@ -2474,7 +2327,7 @@ index f87b48148..6cf124411 100644
              },
              note: branched_optional_module_state(
                  &self.note,
-@@ -5393,10 +5566,10 @@ impl ReviewStateMaps {
+@@ -5468,10 +5641,10 @@ impl ReviewStateMaps {
      }
  
      fn store(&mut self, input: &ReviewInput, state: SrsState) {
@@ -2487,7 +2340,7 @@ index f87b48148..6cf124411 100644
          }
          if let Some(deck_id) = input.deck_id {
              self.deck.insert(deck_id, state.deck);
-@@ -5452,12 +5625,13 @@ impl ReviewStateMaps {
+@@ -5527,12 +5700,13 @@ impl ReviewStateMaps {
  
      fn checkpoint_delta_len(&self, full: bool) -> io::Result<usize> {
          let mut len = STATE_CACHE_DELTA_MAGIC.len();
@@ -2503,7 +2356,7 @@ index f87b48148..6cf124411 100644
              len = len
                  .checked_add(state_cache_map_delta_len(states, dirty, full)?)
                  .ok_or_else(state_cache_delta_too_large)?;
-@@ -5475,12 +5649,13 @@ impl ReviewStateMaps {
+@@ -5550,12 +5724,13 @@ impl ReviewStateMaps {
  
      fn write_checkpoint_delta(&self, out: &mut impl io::Write, full: bool) -> io::Result<()> {
          out.write_all(STATE_CACHE_DELTA_MAGIC)?;
@@ -2519,7 +2372,7 @@ index f87b48148..6cf124411 100644
              write_state_cache_map_delta(out, states, dirty, full)?;
          }
          if !full && !self.global_dirty {
-@@ -5496,12 +5671,12 @@ impl ReviewStateMaps {
+@@ -5571,12 +5746,12 @@ impl ReviewStateMaps {
  }
  
  fn state_cache_delta_identities(
@@ -2534,7 +2387,7 @@ index f87b48148..6cf124411 100644
      } else {
          dirty.iter().copied().collect::<Vec<_>>()
      };
-@@ -5510,7 +5685,7 @@ fn state_cache_delta_identities(
+@@ -5585,7 +5760,7 @@ fn state_cache_delta_identities(
  }
  
  fn state_cache_map_delta_len(
@@ -2543,7 +2396,7 @@ index f87b48148..6cf124411 100644
      dirty: &HashSet<i64>,
      full: bool,
  ) -> io::Result<usize> {
-@@ -5518,9 +5693,9 @@ fn state_cache_map_delta_len(
+@@ -5593,9 +5768,9 @@ fn state_cache_map_delta_len(
      let mut len = 4_usize;
      for identity in identities {
          len = len.checked_add(9).ok_or_else(state_cache_delta_too_large)?;
@@ -2555,7 +2408,7 @@ index f87b48148..6cf124411 100644
                  .ok_or_else(state_cache_delta_too_large)?;
          }
      }
-@@ -5529,7 +5704,7 @@ fn state_cache_map_delta_len(
+@@ -5604,7 +5779,7 @@ fn state_cache_map_delta_len(
  
  fn write_state_cache_map_delta(
      out: &mut impl io::Write,
@@ -2564,7 +2417,7 @@ index f87b48148..6cf124411 100644
      dirty: &HashSet<i64>,
      full: bool,
  ) -> io::Result<()> {
-@@ -5537,9 +5712,9 @@ fn write_state_cache_map_delta(
+@@ -5612,9 +5787,9 @@ fn write_state_cache_map_delta(
      write_snapshot_u32(out, identities.len())?;
      for identity in identities {
          out.write_all(&identity.to_le_bytes())?;
@@ -2576,7 +2429,7 @@ index f87b48148..6cf124411 100644
          } else {
              out.write_all(&[0])?;
          }
-@@ -5552,20 +5727,20 @@ fn state_cache_delta_too_large() -> io::Error {
+@@ -5627,20 +5802,20 @@ fn state_cache_delta_too_large() -> io::Error {
  }
  
  fn restore_serialized_state(
@@ -2601,7 +2454,7 @@ index f87b48148..6cf124411 100644
      id: Option<i64>,
      state: Option<&[u8]>,
  ) -> io::Result<()> {
-@@ -5576,14 +5751,14 @@ fn restore_optional_serialized_state(
+@@ -5651,14 +5826,14 @@ fn restore_optional_serialized_state(
  }
  
  fn branched_optional_module_state(
@@ -2618,7 +2471,7 @@ index f87b48148..6cf124411 100644
          None => None,
      }
  }
-@@ -5623,7 +5798,7 @@ struct ForecastDecodedStates {
+@@ -5698,7 +5873,7 @@ struct ForecastDecodedStates {
  impl ForecastDecodedStates {
      fn new(base: &ReviewStateMaps, ids: &StreamIds, budget: usize) -> io::Result<Self> {
          fn add(
@@ -2627,7 +2480,7 @@ index f87b48148..6cf124411 100644
              ids: &HashSet<i64>,
              target: &mut HashMap<i64, ModuleState>,
              bytes: &mut usize,
-@@ -5633,7 +5808,7 @@ impl ForecastDecodedStates {
+@@ -5708,7 +5883,7 @@ impl ForecastDecodedStates {
                  if *bytes >= budget {
                      break;
                  }
@@ -2636,7 +2489,7 @@ index f87b48148..6cf124411 100644
                      continue;
                  };
                  let decoded = state.try_decoded()?.into_owned();
-@@ -5714,7 +5889,7 @@ impl<'a> SimulationStates<'a> {
+@@ -5789,7 +5964,7 @@ impl<'a> SimulationStates<'a> {
          states
      }
  
@@ -2645,7 +2498,7 @@ index f87b48148..6cf124411 100644
          fn lookup<'s>(
              own: &'s HashMap<i64, ModuleState>,
              decoded: Option<&'s HashMap<i64, ModuleState>>,
-@@ -5725,15 +5900,26 @@ impl<'a> SimulationStates<'a> {
+@@ -5800,15 +5975,26 @@ impl<'a> SimulationStates<'a> {
                  .or_else(|| decoded.and_then(|states| states.get(&id)))
                  .or_else(|| base.get(&id))
          }
@@ -2675,7 +2528,7 @@ index f87b48148..6cf124411 100644
                      &self.note,
                      self.decoded.map(|cache| &cache.note),
                      &self.base.note,
-@@ -5811,37 +5997,38 @@ impl<'a> SimulationStates<'a> {
+@@ -5886,37 +6072,38 @@ impl<'a> SimulationStates<'a> {
      }
  }
  
@@ -2724,7 +2577,7 @@ index f87b48148..6cf124411 100644
          .collect();
      states.sort_by_key(|(key, _)| *key);
      states
-@@ -5930,21 +6117,130 @@ fn write_serialized_module_state(out: &mut impl io::Write, state: &ModuleState)
+@@ -6005,21 +6192,130 @@ fn write_serialized_module_state(out: &mut impl io::Write, state: &ModuleState)
      Ok(())
  }
  
@@ -2864,7 +2717,7 @@ index f87b48148..6cf124411 100644
      }
      Ok(())
  }
-@@ -5958,17 +6254,20 @@ fn paired_streams_differ() -> io::Error {
+@@ -6033,17 +6329,20 @@ fn paired_streams_differ() -> io::Error {
  
  fn write_paired_snapshot_state_map(
      out: &mut impl io::Write,
@@ -2893,7 +2746,7 @@ index f87b48148..6cf124411 100644
          let release_len = serialized_module_state_len(state);
          let instant_len = serialized_module_state_len(paired);
          out.write_all(&identity.to_le_bytes())?;
-@@ -6440,12 +6739,13 @@ fn read_state_cache_maps(
+@@ -6515,12 +6814,13 @@ fn read_state_cache_maps(
                  "invalid RWKV state-cache delta header",
              ));
          }
@@ -2909,7 +2762,7 @@ index f87b48148..6cf124411 100644
              read_state_cache_map_delta(&mut state_delta, states, seen, &mut state_bytes)?;
          }
          match read_state_cache_u8(&mut state_delta)? {
-@@ -6481,7 +6781,7 @@ fn read_state_cache_maps(
+@@ -6556,7 +6856,7 @@ fn read_state_cache_maps(
  
  fn read_state_cache_map_delta(
      input: &mut (impl io::Read + io::Seek),
@@ -2918,7 +2771,7 @@ index f87b48148..6cf124411 100644
      seen: &mut HashSet<i64>,
      state_bytes: &mut Vec<u8>,
  ) -> io::Result<()> {
-@@ -6495,7 +6795,7 @@ fn read_state_cache_map_delta(
+@@ -6570,7 +6870,7 @@ fn read_state_cache_map_delta(
                  let size = read_state_cache_u32(input)?;
                  if seen.insert(identity) {
                      if let Some(state) = read_state_cache_module_state(input, size, state_bytes)? {
@@ -2927,7 +2780,7 @@ index f87b48148..6cf124411 100644
                      }
                  } else {
                      // A newer segment already provided this state.
-@@ -6644,7 +6944,7 @@ fn write_state_cache_i64_set(
+@@ -6719,7 +7019,7 @@ fn write_state_cache_i64_set(
  }
  
  fn read_i64_set(cursor: &mut Cursor<'_>) -> io::Result<HashMap<i64, ()>> {
@@ -2936,7 +2789,7 @@ index f87b48148..6cf124411 100644
      let mut values = HashMap::with_capacity(count);
      for _ in 0..count {
          values.insert(cursor.i64()?, ());
-@@ -6667,7 +6967,7 @@ fn write_state_cache_i64_map(
+@@ -6742,7 +7042,7 @@ fn write_state_cache_i64_map(
  }
  
  fn read_i64_map(cursor: &mut Cursor<'_>) -> io::Result<HashMap<i64, i64>> {
@@ -2945,7 +2798,7 @@ index f87b48148..6cf124411 100644
      let mut values = HashMap::with_capacity(count);
      for _ in 0..count {
          values.insert(cursor.i64()?, cursor.i64()?);
-@@ -6996,20 +7296,20 @@ struct RwkvModule {
+@@ -7249,20 +7549,20 @@ struct RwkvModule {
      precision: StatePrecision,
  }
  
@@ -2969,7 +2822,7 @@ index f87b48148..6cf124411 100644
  impl Default for ModuleQueryScratch {
      fn default() -> Self {
          Self {
-@@ -7044,14 +7344,14 @@ struct RwkvLayer {
+@@ -7297,14 +7597,14 @@ struct RwkvLayer {
      channel_mixer: Option<ChannelMixer>,
  }
  
@@ -2986,7 +2839,7 @@ index f87b48148..6cf124411 100644
  #[derive(Default)]
  struct LayerQueryBatchScratch {
      time_output: Vec<f32>,
-@@ -7059,7 +7359,7 @@ struct LayerQueryBatchScratch {
+@@ -7312,7 +7612,7 @@ struct LayerQueryBatchScratch {
      channel: ChannelMixerQueryBatchScratch,
  }
  
@@ -2995,7 +2848,7 @@ index f87b48148..6cf124411 100644
  impl Default for LayerQueryScratch {
      fn default() -> Self {
          Self {
-@@ -7113,7 +7413,7 @@ impl RwkvLayer {
+@@ -7366,7 +7666,7 @@ impl RwkvLayer {
          )
      }
  
@@ -3004,7 +2857,7 @@ index f87b48148..6cf124411 100644
      fn run_query_into(
          &self,
          input: &[f32],
-@@ -7141,7 +7441,7 @@ impl RwkvLayer {
+@@ -7394,7 +7694,7 @@ impl RwkvLayer {
          );
      }
  
@@ -3013,7 +2866,7 @@ index f87b48148..6cf124411 100644
      #[allow(clippy::too_many_arguments)]
      fn run_query_batch(
          &self,
-@@ -7177,6 +7477,127 @@ impl RwkvLayer {
+@@ -7430,6 +7730,127 @@ impl RwkvLayer {
      }
  }
  
@@ -3141,7 +2994,7 @@ index f87b48148..6cf124411 100644
  #[derive(Clone)]
  struct LayerState {
      time: Option<TimeState>,
-@@ -7204,7 +7625,7 @@ struct TimeMixer {
+@@ -7457,7 +7878,7 @@ struct TimeMixer {
      out_group_norm: Norm,
  }
  
@@ -3150,7 +3003,7 @@ index f87b48148..6cf124411 100644
  struct TimeMixerQueryScratch {
      x: [f32; D_MODEL],
      mixed: [[f32; D_MODEL]; 8],
-@@ -7223,7 +7644,7 @@ struct TimeMixerQueryScratch {
+@@ -7476,7 +7897,7 @@ struct TimeMixerQueryScratch {
      next_row: [f32; HEAD_SIZE],
  }
  
@@ -3159,7 +3012,7 @@ index f87b48148..6cf124411 100644
  #[derive(Default)]
  struct TimeMixerQueryBatchScratch {
      x: Vec<f32>,
-@@ -7242,7 +7663,7 @@ struct TimeMixerQueryBatchScratch {
+@@ -7495,7 +7916,7 @@ struct TimeMixerQueryBatchScratch {
      lora_hidden: Vec<f32>,
  }
  
@@ -3168,7 +3021,7 @@ index f87b48148..6cf124411 100644
  impl Default for TimeMixerQueryScratch {
      fn default() -> Self {
          Self {
-@@ -7521,7 +7942,7 @@ impl TimeMixer {
+@@ -7777,7 +8198,7 @@ impl TimeMixer {
          out
      }
  
@@ -3177,7 +3030,7 @@ index f87b48148..6cf124411 100644
      fn run_query_into(
          &self,
          input: &[f32],
-@@ -7641,7 +8062,7 @@ impl TimeMixer {
+@@ -7897,7 +8318,7 @@ impl TimeMixer {
          }
      }
  
@@ -3186,7 +3039,7 @@ index f87b48148..6cf124411 100644
      #[allow(clippy::too_many_arguments)]
      fn run_query_batch(
          &self,
-@@ -7821,7 +8242,7 @@ struct ChannelMixer {
+@@ -8079,7 +8500,7 @@ struct ChannelMixer {
      w_v: Linear,
  }
  
@@ -3195,7 +3048,7 @@ index f87b48148..6cf124411 100644
  struct ChannelMixerQueryScratch {
      x: [f32; D_MODEL],
      mixed: [f32; D_MODEL],
-@@ -7829,7 +8250,7 @@ struct ChannelMixerQueryScratch {
+@@ -8087,7 +8508,7 @@ struct ChannelMixerQueryScratch {
      projected: [f32; D_MODEL],
  }
  
@@ -3204,7 +3057,7 @@ index f87b48148..6cf124411 100644
  #[derive(Default)]
  struct ChannelMixerQueryBatchScratch {
      x: Vec<f32>,
-@@ -7838,7 +8259,7 @@ struct ChannelMixerQueryBatchScratch {
+@@ -8096,7 +8517,7 @@ struct ChannelMixerQueryBatchScratch {
      projected: Vec<f32>,
  }
  
@@ -3213,7 +3066,7 @@ index f87b48148..6cf124411 100644
  impl Default for ChannelMixerQueryScratch {
      fn default() -> Self {
          Self {
-@@ -7897,7 +8318,7 @@ impl ChannelMixer {
+@@ -8155,7 +8576,7 @@ impl ChannelMixer {
          out
      }
  
@@ -3222,7 +3075,7 @@ index f87b48148..6cf124411 100644
      fn run_query_into(
          &self,
          input: &[f32],
-@@ -7922,7 +8343,7 @@ impl ChannelMixer {
+@@ -8180,7 +8601,7 @@ impl ChannelMixer {
          }
      }
  
@@ -3231,7 +3084,7 @@ index f87b48148..6cf124411 100644
      fn run_query_batch(
          &self,
          input: &[f32],
-@@ -8000,7 +8421,7 @@ impl LoraSimple {
+@@ -8258,7 +8679,7 @@ impl LoraSimple {
          out
      }
  
@@ -3240,7 +3093,7 @@ index f87b48148..6cf124411 100644
      fn apply_sigmoid_into(&self, input: &[f32], hidden: &mut [f32], out: &mut [f32]) {
          let hidden = &mut hidden[..self.a.output];
          self.a.apply_into(input, hidden);
-@@ -8008,7 +8429,7 @@ impl LoraSimple {
+@@ -8266,7 +8687,7 @@ impl LoraSimple {
          sigmoid_in_place(out);
      }
  
@@ -3249,7 +3102,7 @@ index f87b48148..6cf124411 100644
      fn apply_sigmoid_batch(
          &self,
          input: &[f32],
-@@ -8055,7 +8476,7 @@ impl LoraSimple {
+@@ -8313,7 +8734,7 @@ impl LoraSimple {
          self.b.apply_block_into(hidden, outs, rows);
      }
  
@@ -3258,7 +3111,7 @@ index f87b48148..6cf124411 100644
      fn apply_tanh_into(&self, input: &[f32], hidden: &mut [f32], out: &mut [f32]) {
          let hidden = &mut hidden[..self.a.output];
          self.a.apply_into(input, hidden);
-@@ -8065,7 +8486,7 @@ impl LoraSimple {
+@@ -8323,7 +8744,7 @@ impl LoraSimple {
          self.b.apply_into(hidden, out);
      }
  
@@ -3267,7 +3120,7 @@ index f87b48148..6cf124411 100644
      fn apply_tanh_batch(
          &self,
          input: &[f32],
-@@ -8150,7 +8571,7 @@ impl Linear {
+@@ -8408,7 +8829,7 @@ impl Linear {
          rwkv_warmup_profile_record(RwkvWarmupProfileBucket::Linear, profile_started);
      }
  
@@ -3276,7 +3129,7 @@ index f87b48148..6cf124411 100644
      fn apply_batch(&self, input: &[f32], rows: usize, out: &mut Vec<f32>) {
          let input_len = rows
              .checked_mul(self.input)
-@@ -8179,9 +8600,7 @@ impl Linear {
+@@ -8437,9 +8858,7 @@ impl Linear {
          matmul::matrix_times_matrix(input, &weight_by_input, rows, self.output, self.input, out);
  
          #[cfg(not(target_os = "macos"))]
@@ -3287,7 +3140,7 @@ index f87b48148..6cf124411 100644
  
          #[cfg(target_os = "macos")]
          if let Some(bias) = &self.bias {
-@@ -9063,7 +9482,7 @@ impl Norm {
+@@ -9321,7 +9740,7 @@ impl Norm {
          rwkv_warmup_profile_record(RwkvWarmupProfileBucket::Norm, profile_started);
      }
  
@@ -3296,7 +3149,7 @@ index f87b48148..6cf124411 100644
      fn apply_batch(&self, input: &[f32], rows: usize, out: &mut Vec<f32>) {
          assert_eq!(input.len(), rows * self.dim);
          out.resize(rows * self.dim, 0.0);
-@@ -9401,7 +9820,7 @@ unsafe fn update_recurrence_head_avx2(
+@@ -9672,7 +10091,7 @@ unsafe fn update_recurrence_head_avx2(
      }
  }
  
@@ -3305,7 +3158,7 @@ index f87b48148..6cf124411 100644
  #[allow(clippy::too_many_arguments)]
  fn single_timestep_query_into(
      r: &[f32],
-@@ -9545,7 +9964,7 @@ fn normalize_heads_in_place(values: &mut [f32]) {
+@@ -9816,7 +10235,7 @@ fn normalize_heads_in_place(values: &mut [f32]) {
  /// Writes row `row` of all eight time-mix inputs,
  /// `mixed[mix] = lerp(x, x_shift, lerp_weights[mix])`, in one pass. Sharing
  /// `x_shift - x` between the mixes keeps `lerp()`'s exact arithmetic.
@@ -3314,25 +3167,7 @@ index f87b48148..6cf124411 100644
  fn time_shift_mix_row(
      x: &[f32],
      x_shift: &[f32],
-@@ -9568,7 +9987,7 @@ fn time_shift_mix_row(
- }
- 
- /// `normalize_heads_in_place()` followed by `scale_heads_in_place()`.
--#[cfg(any(target_os = "macos", test))]
-+#[cfg(any(target_os = "macos", target_arch = "aarch64", test))]
- fn normalize_scale_heads_in_place(values: &mut [f32], scales: &[f32]) {
-     assert!(values.len() == D_MODEL && scales.len() == HEADS);
- 
-@@ -9588,7 +10007,7 @@ fn normalize_scale_heads_in_place(values: &mut [f32], scales: &[f32]) {
- 
- /// Adds the per-head bonus to the group-normed recurrence output and applies
- /// the output gate: `output = g * (output + sum_head(r * bonus * k) * v)`.
--#[cfg(any(target_os = "macos", test))]
-+#[cfg(any(target_os = "macos", target_arch = "aarch64", test))]
- fn bonus_gate_in_place(
-     output: &mut [f32],
-     r: &[f32],
-@@ -9692,11 +10111,10 @@ fn sigmoid(value: f32) -> f32 {
+@@ -9961,11 +10380,10 @@ fn sigmoid(value: f32) -> f32 {
  }
  
  // exp(-0.5), rounded to f32.
@@ -3346,7 +3181,7 @@ index f87b48148..6cf124411 100644
  fn query_decay(value: f32) -> f32 {
      // exp(-exp(-0.5 - softplus(-x))) = exp(-exp(-0.5) * sigmoid(x)).
      // Query-only: recurrent state updates keep their original arithmetic.
-@@ -9707,7 +10125,7 @@ fn query_decay(value: f32) -> f32 {
+@@ -9976,7 +10394,7 @@ fn query_decay(value: f32) -> f32 {
  // transcendental functions, which may differ from the scalar ones in the last
  // bit; answer rows and warm-up state updates keep the scalar functions.
  
@@ -3355,7 +3190,7 @@ index f87b48148..6cf124411 100644
  fn query_sigmoid_batch_in_place(values: &mut [f32]) {
      #[cfg(target_os = "macos")]
      matmul::sigmoid_in_place(values);
-@@ -9715,7 +10133,7 @@ fn query_sigmoid_batch_in_place(values: &mut [f32]) {
+@@ -9984,7 +10402,7 @@ fn query_sigmoid_batch_in_place(values: &mut [f32]) {
      sigmoid_in_place(values);
  }
  
@@ -3364,7 +3199,7 @@ index f87b48148..6cf124411 100644
  fn query_silu_batch_in_place(values: &mut [f32]) {
      #[cfg(target_os = "macos")]
      matmul::silu_in_place(values);
-@@ -9723,7 +10141,7 @@ fn query_silu_batch_in_place(values: &mut [f32]) {
+@@ -9992,7 +10410,7 @@ fn query_silu_batch_in_place(values: &mut [f32]) {
      silu_in_place(values);
  }
  
@@ -3373,7 +3208,7 @@ index f87b48148..6cf124411 100644
  fn query_tanh_batch_in_place(values: &mut [f32]) {
      #[cfg(target_os = "macos")]
      matmul::tanh_in_place(values);
-@@ -9731,7 +10149,7 @@ fn query_tanh_batch_in_place(values: &mut [f32]) {
+@@ -10000,7 +10418,7 @@ fn query_tanh_batch_in_place(values: &mut [f32]) {
      values.iter_mut().for_each(|value| *value = value.tanh());
  }
  
@@ -3382,7 +3217,7 @@ index f87b48148..6cf124411 100644
  fn query_decay_batch_in_place(values: &mut [f32]) {
      #[cfg(target_os = "macos")]
      matmul::scaled_sigmoid_decay_in_place(values, QUERY_DECAY_SCALE);
-@@ -11674,6 +12092,67 @@ order by e.id, e.cid
+@@ -11943,6 +12361,67 @@ order by e.id, e.cid
          );
      }
  
@@ -3450,7 +3285,7 @@ index f87b48148..6cf124411 100644
      fn assert_prediction_parity(sequential: &[(usize, f32)], bulk: &[(usize, f32)]) {
          assert_eq!(sequential.len(), bulk.len(), "prediction counts diverged");
          for ((sequential_index, sequential_value), (bulk_index, bulk_value)) in
-@@ -11937,17 +12416,21 @@ order by e.id, e.cid
+@@ -12208,17 +12687,21 @@ order by e.id, e.cid
              let bulk_predictions =
                  bulk::warm_up_reviews_bulk(&mut bulk, reviews.clone(), record_predictions).unwrap();
  
@@ -3475,7 +3310,7 @@ index f87b48148..6cf124411 100644
              assert_eq!(
                  sequential.cache_state().len(),
                  bulk.cache_state().len(),
-@@ -12564,7 +13047,7 @@ order by e.id, e.cid
+@@ -12835,7 +13318,7 @@ order by e.id, e.cid
                  .restore_warm_up_state_checkpoint(path, "generation", 3)
                  .unwrap();
              assert_eq!(inference.warm_up_states.card.len(), 800);
@@ -3484,7 +3319,7 @@ index f87b48148..6cf124411 100644
                  assert_eq!(state.layers.len(), 1);
                  let time = state.layers[0].time.as_ref().unwrap();
                  assert!(time.x_shift.is_empty());
-@@ -12720,8 +13203,12 @@ order by e.id, e.cid
+@@ -12991,8 +13474,12 @@ order by e.id, e.cid
              offset += call;
          }
  
@@ -3499,7 +3334,7 @@ index f87b48148..6cf124411 100644
      }
  
      #[test]
-@@ -12751,8 +13238,7 @@ order by e.id, e.cid
+@@ -13022,8 +13509,7 @@ order by e.id, e.cid
              offset += call;
          }
  
@@ -3509,7 +3344,7 @@ index f87b48148..6cf124411 100644
      }
  
      #[test]
-@@ -12794,6 +13280,9 @@ order by e.id, e.cid
+@@ -13065,6 +13551,9 @@ order by e.id, e.cid
  
      #[test]
      fn interval_for_curve_returns_max_when_target_not_reached() {
@@ -3519,7 +3354,7 @@ index f87b48148..6cf124411 100644
          let curve = ReviewCurve::new(vec![20.0], vec![1.0], None);
  
          assert_eq!(interval_for_curve(&curve, 0.0, 365), Some(365));
-@@ -12807,6 +13296,9 @@ order by e.id, e.cid
+@@ -13078,6 +13567,9 @@ order by e.id, e.cid
  
      #[test]
      fn rwkv_crossings_are_fractional_and_lie_on_the_curve() {
@@ -3529,17 +3364,7 @@ index f87b48148..6cf124411 100644
          for basis in [32, 60, 90] {
              let curve = basis_curve(basis);
              let crossing = unrounded_interval_for_curve(&curve, 0.9, 36_500).unwrap();
-@@ -12859,6 +13351,9 @@ order by e.id, e.cid
- 
-     #[test]
-     fn predict_curve_ignores_ahead_logits_and_is_monotonic() {
-+        if SMALL_MODEL {
-+            return;
-+        }
-         let curve = ReviewCurve::new(vec![-20.0, 20.0, -20.0, 20.0], vec![0.2, 0.3, 0.5], None);
-         let same_weights =
-             ReviewCurve::new(vec![20.0, -20.0, 20.0, -20.0], curve.weights.clone(), None);
-@@ -12910,6 +13405,9 @@ order by e.id, e.cid
+@@ -13433,6 +13925,9 @@ order by e.id, e.cid
  
      #[test]
      fn answer_curve_grade_order_enforcement_can_be_disabled() {
@@ -3549,7 +3374,7 @@ index f87b48148..6cf124411 100644
          let curve_for_basis_index = |basis_index: usize| {
              let mut weights = vec![0.0; basis_index + 1];
              weights[basis_index] = 1.0;
-@@ -12992,6 +13490,9 @@ order by e.id, e.cid
+@@ -13515,6 +14010,9 @@ order by e.id, e.cid
  
      #[test]
      fn current_curve_retrievability_uses_elapsed_seconds_then_days() {
@@ -3559,7 +3384,7 @@ index f87b48148..6cf124411 100644
          let mut input = ReviewInput {
              card_id: 123,
              note_id: None,
-@@ -13119,12 +13620,16 @@ order by e.id, e.cid
+@@ -13642,12 +14140,16 @@ order by e.id, e.cid
              .iter()
              .map(|input| inference.features.features_for(input))
              .collect::<Vec<_>>();
@@ -3579,7 +3404,7 @@ index f87b48148..6cf124411 100644
              })
              .collect::<Vec<_>>();
  
-@@ -13371,11 +13876,11 @@ order by e.id, e.cid
+@@ -13903,11 +14405,11 @@ order by e.id, e.cid
              .unwrap();
  
          assert_eq!(
@@ -3593,7 +3418,7 @@ index f87b48148..6cf124411 100644
              serialized
          );
          assert_eq!(
-@@ -13437,7 +13942,7 @@ order by e.id, e.cid
+@@ -13969,7 +14471,7 @@ order by e.id, e.cid
              worker
                  .review_heads_for_state(
                      &simulated_answer_input(&query, ease),
@@ -3602,7 +3427,7 @@ index f87b48148..6cf124411 100644
                  )
                  .unwrap()
          });
-@@ -13503,10 +14008,10 @@ order by e.id, e.cid
+@@ -14035,10 +14537,10 @@ order by e.id, e.cid
                  for answer in reviews.iter().take(12) {
                      for query in reviews.iter().take(8) {
                          let left = reference_worker
@@ -3615,7 +3440,7 @@ index f87b48148..6cf124411 100644
                              .unwrap();
                          assert_eq!(
                              left.retrievability.to_bits(),
-@@ -13532,7 +14037,7 @@ order by e.id, e.cid
+@@ -14064,7 +14566,7 @@ order by e.id, e.cid
                  let mut worker =
                      inference.workload_worker(inference.features.clone(), HashMap::new());
                  let mut state = worker
@@ -3624,7 +3449,7 @@ index f87b48148..6cf124411 100644
                      .unwrap()
                      .next_state;
                  state.card.packed = Some(b"invalid state".to_vec());
-@@ -14176,6 +14681,67 @@ order by e.id, e.cid
+@@ -14708,6 +15210,67 @@ order by e.id, e.cid
          assert_eq!(features.today_new_cards, 0);
      }
  
@@ -3716,7 +3541,7 @@ index 33b5c2ae8..ade19e94d 100644
              .collect::<Vec<_>>();
          self.model.review_retrievability_many_borrowed(&work_items)
 diff --git a/rslib/src/rwkv/mod.rs b/rslib/src/rwkv/mod.rs
-index 1cc515f4a..b63a9a33e 100644
+index c4d295cb6..93c0eb78c 100644
 --- a/rslib/src/rwkv/mod.rs
 +++ b/rslib/src/rwkv/mod.rs
 @@ -14,7 +14,7 @@
@@ -3728,7 +3553,7 @@ index 1cc515f4a..b63a9a33e 100644
  mod answer_time;
  mod answer_time_recal;
  mod api;
-@@ -31,10 +31,12 @@ pub use answer_time::ANSWER_TIME_FEATURES;
+@@ -32,10 +32,13 @@ pub use answer_time::ANSWER_TIME_FEATURES;
  pub use answer_time_recal::AnswerTimeRecalibration;
  pub use answer_time_recal::TimedEvents;
  pub use answer_time_recal::ANSWER_TIME_RECAL_SECONDS;
@@ -3737,12 +3562,13 @@ index 1cc515f4a..b63a9a33e 100644
  pub use runtime::ModelKind;
  pub use runtime::RwkvRuntime;
  pub use runtime::RwkvRuntimeState;
++pub(crate) use runtime::instant_ensemble_weight;
 +pub(crate) use runtime::TINY_INSTANT_ENSEMBLE_WEIGHT;
+ pub use runtime::RwkvStateBuild;
  include!("engine.rs");
  #[cfg(test)]
- mod app_speed_bench;
 diff --git a/rslib/src/rwkv/precision_tests.rs b/rslib/src/rwkv/precision_tests.rs
-index cadfe17c2..0c6a7e90c 100644
+index 079ba17fc..5eb1a37a2 100644
 --- a/rslib/src/rwkv/precision_tests.rs
 +++ b/rslib/src/rwkv/precision_tests.rs
 @@ -79,7 +79,7 @@ pub(super) fn reviews(count: usize) -> Vec<ReviewInput> {
@@ -3766,22 +3592,6 @@ index cadfe17c2..0c6a7e90c 100644
          assert!((heads.retrievability - fresh_heads.retrievability).abs() > 1e-4);
  
          let before = snapshot_bytes(&inference);
-diff --git a/rslib/src/rwkv/query_kernels.rs b/rslib/src/rwkv/query_kernels.rs
-index b63044c23..ebc04942d 100644
---- a/rslib/src/rwkv/query_kernels.rs
-+++ b/rslib/src/rwkv/query_kernels.rs
-@@ -11,7 +11,10 @@
- //! scalar code already uses a fused multiply-add.
- 
- // Only the macOS batched query path uses the row kernels outside tests.
--#![cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
-+#![cfg_attr(
-+    not(any(target_os = "macos", target_arch = "aarch64", test)),
-+    allow(dead_code)
-+)]
- 
- use std::arch::aarch64::*;
- 
 diff --git a/rslib/src/rwkv/runtime_precision_bench.rs b/rslib/src/rwkv/runtime_precision_bench.rs
 index 0b38427bd..5f3894746 100644
 --- a/rslib/src/rwkv/runtime_precision_bench.rs
@@ -5002,7 +4812,7 @@ index 000000000..88a3b6e95
 +    }
 +}
 diff --git a/rslib/src/scheduler/answering/mod.rs b/rslib/src/scheduler/answering/mod.rs
-index 93330547a..8ddd905ba 100644
+index 9edc98431..373950429 100644
 --- a/rslib/src/scheduler/answering/mod.rs
 +++ b/rslib/src/scheduler/answering/mod.rs
 @@ -19,11 +19,13 @@ use rand::rngs::StdRng;
@@ -5451,16 +5261,20 @@ index 93330547a..8ddd905ba 100644
      }
  
      fn maybe_bury_siblings(&mut self, card: &Card, config: &DeckConfig) -> Result<()> {
-@@ -1578,6 +1871,7 @@ pub(crate) mod test {
-                 std::collections::HashMap::from([(card_id, 0.1)]),
-             )?;
-             assert_eq!(col.get_next_card()?.unwrap().card.id, card_id);
-+            col.state.shown_card = None;
-             col.set_rwkv_review_queue_scores(
-                 DeckId(1),
-                 std::collections::HashMap::from([(card_id, 0.99)]),
+diff --git a/rslib/src/scheduler/answering/test.rs b/rslib/src/scheduler/answering/test.rs
+index 19862a256..547830aea 100644
+--- a/rslib/src/scheduler/answering/test.rs
++++ b/rslib/src/scheduler/answering/test.rs
+@@ -478,6 +478,7 @@ fn rwkv_instant_lapse_ignores_model_delays_and_preserves_leech_handling() -> Res
+             std::collections::HashMap::from([(card_id, 0.1)]),
+         )?;
+         assert_eq!(col.get_next_card()?.unwrap().card.id, card_id);
++        col.state.shown_card = None;
+         col.set_rwkv_review_queue_scores(
+             DeckId(1),
+             std::collections::HashMap::from([(card_id, 0.99)]),
 diff --git a/rslib/src/scheduler/fsrs/memory_state.rs b/rslib/src/scheduler/fsrs/memory_state.rs
-index 1d6e66ad2..44cae3f00 100644
+index ebd12e0ff..837e9c0f1 100644
 --- a/rslib/src/scheduler/fsrs/memory_state.rs
 +++ b/rslib/src/scheduler/fsrs/memory_state.rs
 @@ -1114,7 +1114,7 @@ impl Collection {
@@ -5499,45 +5313,49 @@ index 1d6e66ad2..44cae3f00 100644
      pub(crate) fn foreign_fsrs_repair_candidates(&mut self) -> Result<Vec<CardId>> {
          if !self.get_config_bool(BoolKey::Fsrs) {
              return Ok(vec![]);
-@@ -2350,6 +2370,36 @@ mod tests {
-         Ok(())
-     }
+diff --git a/rslib/src/scheduler/fsrs/memory_state/tests.rs b/rslib/src/scheduler/fsrs/memory_state/tests.rs
+index 696f21c4f..d73e1ec67 100644
+--- a/rslib/src/scheduler/fsrs/memory_state/tests.rs
++++ b/rslib/src/scheduler/fsrs/memory_state/tests.rs
+@@ -610,6 +610,36 @@ fn foreign_fsrs_state_without_revlog_is_rebuilt_from_s90() -> Result<()> {
+     Ok(())
+ }
  
-+    #[test]
-+    fn open_scan_for_foreign_cards_waits_for_a_change() -> Result<()> {
-+        let mut col = Collection::new();
-+        col.set_config_bool(BoolKey::Fsrs, true, false)?;
-+        NoteAdder::basic(&mut col).add(&mut col);
-+        let mut card = col.get_first_card();
-+        card.ctype = CardType::Review;
-+        card.queue = CardQueue::Review;
-+        card.interval = 30;
-+        col.storage.update_card(&card)?;
-+        let make_foreign = |col: &Collection| {
-+            col.storage.db.execute(
-+                r#"update cards set data = '{"s":20.0,"d":6.0,"dr":0.85}' where id = ?"#,
-+                [card.id],
-+            )
-+        };
-+        col.timing_today()?;
++#[test]
++fn open_scan_for_foreign_cards_waits_for_a_change() -> Result<()> {
++    let mut col = Collection::new();
++    col.set_config_bool(BoolKey::Fsrs, true, false)?;
++    NoteAdder::basic(&mut col).add(&mut col);
++    let mut card = col.get_first_card();
++    card.ctype = CardType::Review;
++    card.queue = CardQueue::Review;
++    card.interval = 30;
++    col.storage.update_card(&card)?;
++    let make_foreign = |col: &Collection| {
++        col.storage.db.execute(
++            r#"update cards set data = '{"s":20.0,"d":6.0,"dr":0.85}' where id = ?"#,
++            [card.id],
++        )
++    };
++    col.timing_today()?;
 +
-+        make_foreign(&col)?;
-+        assert_eq!(col.repair_foreign_fsrs_memory_states_on_open()?, 1);
-+        make_foreign(&col)?;
-+        assert_eq!(col.repair_foreign_fsrs_memory_states_on_open()?, 0);
-+        let changed = col.storage.get_collection_timestamps()?.collection_change;
-+        col.storage
-+            .set_modified_time(TimestampMillis(changed.0 + 1))?;
-+        assert_eq!(col.repair_foreign_fsrs_memory_states_on_open()?, 1);
-+        assert_eq!(col.repair_foreign_fsrs_memory_states_on_open()?, 0);
-+        Ok(())
-+    }
++    make_foreign(&col)?;
++    assert_eq!(col.repair_foreign_fsrs_memory_states_on_open()?, 1);
++    make_foreign(&col)?;
++    assert_eq!(col.repair_foreign_fsrs_memory_states_on_open()?, 0);
++    let changed = col.storage.get_collection_timestamps()?.collection_change;
++    col.storage
++        .set_modified_time(TimestampMillis(changed.0 + 1))?;
++    assert_eq!(col.repair_foreign_fsrs_memory_states_on_open()?, 1);
++    assert_eq!(col.repair_foreign_fsrs_memory_states_on_open()?, 0);
++    Ok(())
++}
 +
-     #[test]
-     fn foreign_fsrs_state_is_repaired_when_internal_stability_was_filled_on_save() -> Result<()> {
-         let mut col = Collection::new();
+ #[test]
+ fn foreign_fsrs_state_is_repaired_when_internal_stability_was_filled_on_save() -> Result<()> {
+     let mut col = Collection::new();
 diff --git a/rslib/src/scheduler/fsrs/preset.rs b/rslib/src/scheduler/fsrs/preset.rs
-index f76781ae6..8b39a9634 100644
+index 9d1907f97..43d55ef0b 100644
 --- a/rslib/src/scheduler/fsrs/preset.rs
 +++ b/rslib/src/scheduler/fsrs/preset.rs
 @@ -638,6 +638,10 @@ impl Collection {
@@ -5666,7 +5484,7 @@ index 0848eb2ea..b3b003685 100644
      fn resumed_mixing_preserves_the_remaining_order() {
          for (one_count, two_count) in [(20, 1), (20, 4), (2, 6)] {
 diff --git a/rslib/src/scheduler/queue/builder/mod.rs b/rslib/src/scheduler/queue/builder/mod.rs
-index 4d91125bc..76736186e 100644
+index fbc0f08c1..508494cf8 100644
 --- a/rslib/src/scheduler/queue/builder/mod.rs
 +++ b/rslib/src/scheduler/queue/builder/mod.rs
 @@ -170,6 +170,7 @@ pub(super) struct QueueSortOptions {
@@ -5791,131 +5609,138 @@ index 4d91125bc..76736186e 100644
      }
  }
  
-@@ -1097,6 +1139,60 @@ mod test {
-         Ok(())
-     }
+diff --git a/rslib/src/scheduler/queue/builder/test.rs b/rslib/src/scheduler/queue/builder/test.rs
+index 511586c9b..0ec637291 100644
+--- a/rslib/src/scheduler/queue/builder/test.rs
++++ b/rslib/src/scheduler/queue/builder/test.rs
+@@ -314,6 +314,60 @@ fn preserved_current_card_reuses_rebuilt_rwkv_queue() -> Result<()> {
+     Ok(())
+ }
  
-+    #[test]
-+    fn shown_card_stays_first_through_rwkv_rebuilds_and_undo() -> Result<()> {
++#[test]
++fn shown_card_stays_first_through_rwkv_rebuilds_and_undo() -> Result<()> {
++    let mut col = Collection::new();
++    let mut deck = col.get_or_create_normal_deck("Default")?;
++    col.set_current_deck(deck.id)?;
++    col.set_deck_rwkv_instant_order(&mut deck, ReviewCardOrder::RetrievabilityAscending);
++    let timing = col.timing_today()?;
++    let add = |col: &mut Collection| {
++        add_memory_state_card(
++            col,
++            deck.id,
++            CardQueue::Review,
++            CardType::Review,
++            timing.days_elapsed as i32,
++            2 * 86_400,
++            30.0,
++        )
++    };
++    let (current, next, last) = (add(&mut col)?, add(&mut col)?, add(&mut col)?);
++    col.set_rwkv_review_queue_scores(
++        deck.id,
++        HashMap::from([(current, 0.10), (next, 0.20), (last, 0.30)]),
++    )?;
++    assert_eq!(col.queued_card_ids(1)?, vec![current]);
++
++    col.set_rwkv_review_queue_scores(
++        deck.id,
++        HashMap::from([(current, 0.80), (next, 0.10), (last, 0.20)]),
++    )?;
++    assert!(col.state.card_queues.is_none());
++    assert_eq!(col.queued_card_ids(1)?, vec![current]);
++
++    col.answer_good();
++    assert_eq!(col.queued_card_ids(1)?, vec![next]);
++
++    col.set_rwkv_review_queue_scores(
++        deck.id,
++        HashMap::from([(current, 0.80), (next, 0.10), (last, 0.20)]),
++    )?;
++    col.undo()?;
++    assert_eq!(col.queued_card_ids(1)?, vec![current]);
++
++    col.clear_study_queues();
++    col.answer_good();
++    col.set_rwkv_review_queue_scores(
++        deck.id,
++        HashMap::from([(current, 0.80), (next, 0.10), (last, 0.20)]),
++    )?;
++    assert_eq!(col.queued_card_ids(1)?, vec![next]);
++    col.undo()?;
++    assert_eq!(col.queued_card_ids(1)?, vec![current]);
++    Ok(())
++}
++
+ #[test]
+ fn preserved_current_card_outside_selected_deck_is_ignored() -> Result<()> {
+     let mut col = Collection::new();
+@@ -438,6 +492,45 @@ fn preserved_current_new_card_reserves_review_capacity() -> Result<()> {
+     Ok(())
+ }
+ 
++#[test]
++fn new_cards_stay_mixed_when_the_queue_is_rebuilt_after_every_answer() -> Result<()> {
++    for (reviews_per_new_card, expected) in [(None, "RRRNRRRNRR"), (Some(3), "RRRNRRRNRR")] {
 +        let mut col = Collection::new();
 +        let mut deck = col.get_or_create_normal_deck("Default")?;
-+        col.set_current_deck(deck.id)?;
-+        col.set_deck_rwkv_instant_order(&mut deck, ReviewCardOrder::RetrievabilityAscending);
-+        let timing = col.timing_today()?;
-+        let add = |col: &mut Collection| {
-+            add_memory_state_card(
-+                col,
-+                deck.id,
-+                CardQueue::Review,
-+                CardType::Review,
-+                timing.days_elapsed as i32,
-+                2 * 86_400,
-+                30.0,
-+            )
-+        };
-+        let (current, next, last) = (add(&mut col)?, add(&mut col)?, add(&mut col)?);
-+        col.set_rwkv_review_queue_scores(
-+            deck.id,
-+            HashMap::from([(current, 0.10), (next, 0.20), (last, 0.30)]),
-+        )?;
-+        assert_eq!(col.queued_card_ids(1)?, vec![current]);
-+
-+        col.set_rwkv_review_queue_scores(
-+            deck.id,
-+            HashMap::from([(current, 0.80), (next, 0.10), (last, 0.20)]),
-+        )?;
-+        assert!(col.state.card_queues.is_none());
-+        assert_eq!(col.queued_card_ids(1)?, vec![current]);
-+
-+        col.answer_good();
-+        assert_eq!(col.queued_card_ids(1)?, vec![next]);
-+
-+        col.set_rwkv_review_queue_scores(
-+            deck.id,
-+            HashMap::from([(current, 0.80), (next, 0.10), (last, 0.20)]),
-+        )?;
-+        col.undo()?;
-+        assert_eq!(col.queued_card_ids(1)?, vec![current]);
-+
-+        col.clear_study_queues();
-+        col.answer_good();
-+        col.set_rwkv_review_queue_scores(
-+            deck.id,
-+            HashMap::from([(current, 0.80), (next, 0.10), (last, 0.20)]),
-+        )?;
-+        assert_eq!(col.queued_card_ids(1)?, vec![next]);
-+        col.undo()?;
-+        assert_eq!(col.queued_card_ids(1)?, vec![current]);
-+        Ok(())
-+    }
-+
-     #[test]
-     fn preserved_current_card_outside_selected_deck_is_ignored() -> Result<()> {
-         let mut col = Collection::new();
-@@ -1221,6 +1317,45 @@ mod test {
-         Ok(())
-     }
- 
-+    #[test]
-+    fn new_cards_stay_mixed_when_the_queue_is_rebuilt_after_every_answer() -> Result<()> {
-+        for (reviews_per_new_card, expected) in [(None, "RRRNRRRNRR"), (Some(3), "RRRNRRRNRR")] {
-+            let mut col = Collection::new();
-+            let mut deck = col.get_or_create_normal_deck("Default")?;
-+            col.set_deck_rwkv_instant_order(&mut deck, ReviewCardOrder::Day);
-+            let mut scores = HashMap::new();
-+            for _ in 0..8 {
-+                let id = CardAdder::new().due_dates(["0"]).add(&mut col)[0].id;
-+                scores.insert(id, 0.5);
-+            }
-+            col.set_rwkv_review_queue_scores(deck.id, scores.clone())?;
-+            CardAdder::new().add(&mut col);
-+            CardAdder::new().add(&mut col);
-+            if let Some(n) = reviews_per_new_card {
-+                let mut config = col.get_deck_config(DeckConfigId(1), false)?.unwrap();
-+                config.inner.other = serde_json::to_vec(
-+                    &serde_json::json!({"kuma3.deckoptions": {"reviews_per_new_card": n}}),
-+                )?;
-+                col.add_or_update_deck_config(&mut config)?;
-+            }
-+            let mut order = String::new();
-+            while let Some(card) = col.get_queued_cards(1, false, true)?.cards.first() {
-+                let answered = card.card.id;
-+                order.push(if card.card.queue == CardQueue::New {
-+                    'N'
-+                } else {
-+                    'R'
-+                });
-+                col.answer_easy();
-+                scores.remove(&answered);
-+                col.set_rwkv_review_queue_scores(deck.id, scores.clone())?;
-+                col.invalidate_rwkv_review_queue();
-+            }
-+            assert_eq!(order, expected, "{reviews_per_new_card:?}");
++        col.set_deck_rwkv_instant_order(&mut deck, ReviewCardOrder::Day);
++        let mut scores = HashMap::new();
++        for _ in 0..8 {
++            let id = CardAdder::new().due_dates(["0"]).add(&mut col)[0].id;
++            scores.insert(id, 0.5);
 +        }
-+        Ok(())
++        col.set_rwkv_review_queue_scores(deck.id, scores.clone())?;
++        CardAdder::new().add(&mut col);
++        CardAdder::new().add(&mut col);
++        if let Some(n) = reviews_per_new_card {
++            let mut config = col.get_deck_config(DeckConfigId(1), false)?.unwrap();
++            config.inner.other = serde_json::to_vec(
++                &serde_json::json!({"kuma3.deckoptions": {"reviews_per_new_card": n}}),
++            )?;
++            col.add_or_update_deck_config(&mut config)?;
++        }
++        let mut order = String::new();
++        while let Some(card) = col.get_queued_cards(1, false, true)?.cards.first() {
++            let answered = card.card.id;
++            order.push(if card.card.queue == CardQueue::New {
++                'N'
++            } else {
++                'R'
++            });
++            col.answer_easy();
++            scores.remove(&answered);
++            col.set_rwkv_review_queue_scores(deck.id, scores.clone())?;
++            col.invalidate_rwkv_review_queue();
++        }
++        assert_eq!(order, expected, "{reviews_per_new_card:?}");
 +    }
++    Ok(())
++}
 +
-     #[test]
-     fn should_build_empty_queue_if_limit_is_reached() {
-         let mut col = Collection::new();
-@@ -4863,7 +4998,7 @@ mod test {
-     }
+ #[test]
+ fn should_build_empty_queue_if_limit_is_reached() {
+     let mut col = Collection::new();
+diff --git a/rslib/src/scheduler/queue/builder/test/rwkv_scores.rs b/rslib/src/scheduler/queue/builder/test/rwkv_scores.rs
+index 35da66518..9ca3856c2 100644
+--- a/rslib/src/scheduler/queue/builder/test/rwkv_scores.rs
++++ b/rslib/src/scheduler/queue/builder/test/rwkv_scores.rs
+@@ -954,7 +954,7 @@ fn rwkv_score_update_rebuilds_review_queue_with_new_scores() -> Result<()> {
+ }
  
-     #[test]
--    fn rwkv_score_update_rebuilds_displayed_review_queue_head() -> Result<()> {
-+    fn rwkv_score_update_keeps_the_shown_card_first() -> Result<()> {
-         let mut col = Collection::new();
-         let mut deck = col.get_or_create_normal_deck("Default")?;
-         col.set_current_deck(deck.id)?;
-@@ -4894,7 +5029,7 @@ mod test {
+ #[test]
+-fn rwkv_score_update_rebuilds_displayed_review_queue_head() -> Result<()> {
++fn rwkv_score_update_keeps_the_shown_card_first() -> Result<()> {
+     let mut col = Collection::new();
+     let mut deck = col.get_or_create_normal_deck("Default")?;
+     col.set_current_deck(deck.id)?;
+@@ -985,6 +985,6 @@ fn rwkv_score_update_rebuilds_displayed_review_queue_head() -> Result<()> {
  
-         col.set_rwkv_review_queue_scores(deck.id, HashMap::from([(first, 0.90), (second, 0.05)]))?;
+     col.set_rwkv_review_queue_scores(deck.id, HashMap::from([(first, 0.90), (second, 0.05)]))?;
  
--        assert_eq!(col.queued_card_ids(10)?, vec![second, first]);
-+        assert_eq!(col.queued_card_ids(10)?, vec![first, second]);
-         Ok(())
-     }
- 
+-    assert_eq!(col.queued_card_ids(10)?, vec![second, first]);
++    assert_eq!(col.queued_card_ids(10)?, vec![first, second]);
+     Ok(())
+ }
 diff --git a/rslib/src/scheduler/queue/entry.rs b/rslib/src/scheduler/queue/entry.rs
 index 08a398b7f..e9c180126 100644
 --- a/rslib/src/scheduler/queue/entry.rs
@@ -6266,7 +6091,7 @@ index 9e89f9c38..be7ed511b 100644
 +    }
  }
 diff --git a/rslib/src/scheduler/queue/undo.rs b/rslib/src/scheduler/queue/undo.rs
-index 9165195a4..61e5bf221 100644
+index 1f94c2335..4f90e8879 100644
 --- a/rslib/src/scheduler/queue/undo.rs
 +++ b/rslib/src/scheduler/queue/undo.rs
 @@ -32,6 +32,7 @@ impl Collection {
@@ -6292,7 +6117,7 @@ index 9165195a4..61e5bf221 100644
                      queues.pop_entry(update.entry.card_id())?;
                      if let Some(learning) = update.learning_requeue {
 diff --git a/rslib/src/scheduler/rwkv.rs b/rslib/src/scheduler/rwkv.rs
-index d8f26fdd0..ae558f196 100644
+index 92f470378..cb917fcee 100644
 --- a/rslib/src/scheduler/rwkv.rs
 +++ b/rslib/src/scheduler/rwkv.rs
 @@ -11,6 +11,9 @@ use anki_proto::scheduler::RwkvReviewInputRowsForCardsRequest;
@@ -6584,182 +6409,6 @@ index d8f26fdd0..ae558f196 100644
  fn rwkv_first_review_uses_card_creation(
      deck_id: i64,
      decks_by_id: &HashMap<DeckId, Deck>,
-@@ -1337,6 +1451,81 @@ mod test {
-     use crate::revlog::RevlogEntry;
-     use crate::revlog::RevlogReviewKind;
- 
-+    #[test]
-+    fn stable_preset_ids_match_desktop_blake2b_vectors() {
-+        for (id, expected) in [
-+            ("addon:test:moved", 334_249_656_965_035_719),
-+            (
-+                "addon:fsrs-dynamic-preset-selection:日本語",
-+                5_066_060_561_763_284_113,
-+            ),
-+            (
-+                "addon:uuid:550e8400-e29b-41d4-a716-446655440000",
-+                5_599_663_058_818_127_186,
-+            ),
-+            ("000123", 123),
-+        ] {
-+            assert_eq!(rwkv_stable_preset_id_from_string(id), Some(expected));
-+        }
-+        assert_eq!(rwkv_stable_preset_id_from_string(""), None);
-+        assert_eq!(
-+            rwkv_stable_preset_id_from_string("9223372036854775808"),
-+            None
-+        );
-+    }
-+
-+    #[test]
-+    fn addon_preset_history_replays_without_a_desktop_lookup_table() -> Result<()> {
-+        use crate::scheduler::fsrs::preset::AddonFsrsPreset;
-+        use crate::scheduler::fsrs::preset::FsrsPresetOverlay;
-+        use crate::scheduler::fsrs::preset::FsrsPresetRule;
-+        use crate::scheduler::fsrs::preset::FsrsPresetSimulatorRule;
-+        use crate::scheduler::fsrs::preset::FSRS_PRESET_OVERLAY_CONFIG_KEY;
-+
-+        let mut col = Collection::new();
-+        let nt = col.get_notetype_by_name("Basic")?.unwrap();
-+        let mut note = nt.new_note();
-+        col.add_note(&mut note, DeckId(1))?;
-+        let card_id = col.answer_good().card_id;
-+        let id = "addon:test:moved";
-+        col.set_config(
-+            FSRS_PRESET_OVERLAY_CONFIG_KEY,
-+            &FsrsPresetOverlay {
-+                presets: vec![AddonFsrsPreset {
-+                    id: id.into(),
-+                    name: "Moved".into(),
-+                    desired_retention: 0.9,
-+                    historical_retention: 0.9,
-+                    ..Default::default()
-+                }],
-+                rules: vec![FsrsPresetRule {
-+                    search: format!("cid:{}", card_id.0),
-+                    preset_id: id.into(),
-+                }],
-+                simulator_rules: vec![FsrsPresetSimulatorRule {
-+                    preset_id: id.into(),
-+                    ..Default::default()
-+                }],
-+            },
-+        )?;
-+
-+        for dynamic_preset_replay in [false, true] {
-+            let request = |stable_preset_ids| RwkvHistoricalReviewFingerprintRequest {
-+                stable_preset_ids,
-+                dynamic_preset_replay,
-+                ..Default::default()
-+            };
-+            let mobile = col.rwkv_historical_review_fingerprint(request(HashMap::new()))?;
-+            let desktop = col.rwkv_historical_review_fingerprint(request(HashMap::from([(
-+                id.into(),
-+                334_249_656_965_035_719,
-+            )])))?;
-+            assert_eq!(mobile.review_count, 1);
-+            assert_eq!(mobile.history_hash, desktop.history_hash);
-+        }
-+        Ok(())
-+    }
-+
-     #[test]
-     fn historical_fingerprint_matches_python_cache_encoding() {
-         let row = RwkvHistoricalReviewRow {
-@@ -1528,6 +1717,77 @@ mod test {
-         Ok(())
-     }
- 
-+    #[test]
-+    fn historical_fingerprint_agrees_with_the_per_card_preset_lookup() -> Result<()> {
-+        use crate::scheduler::fsrs::preset::AddonFsrsPreset;
-+        use crate::scheduler::fsrs::preset::FsrsPresetOverlay;
-+        use crate::scheduler::fsrs::preset::FsrsPresetRule;
-+        use crate::scheduler::fsrs::preset::FSRS_PRESET_OVERLAY_CONFIG_KEY;
-+
-+        let mut col = Collection::new();
-+        let mut card_ids = Vec::new();
-+        for index in 0..3 {
-+            let mut card = Card::new(NoteId(10 + index), 0, DeckId(1), 0);
-+            card.ctype = CardType::Review;
-+            col.add_card(&mut card)?;
-+            for step in 0..3 {
-+                col.storage.add_revlog_entry(
-+                    &RevlogEntry {
-+                        id: RevlogId(card.id.0 + 10_000 + step * 1_000),
-+                        cid: card.id,
-+                        usn: Usn(0),
-+                        button_chosen: 3,
-+                        interval: step as i32 + 1,
-+                        ease_factor: 2_500,
-+                        taken_millis: 1_000,
-+                        review_kind: RevlogReviewKind::Learning,
-+                        ..Default::default()
-+                    },
-+                    false,
-+                )?;
-+            }
-+            card_ids.push(card.id);
-+        }
-+
-+        let request = || RwkvHistoricalReviewFingerprintRequest {
-+            stable_preset_ids: HashMap::from([("addon:test:moved".to_string(), 77_000)]),
-+            ..Default::default()
-+        };
-+        let by_deck = col.rwkv_historical_review_fingerprint(request())?;
-+        assert_eq!(by_deck.review_count, 9);
-+
-+        let overlay = |search: String| FsrsPresetOverlay {
-+            presets: vec![AddonFsrsPreset {
-+                id: "addon:test:moved".into(),
-+                name: "Moved".into(),
-+                desired_retention: 0.9,
-+                historical_retention: 0.9,
-+                ..Default::default()
-+            }],
-+            rules: vec![FsrsPresetRule {
-+                search,
-+                preset_id: "addon:test:moved".into(),
-+            }],
-+            simulator_rules: Vec::new(),
-+        };
-+
-+        col.set_config(
-+            FSRS_PRESET_OVERLAY_CONFIG_KEY,
-+            &overlay(format!("cid:{}", card_ids[0].0 + 1_000_000)),
-+        )?;
-+        let by_card = col.rwkv_historical_review_fingerprint(request())?;
-+        assert_eq!(by_card.history_hash, by_deck.history_hash);
-+
-+        col.set_config(
-+            FSRS_PRESET_OVERLAY_CONFIG_KEY,
-+            &overlay(format!("cid:{}", card_ids[0].0)),
-+        )?;
-+        let moved = col.rwkv_historical_review_fingerprint(request())?;
-+        assert_ne!(moved.history_hash, by_deck.history_hash);
-+
-+        Ok(())
-+    }
-+
-     #[test]
-     fn apply_review_reschedule_does_not_write_revlog() -> Result<()> {
-         let mut col = Collection::new();
-@@ -1877,6 +2137,15 @@ mod test {
-         assert_eq!(included.loaded_cards, 1);
-         assert_eq!(included.rows.len(), 1);
- 
-+        let repeated =
-+            col.rwkv_review_input_rows_for_cards(RwkvReviewInputRowsForCardsRequest {
-+                card_ids: vec![card.id.0, card.id.0],
-+                include_suspended_review: false,
-+                include_disabled_decks: true,
-+                include_new_cards: false,
-+            })?;
-+        assert_eq!(repeated.rows.len(), 1);
-+
-         Ok(())
-     }
- 
 diff --git a/rslib/src/scheduler/rwkv/history.rs b/rslib/src/scheduler/rwkv/history.rs
 index 78e0bad97..7e2b1f5d8 100644
 --- a/rslib/src/scheduler/rwkv/history.rs
@@ -7089,10 +6738,10 @@ index 78e0bad97..7e2b1f5d8 100644
          add_review(&mut col, second.id, 1, 2, RevlogReviewKind::Learning)?;
 diff --git a/rslib/src/scheduler/rwkv/offline.rs b/rslib/src/scheduler/rwkv/offline.rs
 new file mode 100644
-index 000000000..53c75ee7f
+index 000000000..5cc11c07e
 --- /dev/null
 +++ b/rslib/src/scheduler/rwkv/offline.rs
-@@ -0,0 +1,2351 @@
+@@ -0,0 +1,2353 @@
 +// Copyright: Ankitects Pty Ltd and contributors
 +// License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 +
@@ -7659,7 +7308,9 @@ index 000000000..53c75ee7f
 +        current_elapsed_seconds: Some(review.elapsed_seconds),
 +        target_retentions: [None; 4],
 +        enforce_grade_order: true,
-+        show_millis: None,
++        // Session inputs (models since the fork's 2026-12 release): the
++        // desktop's replay shows each answer at its id minus its duration.
++        show_millis: Some(review.show_millis),
 +    }
 +}
 +
@@ -9683,15 +9334,16 @@ index 000000000..14f88d980
 +}
 diff --git a/rslib/src/scheduler/rwkv/offline_engine.rs b/rslib/src/scheduler/rwkv/offline_engine.rs
 new file mode 100644
-index 000000000..19b9525be
+index 000000000..f716bdce9
 --- /dev/null
 +++ b/rslib/src/scheduler/rwkv/offline_engine.rs
-@@ -0,0 +1,636 @@
+@@ -0,0 +1,677 @@
 +// Copyright: Ankitects Pty Ltd and contributors
 +// License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 +
 +use std::fs;
 +use std::io;
++use std::path::Path;
 +use std::path::PathBuf;
 +
 +use crate::rwkv;
@@ -9705,6 +9357,9 @@ index 000000000..19b9525be
 +    Pair {
 +        curve: Box<Engine>,
 +        instant: Box<Engine>,
++        /// The Instant-Only model's weight in the pair's instant prediction
++        /// (the fork's `instant_ensemble_weight`, per model pair).
++        weight: Option<f64>,
 +    },
 +}
 +
@@ -9794,7 +9449,24 @@ index 000000000..19b9525be
 +        .collect()
 +}
 +
-+fn instant_ensemble_weight(curve: &Engine, instant: &Engine) -> Option<f64> {
++/// The model a weights file belongs to, from its folder's name (as bundled:
++/// `<model>/weights.f32.bin`, the desktop's layout).
++fn model_kind(path: &Path) -> Option<rwkv::ModelKind> {
++    let name = path.parent()?.file_name()?.to_str()?;
++    rwkv::ModelKind::parse(name).ok()
++}
++
++/// The fork's weight for the pair's models; for weights in folders it
++/// doesn't name, the six-layer Tiny pair's weight, as before.
++fn instant_ensemble_weight(
++    curve_path: &Path,
++    instant_path: &Path,
++    curve: &Engine,
++    instant: &Engine,
++) -> Option<f64> {
++    if let (Some(curve), Some(instant)) = (model_kind(curve_path), model_kind(instant_path)) {
++        return rwkv::instant_ensemble_weight(curve, instant);
++    }
 +    let six_layer = |engine: &Engine| matches!(engine, Engine::Small(engine) if engine.module_layers() == [1, 2, 1, 1, 1]);
 +    (six_layer(curve) && six_layer(instant)).then_some(rwkv::TINY_INSTANT_ENSEMBLE_WEIGHT)
 +}
@@ -9860,9 +9532,12 @@ index 000000000..19b9525be
 +            )
 +            .map(Box::new)
 +        };
++        let (curve_engine, instant_engine) = (load(curve.clone())?, load(instant.clone())?);
++        let weight = instant_ensemble_weight(&curve, &instant, &curve_engine, &instant_engine);
 +        Ok(Self::Pair {
-+            curve: load(curve)?,
-+            instant: load(instant)?,
++            curve: curve_engine,
++            instant: instant_engine,
++            weight,
 +        })
 +    }
 +
@@ -9870,7 +9545,7 @@ index 000000000..19b9525be
 +        match self {
 +            Self::Big(engine) => engine.cache_state(),
 +            Self::Small(engine) => engine.cache_state(),
-+            Self::Pair { curve, instant } => {
++            Self::Pair { curve, instant, .. } => {
 +                rwkv::paired::join_cache(&curve.cache_state(), &instant.cache_state())
 +            }
 +        }
@@ -9880,7 +9555,7 @@ index 000000000..19b9525be
 +        match self {
 +            Self::Big(engine) => engine.restore_cache_state(bytes),
 +            Self::Small(engine) => engine.restore_cache_state(bytes),
-+            Self::Pair { curve, instant } => {
++            Self::Pair { curve, instant, .. } => {
 +                let (curve_bytes, instant_bytes) = rwkv::paired::split_cache(bytes)?;
 +                curve.restore_cache_state(curve_bytes)?;
 +                instant.restore_cache_state(instant_bytes)
@@ -9892,7 +9567,7 @@ index 000000000..19b9525be
 +        match self {
 +            Self::Big(engine) => engine.reset_warm_up_state(),
 +            Self::Small(engine) => engine.reset_warm_up_state(),
-+            Self::Pair { curve, instant } => {
++            Self::Pair { curve, instant, .. } => {
 +                curve.reset_warm_up_state();
 +                instant.reset_warm_up_state();
 +            }
@@ -9903,7 +9578,7 @@ index 000000000..19b9525be
 +        match self {
 +            Self::Big(engine) => engine.read_warm_up_states(input),
 +            Self::Small(engine) => engine.read_warm_up_states(input),
-+            Self::Pair { curve, instant } => {
++            Self::Pair { curve, instant, .. } => {
 +                curve.read_warm_up_states(input)?;
 +                instant.read_warm_up_states(input)
 +            }
@@ -9914,7 +9589,7 @@ index 000000000..19b9525be
 +        match self {
 +            Self::Big(engine) => Snapshot::Big(engine.state_snapshot()),
 +            Self::Small(engine) => Snapshot::Small(engine.state_snapshot()),
-+            Self::Pair { curve, instant } => {
++            Self::Pair { curve, instant, .. } => {
 +                let (curve, instant) = (curve.state_snapshot(), instant.state_snapshot());
 +                let cache = rwkv::paired::join_cache(curve.cache_state(), instant.cache_state());
 +                Snapshot::Pair(Box::new(curve), Box::new(instant), cache)
@@ -9932,8 +9607,12 @@ index 000000000..19b9525be
 +            Self::Small(engine) => {
 +                engine.warm_up_reviews(small_inputs(reviews), record_predictions)
 +            }
-+            Self::Pair { curve, instant } => {
-+                let weight = instant_ensemble_weight(curve, instant).filter(|_| record_predictions);
++            Self::Pair {
++                curve,
++                instant,
++                weight,
++            } => {
++                let weight = weight.filter(|_| record_predictions);
 +                let curve_reviews = reviews.clone();
 +                let (curve_result, instant_result) = rayon::join(
 +                    || curve.warm_up_reviews(curve_reviews, weight.is_some()),
@@ -10029,8 +9708,12 @@ index 000000000..19b9525be
 +            Self::Small(engine) => {
 +                engine.predict_retrievability_many_from_warm_up(small_inputs(inputs))
 +            }
-+            Self::Pair { curve, instant } => {
-+                let Some(weight) = instant_ensemble_weight(curve, instant) else {
++            Self::Pair {
++                curve,
++                instant,
++                weight,
++            } => {
++                let Some(weight) = *weight else {
 +                    return instant.predict_retrievability_many_from_warm_up(inputs);
 +                };
 +                let curve_inputs = inputs.clone();
@@ -10222,6 +9905,8 @@ index 000000000..19b9525be
 +            ("sm118/weights.f32.bin", "sm113/weights.f32.bin"),
 +            ("sm130th/weights.f32.bin", "sm130io/weights.f32.bin"),
 +            ("RWKV_trained_on_5000_10000.bin", "sm99/weights.f32.bin"),
++            ("sm195th/weights.f32.bin", "sm205sio/weights.f32.bin"),
++            ("sm217tth/weights.f32.bin", "sm217tio/weights.f32.bin"),
 +        ] {
 +            let (reviews, query) = history();
 +            let mut pair = Engine::load_pair(
@@ -10234,12 +9919,19 @@ index 000000000..19b9525be
 +            )
 +            .unwrap();
 +            let (mut curve, mut instant) = (load(two_head), load(instant_model));
-+            let weight = two_head.starts_with("sm130").then_some(0.69);
-+            assert_eq!(
-+                instant_ensemble_weight(&curve, &instant),
-+                weight,
-+                "{two_head}"
-+            );
++            let weight = match two_head {
++                t if t.starts_with("sm130") => Some(0.69),
++                t if t.starts_with("sm217") => Some(0.68),
++                _ => None,
++            };
++            let Engine::Pair {
++                weight: pair_weight,
++                ..
++            } = &pair
++            else {
++                panic!("{two_head}: not a pair");
++            };
++            assert_eq!(*pair_weight, weight, "{two_head}");
 +            let blend = |instant: f32, release: f32| match weight {
 +                Some(weight) => rwkv::ensemble_instant(weight, instant, release),
 +                None => instant,
@@ -12702,6 +12394,186 @@ index 000000000..16aeba900
 +        assert_eq!(response.cost[&90], 5.0);
 +    }
 +}
+diff --git a/rslib/src/scheduler/rwkv/test.rs b/rslib/src/scheduler/rwkv/test.rs
+index ec38c973e..cd3b398d1 100644
+--- a/rslib/src/scheduler/rwkv/test.rs
++++ b/rslib/src/scheduler/rwkv/test.rs
+@@ -11,6 +11,81 @@ use crate::notes::NoteId;
+ use crate::revlog::RevlogEntry;
+ use crate::revlog::RevlogReviewKind;
+ 
++#[test]
++fn stable_preset_ids_match_desktop_blake2b_vectors() {
++    for (id, expected) in [
++        ("addon:test:moved", 334_249_656_965_035_719),
++        (
++            "addon:fsrs-dynamic-preset-selection:日本語",
++            5_066_060_561_763_284_113,
++        ),
++        (
++            "addon:uuid:550e8400-e29b-41d4-a716-446655440000",
++            5_599_663_058_818_127_186,
++        ),
++        ("000123", 123),
++    ] {
++        assert_eq!(rwkv_stable_preset_id_from_string(id), Some(expected));
++    }
++    assert_eq!(rwkv_stable_preset_id_from_string(""), None);
++    assert_eq!(
++        rwkv_stable_preset_id_from_string("9223372036854775808"),
++        None
++    );
++}
++
++#[test]
++fn addon_preset_history_replays_without_a_desktop_lookup_table() -> Result<()> {
++    use crate::scheduler::fsrs::preset::AddonFsrsPreset;
++    use crate::scheduler::fsrs::preset::FsrsPresetOverlay;
++    use crate::scheduler::fsrs::preset::FsrsPresetRule;
++    use crate::scheduler::fsrs::preset::FsrsPresetSimulatorRule;
++    use crate::scheduler::fsrs::preset::FSRS_PRESET_OVERLAY_CONFIG_KEY;
++
++    let mut col = Collection::new();
++    let nt = col.get_notetype_by_name("Basic")?.unwrap();
++    let mut note = nt.new_note();
++    col.add_note(&mut note, DeckId(1))?;
++    let card_id = col.answer_good().card_id;
++    let id = "addon:test:moved";
++    col.set_config(
++        FSRS_PRESET_OVERLAY_CONFIG_KEY,
++        &FsrsPresetOverlay {
++            presets: vec![AddonFsrsPreset {
++                id: id.into(),
++                name: "Moved".into(),
++                desired_retention: 0.9,
++                historical_retention: 0.9,
++                ..Default::default()
++            }],
++            rules: vec![FsrsPresetRule {
++                search: format!("cid:{}", card_id.0),
++                preset_id: id.into(),
++            }],
++            simulator_rules: vec![FsrsPresetSimulatorRule {
++                preset_id: id.into(),
++                ..Default::default()
++            }],
++        },
++    )?;
++
++    for dynamic_preset_replay in [false, true] {
++        let request = |stable_preset_ids| RwkvHistoricalReviewFingerprintRequest {
++            stable_preset_ids,
++            dynamic_preset_replay,
++            ..Default::default()
++        };
++        let mobile = col.rwkv_historical_review_fingerprint(request(HashMap::new()))?;
++        let desktop = col.rwkv_historical_review_fingerprint(request(HashMap::from([(
++            id.into(),
++            334_249_656_965_035_719,
++        )])))?;
++        assert_eq!(mobile.review_count, 1);
++        assert_eq!(mobile.history_hash, desktop.history_hash);
++    }
++    Ok(())
++}
++
+ #[test]
+ fn historical_fingerprint_matches_python_cache_encoding() {
+     let row = RwkvHistoricalReviewRow {
+@@ -202,6 +277,77 @@ fn historical_fingerprint_validates_appended_history_prefix() -> Result<()> {
+     Ok(())
+ }
+ 
++#[test]
++fn historical_fingerprint_agrees_with_the_per_card_preset_lookup() -> Result<()> {
++    use crate::scheduler::fsrs::preset::AddonFsrsPreset;
++    use crate::scheduler::fsrs::preset::FsrsPresetOverlay;
++    use crate::scheduler::fsrs::preset::FsrsPresetRule;
++    use crate::scheduler::fsrs::preset::FSRS_PRESET_OVERLAY_CONFIG_KEY;
++
++    let mut col = Collection::new();
++    let mut card_ids = Vec::new();
++    for index in 0..3 {
++        let mut card = Card::new(NoteId(10 + index), 0, DeckId(1), 0);
++        card.ctype = CardType::Review;
++        col.add_card(&mut card)?;
++        for step in 0..3 {
++            col.storage.add_revlog_entry(
++                &RevlogEntry {
++                    id: RevlogId(card.id.0 + 10_000 + step * 1_000),
++                    cid: card.id,
++                    usn: Usn(0),
++                    button_chosen: 3,
++                    interval: step as i32 + 1,
++                    ease_factor: 2_500,
++                    taken_millis: 1_000,
++                    review_kind: RevlogReviewKind::Learning,
++                    ..Default::default()
++                },
++                false,
++            )?;
++        }
++        card_ids.push(card.id);
++    }
++
++    let request = || RwkvHistoricalReviewFingerprintRequest {
++        stable_preset_ids: HashMap::from([("addon:test:moved".to_string(), 77_000)]),
++        ..Default::default()
++    };
++    let by_deck = col.rwkv_historical_review_fingerprint(request())?;
++    assert_eq!(by_deck.review_count, 9);
++
++    let overlay = |search: String| FsrsPresetOverlay {
++        presets: vec![AddonFsrsPreset {
++            id: "addon:test:moved".into(),
++            name: "Moved".into(),
++            desired_retention: 0.9,
++            historical_retention: 0.9,
++            ..Default::default()
++        }],
++        rules: vec![FsrsPresetRule {
++            search,
++            preset_id: "addon:test:moved".into(),
++        }],
++        simulator_rules: Vec::new(),
++    };
++
++    col.set_config(
++        FSRS_PRESET_OVERLAY_CONFIG_KEY,
++        &overlay(format!("cid:{}", card_ids[0].0 + 1_000_000)),
++    )?;
++    let by_card = col.rwkv_historical_review_fingerprint(request())?;
++    assert_eq!(by_card.history_hash, by_deck.history_hash);
++
++    col.set_config(
++        FSRS_PRESET_OVERLAY_CONFIG_KEY,
++        &overlay(format!("cid:{}", card_ids[0].0)),
++    )?;
++    let moved = col.rwkv_historical_review_fingerprint(request())?;
++    assert_ne!(moved.history_hash, by_deck.history_hash);
++
++    Ok(())
++}
++
+ #[test]
+ fn apply_review_reschedule_does_not_write_revlog() -> Result<()> {
+     let mut col = Collection::new();
+@@ -544,6 +690,15 @@ fn review_input_rows_filter_disabled_decks_before_loading() -> Result<()> {
+     assert_eq!(included.loaded_cards, 1);
+     assert_eq!(included.rows.len(), 1);
+ 
++    let repeated =
++        col.rwkv_review_input_rows_for_cards(RwkvReviewInputRowsForCardsRequest {
++            card_ids: vec![card.id.0, card.id.0],
++            include_suspended_review: false,
++            include_disabled_decks: true,
++            include_new_cards: false,
++        })?;
++    assert_eq!(repeated.rows.len(), 1);
++
+     Ok(())
+ }
+ 
 diff --git a/rslib/src/scheduler/service/answering.rs b/rslib/src/scheduler/service/answering.rs
 index cb8fd7237..a453c1708 100644
 --- a/rslib/src/scheduler/service/answering.rs
@@ -12724,7 +12596,7 @@ index cb8fd7237..a453c1708 100644
      fn from(queued_card: QueuedCard) -> Self {
          Self {
 diff --git a/rslib/src/scheduler/service/mod.rs b/rslib/src/scheduler/service/mod.rs
-index 20f46d1a4..c1104ce51 100644
+index 5d2dec482..9276bf319 100644
 --- a/rslib/src/scheduler/service/mod.rs
 +++ b/rslib/src/scheduler/service/mod.rs
 @@ -335,7 +335,8 @@ impl crate::services::SchedulerService for Collection {
@@ -12755,7 +12627,7 @@ index 20f46d1a4..c1104ce51 100644
      fn rebuild_queued_cards_preserving_current_card(
          &mut self,
          input: cards::CardId,
-@@ -1166,6 +1178,74 @@ impl crate::services::SchedulerService for Collection {
+@@ -1202,6 +1214,74 @@ impl crate::services::SchedulerService for Collection {
          Collection::rwkv_historical_review_inputs(self, input)
      }
  
@@ -12827,10 +12699,10 @@ index 20f46d1a4..c1104ce51 100644
 +        Ok(Collection::rwkv_offline_workload_available(self).into())
 +    }
 +
-     fn rwkv_answer_time_history_features(
+     fn rwkv_historical_review_rows(
          &mut self,
-         input: anki_proto::scheduler::RwkvAnswerTimeHistoryFeaturesRequest,
-@@ -1280,8 +1360,11 @@ fn fsrs_calibration_search_for_config(
+         input: scheduler::RwkvHistoricalReviewRowsRequest,
+@@ -1346,8 +1426,11 @@ fn fsrs_calibration_search_for_config(
      (!deck_ids.is_empty()).then(|| SearchNode::DeckIdsWithoutChildren(deck_ids.join(",")))
  }
  
@@ -12844,7 +12716,7 @@ index 20f46d1a4..c1104ce51 100644
          let (requests, session) = self.with_col(|col| {
              let decks = col.storage.get_all_decks()?;
              let mut requests = Vec::new();
-@@ -1297,7 +1380,7 @@ impl crate::services::BackendSchedulerService for Backend {
+@@ -1363,7 +1446,7 @@ impl crate::services::BackendSchedulerService for Backend {
                          num_of_relearning_steps: config.inner.relearn_steps.len() as u32,
                          include_same_day_reviews: fsrs7_optimize_include_same_day_reviews(&config),
                          fsrs_version: Some(config.inner.fsrs_version),
@@ -12853,7 +12725,7 @@ index 20f46d1a4..c1104ce51 100644
                          enable_scheduling_penalties: Some(fsrs7_enable_scheduling_penalties(
                              &config,
                          )),
-@@ -1315,12 +1398,23 @@ impl crate::services::BackendSchedulerService for Backend {
+@@ -1381,12 +1464,23 @@ impl crate::services::BackendSchedulerService for Backend {
                  );
                  Ok(())
              })?;
@@ -12966,17 +12838,17 @@ index 66736492a..9f20126d2 100644
      }
  
 diff --git a/rslib/src/storage/mod.rs b/rslib/src/storage/mod.rs
-index c9fcc7789..d63c584d7 100644
+index 9319c40b3..415cbc2b9 100644
 --- a/rslib/src/storage/mod.rs
 +++ b/rslib/src/storage/mod.rs
-@@ -24,6 +24,7 @@ pub(crate) use revlog::FsrsReviewRetrievabilitySampleRole;
- pub(crate) use revlog::RwkvHistoricalReviewRow;
+@@ -25,6 +25,7 @@ pub(crate) use revlog::RwkvHistoricalReviewRow;
+ pub(crate) use revlog::RwkvHistoryScope;
  pub(crate) use revlog::RwkvReviewRetrievabilityCacheRow;
  pub(crate) use revlog::RwkvReviewRetrievabilitySampleRole;
 +pub(crate) use revlog::RWKV_HISTORY_RESET_AFTER_SQL;
+ pub(crate) use sqlite::BackupSnapshot;
  pub(crate) use sqlite::ProcessTextFlags;
  pub(crate) use sqlite::SqliteStorage;
- 
 diff --git a/rslib/src/storage/note/mod.rs b/rslib/src/storage/note/mod.rs
 index 4afc2bfcd..0bfb56ac1 100644
 --- a/rslib/src/storage/note/mod.rs
@@ -13009,10 +12881,10 @@ index 4afc2bfcd..0bfb56ac1 100644
          self.db
              .prepare_cached(concat!(
 diff --git a/rslib/src/storage/revlog/mod.rs b/rslib/src/storage/revlog/mod.rs
-index c59da7e86..0cae9a734 100644
+index 99300da5b..d82aa4343 100644
 --- a/rslib/src/storage/revlog/mod.rs
 +++ b/rslib/src/storage/revlog/mod.rs
-@@ -34,7 +34,7 @@ const REVIEW_RETRIEVABILITY_CACHE_WRITE_SAVEPOINT: &str = "review_retrievability
+@@ -36,7 +36,7 @@ const REVIEW_RETRIEVABILITY_CACHE_WRITE_SAVEPOINT: &str = "review_retrievability
  // pages of any large unrelated value next to the missing key, which made 66k
  // cards take 1.8 s with a 200 KB add-on value. The backtick follows `_`, so
  // the range is exactly the key prefix.
@@ -13021,160 +12893,6 @@ index c59da7e86..0cae9a734 100644
      (select case when json_valid(cast(rwkv_resets.val as text)) then
         case when json_type(cast(rwkv_resets.val as text), '$.after') = 'integer'
         then max(json_extract(cast(rwkv_resets.val as text), '$.after'), 0) end end
-@@ -1125,6 +1125,7 @@ mod tests {
-     use tempfile::TempDir;
- 
-     use super::*;
-+    use crate::card::CardType;
-     use crate::collection::Collection;
-     use crate::collection::CollectionBuilder;
- 
-@@ -1965,6 +1966,7 @@ with latest_resets as (
-   where r.ease between 1 and 4
-     and r.type in (0, 1, 2, 3, 4, 5)
-     and not (r.type = 3 and r.factor = 0)
-+    and c.type != 0
-     and r.id > coalesce(resets.reset_id, 0)
-     and r.id > ({RWKV_HISTORY_RESET_AFTER_SQL})
-     {ignored_clause}
-@@ -2049,7 +2051,7 @@ order by e.id, e.cid"
- 
-     #[test]
-     fn rwkv_historical_review_rows_match_window_query() -> Result<()> {
--        let (col, _tempdir, _col_path) = temp_collection("rwkv-historical-rows")?;
-+        let (mut col, _tempdir, _col_path) = temp_collection("rwkv-historical-rows")?;
-         let mut seed = 0x2545_f491_4f6c_dd1d_u64;
-         let mut next = |bound: u64| {
-             seed ^= seed << 13;
-@@ -2057,54 +2059,66 @@ order by e.id, e.cid"
-             seed ^= seed << 17;
-             seed % bound
-         };
--        for card_index in 0..40_i64 {
--            let card_id = 1_000 + card_index;
--            let odid = if card_index % 7 == 0 { 9 } else { 0 };
--            let card_type = if card_index % 2 == 0 { 2 } else { 0 };
--            let data = if card_index % 4 == 0 {
--                r#"{"rwkv_reset_after":13000}"#
--            } else {
--                ""
--            };
--            col.storage.db.execute(
--                "insert into cards (id, nid, did, ord, mod, usn, type, queue, due, ivl,
--                 factor, reps, lapses, left, odue, odid, flags, data)
--                 values (?, ?, ?, 0, 0, 0, ?, 0, 0, 0, 0, 0, 0, 0, 0, ?, 0, ?)",
--                params![
--                    card_id,
--                    card_id / 3,
--                    1 + card_index % 4,
--                    card_type,
--                    odid,
--                    data
--                ],
--            )?;
--        }
-+        let mut card_ids = Vec::new();
-+        col.transact_no_undo(|col| {
-+            for card_index in 0..40_i64 {
-+                let mut card = Card::new(
-+                    NoteId(1_000 + card_index / 3),
-+                    0,
-+                    DeckId(1 + card_index % 4),
-+                    0,
-+                );
-+                card.ctype = if card_index % 2 == 0 {
-+                    CardType::Review
-+                } else {
-+                    CardType::New
-+                };
-+                card.original_deck_id = DeckId(if card_index % 7 == 0 { 9 } else { 0 });
-+                card.rwkv_history_reset_after = (card_index % 4 == 0).then_some(13_000);
-+                col.add_card(&mut card)?;
-+                if card_index % 8 == 0 {
-+                    let mut mirrored = card.clone();
-+                    mirrored.rwkv_history_reset_after = Some(14_000);
-+                    col.mirror_rwkv_history_reset(&mirrored)?;
-+                }
-+                card_ids.push(card.id.0);
-+            }
-+            Ok(())
-+        })?;
-         // Card 5000 has reviews but no card row, so the join drops them.
--        let card_ids = (1_000..1_040).chain([5_000]).collect::<Vec<i64>>();
-+        card_ids.push(5_000);
-         let mut review_ids = Vec::new();
--        for review_index in 0..2_000_i64 {
--            let review_id = 10_000 + review_index * 3 + next(3) as i64;
--            let card_id = card_ids[next(card_ids.len() as u64) as usize];
--            // Bias towards learning rows so cards restart learning often.
--            let kind = [0, 0, 0, 1, 1, 2, 3, 4, 5, 6][next(10) as usize];
--            let ease = next(6) as i64;
--            let factor = if next(5) == 0 { 0 } else { 2_500 };
--            col.storage.db.execute(
--                "insert into revlog (id, cid, usn, ease, ivl, lastIvl, factor, time, type)
--                 values (?, ?, 0, ?, ?, 0, ?, ?, ?)",
--                params![
--                    review_id,
--                    card_id,
--                    ease,
--                    next(40) as i64 - 10,
--                    factor,
--                    next(60_000) as i64,
--                    kind
--                ],
--            )?;
--            review_ids.push(review_id);
--        }
-+        col.transact_no_undo(|col| {
-+            for review_index in 0..2_000_i64 {
-+                let review_id = 10_000 + review_index * 3 + next(3) as i64;
-+                let card_id = card_ids[next(card_ids.len() as u64) as usize];
-+                let kind = [
-+                    RevlogReviewKind::Learning,
-+                    RevlogReviewKind::Learning,
-+                    RevlogReviewKind::Learning,
-+                    RevlogReviewKind::Review,
-+                    RevlogReviewKind::Review,
-+                    RevlogReviewKind::Relearning,
-+                    RevlogReviewKind::Filtered,
-+                    RevlogReviewKind::Manual,
-+                    RevlogReviewKind::Rescheduled,
-+                ][next(9) as usize];
-+                let ease = next(6) as u8;
-+                let factor = if next(5) == 0 { 0 } else { 2_500 };
-+                let id = col.add_revlog_entry_undoable(RevlogEntry {
-+                    id: RevlogId(review_id),
-+                    cid: CardId(card_id),
-+                    button_chosen: ease,
-+                    interval: next(40) as i32 - 10,
-+                    ease_factor: factor,
-+                    taken_millis: next(60_000) as u32,
-+                    review_kind: kind,
-+                    ..Default::default()
-+                })?;
-+                review_ids.push(id.0);
-+            }
-+            Ok(())
-+        })?;
- 
-         let (rows, active) = col.storage.rwkv_historical_review_rows(&[])?;
-         assert!(active.is_empty());
-@@ -2142,11 +2156,12 @@ order by e.id, e.cid"
-         );
- 
-         // The per-card query returns exactly those cards' rows of the full one,
--        // with and without ignored ids (card 5000 has no card row, 1001 is new).
-+        // with and without ignored ids (card 5000 has no card row, index 1 is new).
-         for ignored in [&[][..], &ignored[..]] {
-             let (all_rows, _active) = col.storage.rwkv_historical_review_rows(ignored)?;
--            let subset = [1_000, 1_001, 1_002, 1_004, 1_007, 1_020, 5_000]
--                .map(CardId)
-+            // (cards here have generated ids: index k is card_ids[k])
-+            let subset = [0, 1, 2, 4, 7, 20, 40]
-+                .map(|index| CardId(card_ids[index]))
-                 .to_vec();
-             let expected = all_rows
-                 .into_iter()
 diff --git a/rslib/src/sync/collection/changes.rs b/rslib/src/sync/collection/changes.rs
 index 9d437f5d6..462e3660c 100644
 --- a/rslib/src/sync/collection/changes.rs
@@ -13359,10 +13077,10 @@ index 150eacc94..1aee5c424 100644
 +    .await
 +}
 diff --git a/rslib/src/undo/mod.rs b/rslib/src/undo/mod.rs
-index dba49965b..0d35c3f29 100644
+index 6831d7d5b..0636c2462 100644
 --- a/rslib/src/undo/mod.rs
 +++ b/rslib/src/undo/mod.rs
-@@ -11,6 +11,7 @@ pub use crate::ops::Op;
+@@ -12,6 +12,7 @@ pub use crate::ops::Op;
  use crate::ops::OpChanges;
  use crate::ops::StateChanges;
  use crate::prelude::*;
@@ -13370,7 +13088,7 @@ index dba49965b..0d35c3f29 100644
  
  const UNDO_LIMIT: usize = 30;
  
-@@ -169,6 +170,22 @@ impl UndoManager {
+@@ -172,6 +173,22 @@ impl UndoManager {
  }
  
  impl Collection {
@@ -13393,7 +13111,7 @@ index dba49965b..0d35c3f29 100644
      pub fn can_undo(&self) -> Option<&Op> {
          self.state.undo.can_undo()
      }
-@@ -284,6 +301,27 @@ impl Collection {
+@@ -287,6 +304,27 @@ impl Collection {
          let reverted_to = step.timestamp;
          let changes = step.changes;
          let counter = step.counter;
@@ -13421,7 +13139,7 @@ index dba49965b..0d35c3f29 100644
          self.state.undo.mode = mode;
          let res = self.transact(undone_op.clone(), |col| {
              for change in changes.into_iter().rev() {
-@@ -297,6 +335,11 @@ impl Collection {
+@@ -300,6 +338,11 @@ impl Collection {
              })
          });
          self.state.undo.mode = UndoMode::NormalOp;
