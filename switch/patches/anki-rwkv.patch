@@ -6738,10 +6738,10 @@ index 78e0bad97..7e2b1f5d8 100644
          add_review(&mut col, second.id, 1, 2, RevlogReviewKind::Learning)?;
 diff --git a/rslib/src/scheduler/rwkv/offline.rs b/rslib/src/scheduler/rwkv/offline.rs
 new file mode 100644
-index 000000000..5cc11c07e
+index 000000000..4fbc8228a
 --- /dev/null
 +++ b/rslib/src/scheduler/rwkv/offline.rs
-@@ -0,0 +1,2353 @@
+@@ -0,0 +1,2360 @@
 +// Copyright: Ankitects Pty Ltd and contributors
 +// License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 +
@@ -7328,7 +7328,8 @@ index 000000000..5cc11c07e
 +}
 +
 +fn score_rows(runtime: &mut RwkvOfflineRuntime, rows: &[Row]) -> Result<Vec<ScoredCard>> {
-+    let inputs: Vec<_> = rows.iter().map(query_input).collect();
++    let shown = Some(TimestampMillis::now().0);
++    let inputs: Vec<_> = rows.iter().map(|row| query_input(row, shown)).collect();
 +    let retrievabilities = runtime
 +        .inference
 +        .predict_retrievability_many_from_warm_up(inputs)?;
@@ -7375,7 +7376,11 @@ index 000000000..5cc11c07e
 +    (keep, rescore)
 +}
 +
-+fn query_input(row: &Row) -> ReviewInput {
++/// A card asked about. `show_millis` is when it is shown: now for the
++/// predictions (the desktop's `fill_live_show_times`: the reviewer, queue and
++/// stats scoring, Card Info and forecasts), none for the workload simulation,
++/// whose inputs the desktop leaves without one. Session-input models read it.
++fn query_input(row: &Row, show_millis: Option<i64>) -> ReviewInput {
 +    let target = valid_probability(row.target_retention).unwrap_or(DEFAULT_TARGET_RETENTION);
 +    let card_type = if row.current_state_kind == "filtered" {
 +        4
@@ -7402,7 +7407,7 @@ index 000000000..5cc11c07e
 +        current_elapsed_seconds: row.current_elapsed_seconds.map(i64::from),
 +        target_retentions: [Some(target); 4],
 +        enforce_grade_order: row.enforce_grade_order.unwrap_or(true),
-+        show_millis: None,
++        show_millis,
 +    }
 +}
 +
@@ -7737,7 +7742,8 @@ index 000000000..5cc11c07e
 +                }
 +            })
 +            .collect();
-+        let base: Vec<_> = rows.iter().map(query_input).collect();
++        let shown = Some(TimestampMillis::now().0);
++        let base: Vec<_> = rows.iter().map(|row| query_input(row, shown)).collect();
 +        let mut recall = vec![Vec::with_capacity(offsets.len()); rows.len()];
 +        for &secs in &offsets {
 +            let at = now + secs;
@@ -8046,7 +8052,7 @@ index 000000000..5cc11c07e
 +            else {
 +                return Ok(());
 +            };
-+            let mut input = query_input(&row);
++            let mut input = query_input(&row, Some(TimestampMillis::now().0));
 +            if matches!(current_state, CardState::Filtered(_)) {
 +                input.card_type = Some(4);
 +                let Some(mut card) = col.storage.get_card(card_id)? else {
@@ -8125,9 +8131,10 @@ index 000000000..5cc11c07e
 +                .collect();
 +            let mut found = Vec::with_capacity(rows.len());
 +            for rows in rows.chunks(DEFAULT_REVIEW_BATCH_SIZE as usize) {
++                let shown = Some(TimestampMillis::now().0);
 +                let current = runtime
 +                    .inference
-+                    .curve_current_many(rows.iter().map(query_input).collect())?;
++                    .curve_current_many(rows.iter().map(|row| query_input(row, shown)).collect())?;
 +                for (row, (interval, s90)) in rows.iter().zip(current) {
 +                    if let (Some(interval_days @ 1..), Some(s90), Some(elapsed_days)) = (
 +                        interval,
@@ -8770,12 +8777,12 @@ index 000000000..5cc11c07e
 +            preset_id: "addon:test:moved".into(),
 +            ..Default::default()
 +        };
-+        assert_eq!(query_input(&row).preset_id, Some(334_249_656_965_035_719));
++        assert_eq!(query_input(&row, None).preset_id, Some(334_249_656_965_035_719));
 +        let numeric = Row {
 +            preset_id: "123".into(),
 +            ..Default::default()
 +        };
-+        assert_eq!(query_input(&numeric).preset_id, Some(123));
++        assert_eq!(query_input(&numeric, None).preset_id, Some(123));
 +    }
 +
 +    fn add_review(col: &mut Collection, card_id: CardId, id: i64) {
@@ -10860,7 +10867,7 @@ index 000000000..e88ccc56b
 +}
 diff --git a/rslib/src/scheduler/rwkv/offline_review_kind_tests.rs b/rslib/src/scheduler/rwkv/offline_review_kind_tests.rs
 new file mode 100644
-index 000000000..54afb7323
+index 000000000..76bf4d34e
 --- /dev/null
 +++ b/rslib/src/scheduler/rwkv/offline_review_kind_tests.rs
 @@ -0,0 +1,406 @@
@@ -11089,7 +11096,7 @@ index 000000000..54afb7323
 +        .rows
 +        .pop()
 +        .expect("filtered new card must be scoreable");
-+    let wrong_input = query_input(&row);
++    let wrong_input = query_input(&row, Some(TimestampMillis::now().0));
 +    let mut expected_input = wrong_input.clone();
 +    expected_input.card_type = Some(4);
 +    expected_input.current_elapsed_days = None;
@@ -11137,7 +11144,7 @@ index 000000000..54afb7323
 +        .rows
 +        .pop()
 +        .expect("learning card must be scoreable");
-+    let wrong_input = query_input(&row);
++    let wrong_input = query_input(&row, Some(TimestampMillis::now().0));
 +    assert_ne!(
 +        wrong_input.current_elapsed_seconds,
 +        Some(i64::from(learning.elapsed_secs))
@@ -11549,7 +11556,7 @@ index 000000000..7202371fd
 +}
 diff --git a/rslib/src/scheduler/rwkv/offline_workload.rs b/rslib/src/scheduler/rwkv/offline_workload.rs
 new file mode 100644
-index 000000000..16aeba900
+index 000000000..5d5613cd6
 --- /dev/null
 +++ b/rslib/src/scheduler/rwkv/offline_workload.rs
 @@ -0,0 +1,841 @@
@@ -11962,7 +11969,7 @@ index 000000000..16aeba900
 +fn simulation_rows(rows: Vec<Row>) -> Vec<(Row, ReviewInput)> {
 +    rows.into_iter()
 +        .filter_map(|row| {
-+            let input = query_input(&row);
++            let input = query_input(&row, None);
 +            match input.card_type {
 +                Some(0) => Some((row, input)),
 +                Some(2) if input.current_elapsed_days.is_some() => Some((row, input)),

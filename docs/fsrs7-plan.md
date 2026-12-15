@@ -111,12 +111,10 @@ Next release (fork main after build 124, prepared 2026-12-14 on
   `collection/rwkv_scores.rs`. Our test that the Big curve ignores ahead
   logits is gone: the fork's Big app curve uses them (Big isn't bundled).
 - The new models read six session inputs (SM179) from show times. Our
-  driver gave answered reviews none; now replayed and live answers carry the
-  desktop replay's show time (review id minus duration), queries none (as
-  the desktop). The desktop itself gives a live answer no show time and
-  sets it only when the answer is replayed from its delta file, so after a
-  session its state can differ from a fresh replay; ours always matches a
-  replay.
+  driver gave answers and queries none. As on the desktop (rsbridge
+  `fill_live_show_times`), answers now carry review id minus duration (a
+  live answer: now minus duration) and predictions' queries the current
+  time; the workload simulation's queries none, as the desktop's.
 - A pair's Instant-Only weight is now the fork's `instant_ensemble_weight`
   for the two models (named by their folders): 0.68 for sm217tth + sm217tio.
 - The state file is keyed by the weights, so the new models rebuild it once,
