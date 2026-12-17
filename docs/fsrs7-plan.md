@@ -37,7 +37,7 @@ reference for the parts below that it already solved.
 ## Source
 
 `tools/env.sh` pins the fork: `ANKI_DIR=anki-fsrs7`, `ANKI_REPO`
-(JSchoreels/anki), `ANKI_COMMIT` (the tag `26.11b1+fsrs7.build.124`; on the
+(JSchoreels/anki), `ANKI_COMMIT` (the tag `26.11b1+fsrs7.build.126`; on the
 `fsrs7-next` branch, the fork's main after it, until its next release).
 `tools/fetch_anki.sh` puts it, unmodified, in `source_code/anki-fsrs7` and
 fetches its translations (the fork's own `anki-core-i18n`). `tools/sync.sh`
@@ -102,7 +102,7 @@ Build 124 merge notes:
   console to follow the desktop's settings.
 
 
-Next release (fork main after build 124, prepared 2026-12-14 on
+Next release (fork build 126, prepared from 2026-12-14 on
 `ankinx-next` / `fsrs7-next` before the fork tagged it). The fork released
 build 125 with session-input models (Small sm195th + sm205sio, Tiny sm217tth
 + sm217tio), then withdrew it: an RWKV-Instant user saw nearly the whole deck
@@ -148,9 +148,8 @@ changes below stay: the old models never read show times.
   new backup tests, which checkpoint the WAL (AnkiNX writes its own backups,
   `write_backup` in api.rs). `rwkv_rebuild_matches_regular_replay_at_each_checkpoint`
   needs the fork's default `rwkv-sm40` feature, off in our branch.
-- When the fork tags build 126: on `ankinx-next`, merge the tag (if it moved
-  past 98489228f), regenerate the patch against it, set `ANKI_COMMIT` to the
-  tag, rerun the tests, then console-test both sizes.
+- The fork tagged build 126 (2026-12-17) on 98489228f, the commit already
+  merged and pinned: no further merge, and the patch is unchanged.
 
 In the core (`switch/anki_switch_core/src/rwkv.rs`): after a collection
 opens (and after a full sync), if presets use RWKV (set on the desktop:

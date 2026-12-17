@@ -1,7 +1,7 @@
 # Anki for Nintendo Switch: native port
 
 Anki's Rust backend (`rslib`; on this branch the FSRS-7 fork of Anki
-26.11b1, build 124, with our RWKV patch; see `tools/env.sh`) cross-compiled
+26.11b1, build 126, with our RWKV patch; see `tools/env.sh`) cross-compiled
 for Horizon OS as a C static library, `dist/libanki_switch_core.a`, with
 `dist/anki_switch_core.h`, plus the `anki_switch_core` crate the app talks to
 (a JSON API over Anki's `Collection`). It runs every AnkiNX release on
