@@ -103,7 +103,14 @@ Build 124 merge notes:
 
 
 Next release (fork main after build 124, prepared 2026-12-14 on
-`ankinx-next` / `fsrs7-next` before the fork tagged it):
+`ankinx-next` / `fsrs7-next` before the fork tagged it). The fork released
+build 125 with session-input models (Small sm195th + sm205sio, Tiny sm217tth
++ sm217tio), then withdrew it: an RWKV-Instant user saw nearly the whole deck
+due, the count changing after each restart. Build 126 (fork main 98489228f,
+merged here before its tag) restores build 124's models while the fork
+investigates; the session-input models stay loadable by key only. So the
+edition bundles sm118 + sm113 and sm130th + sm130io again. The driver
+changes below stay: the old models never read show times.
 - Merge conflicts: the fork moved most tests into their own files (our test
   changes were moved with them), rewrote bulk replay (its `run_module` and
   layer plans replace our `ModuleWork`; our state maps' take/put and the
@@ -116,9 +123,20 @@ Next release (fork main after build 124, prepared 2026-12-14 on
   live answer: now minus duration) and predictions' queries the current
   time; the workload simulation's queries none, as the desktop's.
 - A pair's Instant-Only weight is now the fork's `instant_ensemble_weight`
-  for the two models (named by their folders): 0.68 for sm217tth + sm217tio.
-- The state file is keyed by the weights, so the new models rebuild it once,
-  as on the desktop.
+  for the two models (named by their folders): 0.69 for sm130th + sm130io
+  (0.68 for sm217tth + sm217tio).
+- The state file is keyed by the weights, so a model change rebuilds it
+  once, as on the desktop.
+- Build 126 also uses the question's start as the show time of the current
+  card's predictions (77acb51ce) and the answer time minus the capped
+  duration for answers. Ours already did: the console works out the buttons
+  when the question is shown, and answers come from the review log, whose
+  duration the core caps.
+- Parity with the desktop (2026-12-15, `tools/rwkv-parity`,
+  `examples/rwkv_parity.rs`): counts, scores and buttons match. The desktop
+  skips the default minimum of intervening reviews (its reviewer reads the
+  legacy preset, where defaults are stored as 0): JSchoreels/anki#38. Ours
+  follows the setting.
 - Comes with the merge, no AnkiNX change: faster, smaller replays (the
   fork's bulk replay), the RWKV-Instant review-limit increase in Custom
   Study keeping progress toward the minimum, and the congratulations screen
@@ -130,17 +148,16 @@ Next release (fork main after build 124, prepared 2026-12-14 on
   new backup tests, which checkpoint the WAL (AnkiNX writes its own backups,
   `write_backup` in api.rs). `rwkv_rebuild_matches_regular_replay_at_each_checkpoint`
   needs the fork's default `rwkv-sm40` feature, off in our branch.
-- When the fork tags the release: on `ankinx-next`, merge the tag (a few
-  commits at most), regenerate the patch against it, set `ANKI_COMMIT` to the
+- When the fork tags build 126: on `ankinx-next`, merge the tag (if it moved
+  past 98489228f), regenerate the patch against it, set `ANKI_COMMIT` to the
   tag, rerun the tests, then console-test both sizes.
 
 In the core (`switch/anki_switch_core/src/rwkv.rs`): after a collection
 opens (and after a full sync), if presets use RWKV (set on the desktop:
 AnkiNX never turns it on), RWKV starts with the bundled models after checking
-the memory free. Models (`app/resources/rwkv`, the fork's session-input family since its
-release after build 124; build 118's sm118 + sm113 and sm130th + sm130io
-before): Small, the default, sm195th + sm205sio; Tiny sm217tth + sm217tio
-(Deck options › RWKV ›
+the memory free. Models (`app/resources/rwkv`, the desktop's since build
+118, restored in build 126): Small, the default, sm118 + sm113; Tiny
+sm130th + sm130io (Deck options › RWKV ›
 Advanced, kept per console like the desktop's per-profile setting); states
 `compact_lowrank`, the desktop's default. The state file sits next to the
 collection, so a start only replays newer reviews; leftover temporary saves

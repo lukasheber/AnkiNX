@@ -50,11 +50,11 @@ impl ModelSize {
 
     fn models(self) -> (&'static str, &'static str) {
         match self {
-            // the desktop's session-input family (RWKV_SIZE_MODELS, the
-            // fork's release after build 124): new models, so the saved
-            // state (keyed by the weights) is rebuilt once
-            ModelSize::Tiny => ("sm217tth", "sm217tio"),
-            ModelSize::Small => ("sm195th", "sm205sio"),
+            // the desktop's (RWKV_SIZE_MODELS): build 124's models, which
+            // build 126 restored after withdrawing build 125's session-input
+            // family (sm195th + sm205sio, sm217tth + sm217tio)
+            ModelSize::Tiny => ("sm130th", "sm130io"),
+            ModelSize::Small => ("sm118", "sm113"),
         }
     }
 }

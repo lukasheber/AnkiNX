@@ -1531,10 +1531,10 @@ index 0d9815015..593c2f15a 100644
          Ok(counts)
      }
 diff --git a/rslib/src/decks/tree.rs b/rslib/src/decks/tree.rs
-index c505a1f64..37fb5a148 100644
+index e32a05d4c..7026da9a4 100644
 --- a/rslib/src/decks/tree.rs
 +++ b/rslib/src/decks/tree.rs
-@@ -405,6 +405,7 @@ impl Collection {
+@@ -406,6 +406,7 @@ impl Collection {
                      count.interday_learning_limit_exempt = 0;
                  }
              }
@@ -6738,10 +6738,10 @@ index 78e0bad97..7e2b1f5d8 100644
          add_review(&mut col, second.id, 1, 2, RevlogReviewKind::Learning)?;
 diff --git a/rslib/src/scheduler/rwkv/offline.rs b/rslib/src/scheduler/rwkv/offline.rs
 new file mode 100644
-index 000000000..4fbc8228a
+index 000000000..0b0929b52
 --- /dev/null
 +++ b/rslib/src/scheduler/rwkv/offline.rs
-@@ -0,0 +1,2360 @@
+@@ -0,0 +1,2386 @@
 +// Copyright: Ankitects Pty Ltd and contributors
 +// License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 +
@@ -8520,6 +8520,31 @@ index 000000000..4fbc8228a
 +    }
 +}
 +
++/// For comparing the queue with the desktop's: with ANKINX_RWKV_SCORE_DUMP set
++/// to a folder, each installed set of a deck's queue scores is written there
++/// as `<deck id>-<n>.json` (card id: [retrievability, target, intervening]).
++fn dump_scores(deck: &Deck, entries: &HashMap<CardId, RwkvReviewQueueScoreEntry>) {
++    static DUMPS: AtomicU64 = AtomicU64::new(0);
++    let Some(dir) = std::env::var_os("ANKINX_RWKV_SCORE_DUMP") else {
++        return;
++    };
++    let n = DUMPS.fetch_add(1, Ordering::Relaxed);
++    let body: Vec<String> = entries
++        .iter()
++        .map(|(id, entry)| {
++            format!(
++                "\"{}\":[{},{},{}]",
++                id.0,
++                entry.retrievability,
++                entry.target_retention.map_or("null".into(), |t| t.to_string()),
++                entry.intervening_reviews.map_or("null".into(), |i| i.to_string()),
++            )
++        })
++        .collect();
++    let path = Path::new(&dir).join(format!("{}-{n:04}.json", deck.id.0));
++    let _ = std::fs::write(path, format!("{{{}}}", body.join(",")));
++}
++
 +fn calibration_path(state_path: &Path) -> PathBuf {
 +    state_path.with_extension("rwkv-calibration")
 +}
@@ -8680,7 +8705,8 @@ index 000000000..4fbc8228a
 +                    },
 +                )
 +            })
-+            .collect())
++            .collect::<HashMap<_, _>>())
++        .inspect(|entries| dump_scores(deck, entries))
 +    }
 +
 +    fn rwkv_offline_intervening_reviews(&mut self, deck: &Deck) -> Result<HashMap<CardId, u32>> {
