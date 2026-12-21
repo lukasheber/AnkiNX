@@ -3,6 +3,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
+#include <utility>
 
 #include "app.hpp"
 #include "util/keyboard.hpp"
@@ -34,6 +36,39 @@ std::string formatValue(const anki::json& value, bool decimal)
     else
         std::snprintf(buf, sizeof buf, "%lld", (long long)value.get<double>());
     return buf;
+}
+
+// Follow RWKV's load after a model change until it ends, whichever screen is
+// up by then: asking for its status is what ends the CPU boost (and logs that
+// it is ready), and only the deck list asked, so the boost stayed on until
+// one went back there.
+void followRwkvLoad()
+{
+    static bool following = false; // (main thread only)
+    if (std::exchange(following, true))
+        return;
+    static std::function<void()> poll = [] {
+        brls::delay(1000, [] {
+            brls::async([] {
+                bool loading = false;
+                try
+                {
+                    loading = anki::call("rwkv_status").value("state", "") == "loading";
+                }
+                catch (const anki::Error& e)
+                {
+                    brls::Logger::warning("RWKV: status: {}", e.what());
+                }
+                brls::sync([loading] {
+                    if (loading)
+                        poll();
+                    else
+                        following = false;
+                });
+            });
+        });
+    };
+    poll();
 }
 
 // A dialog whose button doesn't close it (borealis' buttons do): it stays
@@ -944,6 +979,8 @@ void DeckOptionsActivity::setRwkvModel(anki::json args)
             error = e.what();
         }
         brls::sync([this, token, error] {
+            if (error.empty())
+                followRwkvLoad();
             if (!*token)
                 return;
             if (!error.empty())
