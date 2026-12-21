@@ -12629,10 +12629,10 @@ index cb8fd7237..a453c1708 100644
      fn from(queued_card: QueuedCard) -> Self {
          Self {
 diff --git a/rslib/src/scheduler/service/mod.rs b/rslib/src/scheduler/service/mod.rs
-index 5d2dec482..9276bf319 100644
+index 3e8038edb..cc7cdd5dc 100644
 --- a/rslib/src/scheduler/service/mod.rs
 +++ b/rslib/src/scheduler/service/mod.rs
-@@ -335,7 +335,8 @@ impl crate::services::SchedulerService for Collection {
+@@ -337,7 +337,8 @@ impl crate::services::SchedulerService for Collection {
          &mut self,
          input: scheduler::CardAnswer,
      ) -> Result<anki_proto::collection::OpChanges> {
@@ -12642,7 +12642,7 @@ index 5d2dec482..9276bf319 100644
      }
  
      fn upgrade_scheduler(&mut self) -> Result<()> {
-@@ -354,6 +355,17 @@ impl crate::services::SchedulerService for Collection {
+@@ -356,6 +357,17 @@ impl crate::services::SchedulerService for Collection {
          .map(Into::into)
      }
  
@@ -12660,7 +12660,7 @@ index 5d2dec482..9276bf319 100644
      fn rebuild_queued_cards_preserving_current_card(
          &mut self,
          input: cards::CardId,
-@@ -1202,6 +1214,74 @@ impl crate::services::SchedulerService for Collection {
+@@ -1204,6 +1216,74 @@ impl crate::services::SchedulerService for Collection {
          Collection::rwkv_historical_review_inputs(self, input)
      }
  
@@ -12735,21 +12735,22 @@ index 5d2dec482..9276bf319 100644
      fn rwkv_historical_review_rows(
          &mut self,
          input: scheduler::RwkvHistoricalReviewRowsRequest,
-@@ -1346,8 +1426,11 @@ fn fsrs_calibration_search_for_config(
-     (!deck_ids.is_empty()).then(|| SearchNode::DeckIdsWithoutChildren(deck_ids.join(",")))
- }
+@@ -1414,10 +1494,11 @@ impl Backend {
+         );
+         Ok((stored as u32, progress))
+     }
+-}
  
 -impl crate::services::BackendSchedulerService for Backend {
 -    fn rebuild_fsrs_review_retrievability_cache(&self) -> Result<generic::UInt32> {
-+impl Backend {
 +    fn rebuild_fsrs_review_retrievability_cache_with(
 +        &self,
 +        include_validation_folds: bool,
 +    ) -> Result<generic::UInt32> {
+         let mut progress = self.new_progress_handler();
          let (requests, session) = self.with_col(|col| {
              let decks = col.storage.get_all_decks()?;
-             let mut requests = Vec::new();
-@@ -1363,7 +1446,7 @@ impl crate::services::BackendSchedulerService for Backend {
+@@ -1434,7 +1515,7 @@ impl crate::services::BackendSchedulerService for Backend {
                          num_of_relearning_steps: config.inner.relearn_steps.len() as u32,
                          include_same_day_reviews: fsrs7_optimize_include_same_day_reviews(&config),
                          fsrs_version: Some(config.inner.fsrs_version),
@@ -12758,17 +12759,7 @@ index 5d2dec482..9276bf319 100644
                          enable_scheduling_penalties: Some(fsrs7_enable_scheduling_penalties(
                              &config,
                          )),
-@@ -1381,12 +1464,23 @@ impl crate::services::BackendSchedulerService for Backend {
-                 );
-                 Ok(())
-             })?;
--            count += self
--                .compute_fsrs_review_retrievability_calibration(request)?
--                .val;
-+            count += crate::services::BackendSchedulerService::compute_fsrs_review_retrievability_calibration(
-+                self, request,
-+            )?
-+            .val;
+@@ -1462,6 +1543,16 @@ impl crate::services::BackendSchedulerService for Backend {
          }
          Ok(generic::UInt32 { val: count })
      }

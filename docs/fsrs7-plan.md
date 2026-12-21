@@ -37,7 +37,7 @@ reference for the parts below that it already solved.
 ## Source
 
 `tools/env.sh` pins the fork: `ANKI_DIR=anki-fsrs7`, `ANKI_REPO`
-(JSchoreels/anki), `ANKI_COMMIT` (the tag `26.11b1+fsrs7.build.126`; on the
+(JSchoreels/anki), `ANKI_COMMIT` (the tag `26.11b1+fsrs7.build.127`; on the
 `fsrs7-next` branch, the fork's main after it, until its next release).
 `tools/fetch_anki.sh` puts it, unmodified, in `source_code/anki-fsrs7` and
 fetches its translations (the fork's own `anki-core-i18n`). `tools/sync.sh`
@@ -102,7 +102,7 @@ Build 124 merge notes:
   console to follow the desktop's settings.
 
 
-Next release (fork build 126, prepared from 2026-12-14 on
+Next release (fork build 127, prepared from 2026-12-14 on
 `ankinx-next` / `fsrs7-next` before the fork tagged it). The fork released
 build 125 with session-input models (Small sm195th + sm205sio, Tiny sm217tth
 + sm217tio), then withdrew it: an RWKV-Instant user saw nearly the whole deck
@@ -150,6 +150,14 @@ changes below stay: the old models never read show times.
   needs the fork's default `rwkv-sm40` feature, off in our branch.
 - The fork tagged build 126 (2026-12-17) on 98489228f, the commit already
   merged and pinned: no further merge, and the patch is unchanged.
+- Build 127 (fd2ec2dba, 2026-12-17) merged 2026-12-21: calibration progress
+  and its fold query, and the desktop's beta updates; nothing the console
+  uses. Our `rebuild_fsrs_review_retrievability_cache_with` (optional
+  validation folds) now reports the fork's per-preset progress.
+- Open in the fork: a deck (with its subdecks) of no more review cards than
+  the minimum of intervening reviews can stay blocked for good in
+  RWKV-Instant (JSchoreels/anki#42). Ours has it too, at the default of 5,
+  which the desktop skips (#38). We wait for the fork's rule.
 
 In the core (`switch/anki_switch_core/src/rwkv.rs`): after a collection
 opens (and after a full sync), if presets use RWKV (set on the desktop:
