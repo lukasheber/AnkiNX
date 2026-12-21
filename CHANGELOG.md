@@ -8,6 +8,21 @@ features are still arriving). The version lives in `VERSION`: the `.nro`
 How to release: update `VERSION` and the crate version, add a section here,
 build, then commit and tag (`git tag v0.2.0`).
 
+## 0.12.11 (2026-12-21)
+
+New scenery for the forest, and study heatmaps that match it.
+
+### Forest
+
+- **New scenery: Chalkboard.** The forest in coloured chalk on a green
+  blackboard, by a sandy bay, from Memory Forest 1.9. Pick it in
+  **Settings › Background**.
+- **The Christmas market stays until December 31**, instead of the 25th.
+- **Heatmap tiles that match the scenery.** The study heatmap has each
+  scenery's own tiles: brushstrokes in Starry night, ice in the
+  Christmas market, chalk in Chalkboard and more. They were plain
+  squares.
+
 ## 0.12.10 (2026-12-13)
 
 AnkiNX now runs on Anki 26.11.

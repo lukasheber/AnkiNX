@@ -198,7 +198,7 @@ dependencies = [
 
 [[package]]
 name = "anki_switch_core"
-version = "0.12.10"
+version = "0.12.11"
 dependencies = [
  "anki",
  "anki_proto",
