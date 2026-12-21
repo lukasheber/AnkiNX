@@ -17,10 +17,10 @@ New scenery for the forest, and study heatmaps that match it.
 - **New scenery: Chalkboard.** The forest in coloured chalk on a green
   blackboard, by a sandy bay, from Memory Forest 1.9. Pick it in
   **Settings › Background**.
-- **The Christmas market stays until December 31**, instead of the 25th.
+- **Frozen river market stays until December 31**, instead of the 25th.
 - **Heatmap tiles that match the scenery.** The study heatmap has each
-  scenery's own tiles: brushstrokes in Starry night, ice in the
-  Christmas market, chalk in Chalkboard and more. They were plain
+  scenery's own tiles: brushstrokes in Starry night, ice in
+  Frozen river market, chalk in Chalkboard and more. They were plain
   squares.
 
 ## 0.12.10 (2026-12-13)
