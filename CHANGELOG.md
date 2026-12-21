@@ -8,6 +8,66 @@ features are still arriving). The version lives in `VERSION`: the `.nro`
 How to release: update `VERSION` and the crate version, add a section here,
 build, then commit and tag (`git tag v0.2.0`).
 
+## 0.13.9-fsrs7 (2026-12-21, experimental)
+
+The FSRS-7 edition catches up with the computer's FSRS-7 build 127, and
+the forest gets new scenery.
+
+### RWKV
+
+- **Follows FSRS-7 build 127.** The models are the same, so nothing has to
+  be rebuilt after the update.
+- **Custom Study keeps your progress.** With RWKV-Instant, raising
+  today's review limit no longer changes how far you are towards the
+  minimum of reviews per day.
+- **Counts that agree.** The screen at the end of a deck and the deck
+  list agree on whether reviews are left.
+- **Less battery after changing the model.** The console goes back to
+  its normal speed as soon as RWKV is ready, even if you stay in the
+  deck options.
+
+### Forest
+
+- **New scenery: Chalkboard.** The forest in coloured chalk on a green
+  blackboard, by a sandy bay, from Memory Forest 1.9. Pick it in
+  **Settings › Background**.
+- **The Christmas market stays until December 31**, instead of the 25th.
+- **Heatmap tiles that match the scenery.** The study heatmap has each
+  scenery's own tiles: brushstrokes in Starry night, ice in the
+  Christmas market, chalk in Chalkboard and more. They were plain
+  squares.
+
+## 0.12.11 (2026-12-21)
+
+New scenery for the forest, and study heatmaps that match it.
+
+### Forest
+
+- **New scenery: Chalkboard.** The forest in coloured chalk on a green
+  blackboard, by a sandy bay, from Memory Forest 1.9. Pick it in
+  **Settings › Background**.
+- **The Christmas market stays until December 31**, instead of the 25th.
+- **Heatmap tiles that match the scenery.** The study heatmap has each
+  scenery's own tiles: brushstrokes in Starry night, ice in the
+  Christmas market, chalk in Chalkboard and more. They were plain
+  squares.
+
+## 0.12.10 (2026-12-13)
+
+AnkiNX now runs on Anki 26.11.
+
+### Anki 26.11
+
+- **Lower memory in full syncs.** Uploading or downloading the whole
+  collection needs less memory, which helps with large collections.
+- **Typed answers ignoring case.** Cards with `{{type:ci:Field}}`
+  compare your answer without regard to upper and lower case, as in
+  Anki.
+- **Numeric field searches.** The browser understands Anki 26.11's
+  searches that compare a field's number, such as `Frequency<500`.
+- **Filtered decks.** Rebuilding a filtered deck works again when FSRS
+  is off.
+
 ## 0.13.8-fsrs7 (2026-12-13, experimental)
 
 The FSRS-7 edition now keeps itself up to date, with only FSRS-7

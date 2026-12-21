@@ -88,7 +88,7 @@ int main(int argc, char** argv)
         presets.push_back(argv[i]);
     if (presets.empty())
         presets = { "golden_lake", "misty_valley", "starry_night", "aurora", "lanterns",
-                    "frozen_market", "pumpkin_patch", "bamboo", "synthwave" };
+                    "frozen_market", "pumpkin_patch", "bamboo", "synthwave", "chalkboard" };
 
     int failed = 0;
     std::printf("%-14s %8s %8s %9s %9s %9s %7s\n", "preset", "load ms", "build ms", "frame avg", "frame max", "busy",
