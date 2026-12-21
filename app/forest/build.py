@@ -46,6 +46,10 @@ def scripts() -> list:
     for kind in catalog.KINDS:
         folder = os.path.join(WEB, kind)
         files += [f"{kind}/{n}" for n in sorted(os.listdir(folder)) if n.endswith(".js")]
+    # the sceneries' own heatmap tiles: the add-on's page loads each when it is drawn in it
+    # (heatmap_look.page_look's `files`); without them the heatmap falls back to plain tiles
+    for look in heatmap_looks().values():
+        files += [f for f in look["files"] if f not in files]
     return files
 
 

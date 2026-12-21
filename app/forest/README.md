@@ -16,7 +16,7 @@ full-screen forest opens it.
 | `switch/anki_switch_core/src/weather.rs` | Its live weather (`weather.py`): MET Norway's forecast for a city found with Photon |
 | `src/shim.js` | The browser the scenes expect: canvases, `Path2D`, `ImageData`, `Intl` in the app's languages, a document that only makes canvases, animation frames the runner drives |
 | `src/runner.js` | The add-on's `AF.mount` without a page: builds a scene at a given size, draws frames, plays the asteroid's strike, and answers the app's questions: what is at a point (`web/hover.js`), the caption and journal (`web/caption.js`), the heatmap and a day's tooltip (`web/calendar/`, through its parts on `AF.cal`), the year's recap's words and heatmap (`web/recap.js`) |
-| `build.py` | Bundles the two with the add-on's `web/` scripts into `resources/forest/forest.js`, with each scenery's heatmap look; lists its sceneries in `resources/forest/presets.json`; writes the page's words in each of the app's languages to `resources/forest/i18n/`; makes the sample forests in `samples/` |
+| `build.py` | Bundles the two with the add-on's `web/` scripts into `resources/forest/forest.js`, with each scenery's heatmap look and tiles (files the add-on's page loads on demand); lists its sceneries in `resources/forest/presets.json`; writes the page's words in each of the app's languages to `resources/forest/i18n/`; makes the sample forests in `samples/` |
 | `reference.py` | Runs the add-on's own Python on a collection and lists every difference from `forest.rs` |
 | `../src/forest/pixel_canvas.cpp` | The canvas: pixel-exact fills, paths, clipping, images and image data, natively |
 | `../src/forest/forest_script.cpp` | QuickJS running the bundle |

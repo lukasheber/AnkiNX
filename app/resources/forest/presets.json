@@ -65,7 +65,7 @@
    ],
    "to": [
     12,
-    25
+    31
    ]
   }
  },
@@ -107,6 +107,16 @@
   "landmark": "none",
   "weather": "clear",
   "time": "dusk",
+  "season": null
+ },
+ {
+  "key": "chalkboard",
+  "label": "Chalkboard",
+  "environment": "chalkboard",
+  "landscape": "bay",
+  "landmark": "none",
+  "weather": "clear",
+  "time": "day",
   "season": null
  }
 ]
