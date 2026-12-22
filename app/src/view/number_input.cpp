@@ -1,5 +1,6 @@
 #include "view/number_input.hpp"
 
+#include <algorithm>
 #include <utility>
 
 #include "util/keyboard.hpp"
@@ -64,7 +65,8 @@ void NumberInput::open(const std::string& title, const NumberSpec& spec, double 
 NumberInput::NumberInput(const std::string& title, const NumberSpec& spec, double value, Callback onDone, Extra extra)
     : brls::Box(brls::Axis::COLUMN)
     , spec(spec)
-    , value(value)
+    // (custom study's last number can be 0, below its limit)
+    , value(std::clamp(value, spec.min, spec.max))
     , onDone(std::move(onDone))
     , title(title)
 {
