@@ -117,6 +117,7 @@
   "options": {
     "title": "牌组选项",
     "preset": "选项预设",
+    "preset_short": "预设",
     "shared": "有 {} 个牌组使用这个预设：更改会应用到所有这些牌组。",
     "preset_menu": "管理预设",
     "preset_saved_to_subdecks": "预设已保存到所有子牌组",

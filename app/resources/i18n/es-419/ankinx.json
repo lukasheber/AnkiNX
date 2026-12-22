@@ -117,6 +117,7 @@
   "options": {
     "title": "Opciones del mazo",
     "preset": "Preajuste de opciones",
+    "preset_short": "Preajuste",
     "shared": "Este preajuste lo usan {} mazos: los cambios se aplican a todos.",
     "preset_menu": "Administrar ajustes",
     "preset_saved_to_subdecks": "Ajuste guardado en todos los submazos",

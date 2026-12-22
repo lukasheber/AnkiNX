@@ -117,6 +117,7 @@
   "options": {
     "title": "Opções do baralho",
     "preset": "Predefinição de opções",
+    "preset_short": "Predefinição",
     "shared": "Esta predefinição é usada por {} baralhos: as mudanças valem para todos eles.",
     "preset_menu": "Gerenciar predefinições",
     "preset_saved_to_subdecks": "Predefinição salva em todos os sub-baralhos",

@@ -117,6 +117,7 @@
   "options": {
     "title": "Deck options",
     "preset": "Options preset",
+    "preset_short": "Preset",
     "shared": "This preset is used by {} decks: changes apply to all of them.",
     "preset_menu": "Manage presets",
     "preset_saved_to_subdecks": "Preset saved to all subdecks",
