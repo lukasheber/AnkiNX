@@ -789,15 +789,6 @@ void DeckOptionsActivity::fillFsrs(const anki::json& options)
     showParams();
 }
 
-// Shown with FSRS on, in a section with rows it hides.
-void DeckOptionsActivity::unusedNote(const std::vector<std::string>& names)
-{
-    std::string joined;
-    for (const std::string& name : names)
-        joined += (joined.empty() ? "" : " · ") + name;
-    fsrsRows.push_back(note(brls::getStr("ankinx/options/fsrs_unused", joined)));
-}
-
 // The presets (the desktop's list: by name, with how many decks use each),
 // the deck's selected, and the shared note.
 void DeckOptionsActivity::showPresets(const anki::json& options)

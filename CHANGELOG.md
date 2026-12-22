@@ -16,8 +16,14 @@ build, then commit and tag (`git tag v0.2.0`).
   study open a small window: left and right change the value, up and down
   change it faster, and it stays within the allowed range. **Y** types it on
   a number pad.
-- **Easier to read deck options.** The options are a narrower column in the
-  middle of the screen, so each value is closer to its name.
+- **Deck options in sections.** The options are grouped in sections on the
+  left, as in Settings, so there is no long list to scroll through. The
+  title shows the deck, and its preset is always visible.
+- **Options that depend on others.** The scheduler comes first, with the
+  settings that change with it right below. New cards and Lapses say which
+  options the scheduler doesn't use.
+- **Readable "Off".** Values that are off are easier to see in the dark
+  theme.
 - **One press, one row.** In the deck options, Settings, profiles and the
   browser, a single press could skip a row partly hidden at the edge of the
   screen. It no longer does.
