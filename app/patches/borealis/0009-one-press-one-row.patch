@@ -1,0 +1,108 @@
+ScrollingFrame: one press moves the focus one row
+
+With natural scrolling, a next row even slightly out of view was not
+focused: the content scrolled for as long as the button was held, some 100
+px for a normal press, and the focus could land on the row after it (deck
+options: Up from "Wait for audio" skipped "Seconds to show answer for").
+Now a row that is close (within half the frame) gets the focus at once, and
+the frame scrolls just enough to show it whole. Far or very tall views are
+still reached by scrolling, so that the text in between can be read.
+
+--- a/library/include/borealis/views/scrolling_frame.hpp
++++ b/library/include/borealis/views/scrolling_frame.hpp
+@@ -121,6 +121,8 @@
+ 
+     ScrollingBehavior behavior = ScrollingBehavior::NATURAL;
+     bool naturalScrollingCanScroll = false;
++    bool revealing                 = false; // scrolling to a view that just got the focus
++    bool revealView(View* view);
+     void naturalScrollingBehaviour();
+     void naturalScrollingButtonProcessing(FocusDirection focusDirection, bool* repeat);
+     View* findTopMostFocusableView();
+--- a/library/lib/views/scrolling_frame.cpp
++++ b/library/lib/views/scrolling_frame.cpp
+@@ -15,10 +15,12 @@
+     limitations under the License.
+ */
+ 
++#include <algorithm>
+ #include <borealis/core/application.hpp>
+ #include <borealis/core/touch/scroll_gesture.hpp>
+ #include <borealis/core/touch/tap_gesture.hpp>
+ #include <borealis/views/scrolling_frame.hpp>
++#include <cmath>
+ 
+ namespace brls
+ {
+@@ -150,9 +152,20 @@
+ 
+ void ScrollingFrame::naturalScrollingBehaviour()
+ {
+-    if (behavior != ScrollingBehavior::NATURAL || Application::getInputType() == InputType::TOUCH)
++    if (behavior != ScrollingBehavior::NATURAL)
+         return;
+ 
++    if (Application::getInputType() == InputType::TOUCH)
++    {
++        revealing = false;
++        return;
++    }
++
++    // The focused view is still on its way in: not a view out of bounds
++    if (revealing && contentOffsetY.isRunning())
++        return;
++    revealing = false;
++
+     if (focused || childFocused)
+     {
+         // If current focus view is outside scrolling bounds,
+@@ -516,8 +529,11 @@
+     {
+         if (newFocus->getFrame().inscribed(this->getFrame()))
+             return newFocus;
+-        else
+-            naturalScrollingCanScroll = true;
++
++        if ((direction == FocusDirection::UP || direction == FocusDirection::DOWN) && revealView(newFocus))
++            return newFocus;
++
++        naturalScrollingCanScroll = true;
+     }
+ 
+     if (currentFocus->getFrame().inscribed(this->getFrame()))
+@@ -526,6 +542,35 @@
+     return this;
+ }
+ 
++// Scroll just enough to show the whole of a view about to get the focus, if
++// it is close. False when it is far or too tall: then the content scrolls
++// while the button is held, so that nothing in between is missed.
++bool ScrollingFrame::revealView(View* view)
++{
++    const float margin = 8; // room for the highlight's border
++
++    Rect area = getFrame();
++    Rect rect = view->getFrame();
++    if (rect.getHeight() + 2 * margin > area.getHeight())
++        return false;
++
++    float delta = 0;
++    if (rect.getMinY() < area.getMinY() + margin)
++        delta = rect.getMinY() - margin - area.getMinY();
++    else if (rect.getMaxY() > area.getMaxY() - margin)
++        delta = rect.getMaxY() + margin - area.getMaxY();
++    if (std::abs(delta) > area.getHeight() / 2)
++        return false;
++
++    float bottomLimit = std::max(0.0f, getContentHeight() - getScrollingAreaHeight());
++    float newScroll   = std::min(std::max(getContentOffsetY() + delta, 0.0f), bottomLimit);
++
++    naturalScrollingCanScroll = false;
++    revealing                 = true;
++    startScrolling(true, newScroll);
++    return true;
++}
++
+ bool ScrollingFrame::updateScrolling(bool animated)
+ {
+     if (!this->contentView)

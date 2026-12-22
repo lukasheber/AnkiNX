@@ -18,6 +18,9 @@ build, then commit and tag (`git tag v0.2.0`).
   a number pad.
 - **Easier to read deck options.** The options are a narrower column in the
   middle of the screen, so each value is closer to its name.
+- **One press, one row.** In the deck options, Settings, profiles and the
+  browser, a single press could skip a row partly hidden at the edge of the
+  screen. It no longer does.
 
 ## 0.12.11 (2026-12-21)
 
