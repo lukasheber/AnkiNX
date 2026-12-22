@@ -20,7 +20,7 @@
 class DeckOptionsActivity : public brls::Activity
 {
   public:
-    explicit DeckOptionsActivity(int64_t deckId);
+    DeckOptionsActivity(int64_t deckId, std::string deckName);
     ~DeckOptionsActivity() override;
 
     brls::View* createContentView() override;
@@ -31,9 +31,16 @@ class DeckOptionsActivity : public brls::Activity
     // in place (never rebuilt: that would delete the focused row).
     void load();
     void fill(const anki::json& options);
+    // The sections (the desktop's; short ones together, and the scheduler
+    // before those that depend on it): on the left, as in
+    // Settings; `section` starts one, and the rows added next are its.
+    void section(const std::string& title);
+    void showSection(int index);
+    bool turnSection(int step);
     void refresh(const anki::json& options);
     // FSRS shows desired retention; SM-2 shows ease and multipliers.
     void showSchedulerRows();
+    void showCustomScheduling();
     // Send `values` (and/or fsrs, custom_scheduling, preset) to the backend,
     // then show what was saved; `done`: shown once the change is saved.
     void apply(anki::json args, std::string done = "");
@@ -62,6 +69,7 @@ class DeckOptionsActivity : public brls::Activity
     std::string label(const std::string& key, const std::string& fallback) const;
     // A description under a row (the desktop's texts, their lines joined).
     brls::Label* note(const std::string& text);
+    void unusedNote(const std::vector<std::string>& names);
 
     // Rows.
     void number(const std::string& title, const std::string& key, bool decimal);
@@ -75,6 +83,7 @@ class DeckOptionsActivity : public brls::Activity
                 const std::vector<std::string>& names);
 
     int64_t deckId;
+    std::string deckName;
     anki::json values;
     bool fsrs = false;
     // Value rows, to refresh in place: key -> (cell, shown with decimals).
@@ -116,7 +125,12 @@ class DeckOptionsActivity : public brls::Activity
     brls::DetailCell* customSchedulingCell = nullptr;
     bool built = false;
     brls::AppletFrame* frame = nullptr;
-    brls::ScrollingFrame* scroller = nullptr;
+    brls::Label* presetLabel = nullptr;
+    brls::Box* panes = nullptr;
+    brls::Sidebar* sidebar = nullptr;
+    std::vector<brls::ScrollingFrame*> sections;
+    int shown = 0;
+    // The rows' column of the section being filled.
     brls::Box* list = nullptr;
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);
 };

@@ -69,6 +69,9 @@ int main(int argc, char* argv[])
         return EXIT_FAILURE;
     }
     brls::Application::createWindow("ankinx/title"_i18n);
+    // Values that are Off: borealis' dark grey (80) hardly shows on the dark
+    // background.
+    brls::Theme::getDarkTheme().addColor("brls/text_disabled", nvgRGB(130, 130, 130));
     settings::applyTheme(); // light or dark from Settings, else the console's
     // A slimmer top bar than borealis' 88 px: more room for cards and lists.
     brls::getStyle().addMetric("brls/applet_frame/header_height", 72.0f);
