@@ -442,7 +442,8 @@ brls::Label* DeckOptionsActivity::subheading(const std::string& text)
     label->setFontSize(17);
     label->setMarginTop(12);
     label->setMarginLeft(16);
-    label->setMarginBottom(4);
+    // (clear of the highlight border of a row right below)
+    label->setMarginBottom(10);
     list->addView(label);
     return label;
 }
