@@ -19,9 +19,11 @@ namespace keyboard
 namespace
 {
 
-void show(SwkbdConfig& config, const std::string& prompt, int maxLength, const Callback& onText)
+// `guide`: shown in the field while it is empty.
+void show(SwkbdConfig& config, const std::string& prompt, const std::string& guide, int maxLength,
+          const Callback& onText)
 {
-    swkbdConfigSetGuideText(&config, prompt.c_str());
+    swkbdConfigSetGuideText(&config, guide.c_str());
     swkbdConfigSetHeaderText(&config, prompt.c_str()); // shown only up to 32 chars
     swkbdConfigSetStringLenMax(&config, maxLength);
     swkbdConfigSetBlurBackground(&config, true);
@@ -42,7 +44,7 @@ void text(const std::string& prompt, const std::string& initial, int maxLength, 
     swkbdConfigMakePresetDefault(&config);
     swkbdConfigSetType(&config, SwkbdType_All);
     swkbdConfigSetInitialText(&config, initial.c_str());
-    show(config, prompt, maxLength, onText);
+    show(config, prompt, prompt, maxLength, onText);
 }
 
 void password(const std::string& prompt, int maxLength, Callback onText)
@@ -51,7 +53,7 @@ void password(const std::string& prompt, int maxLength, Callback onText)
     if (R_FAILED(swkbdCreate(&config, 0)))
         return;
     swkbdConfigMakePresetPassword(&config);
-    show(config, prompt, maxLength, onText);
+    show(config, prompt, prompt, maxLength, onText);
 }
 
 void number(const std::string& prompt, const std::string& current, bool decimal, Callback onText)
@@ -63,7 +65,7 @@ void number(const std::string& prompt, const std::string& current, bool decimal,
     swkbdConfigSetType(&config, SwkbdType_NumPad);
     if (decimal)
         swkbdConfigSetLeftOptionalSymbolKey(&config, ".");
-    show(config, prompt + " (" + current + ")", 10, onText);
+    show(config, prompt, current, 10, onText);
 }
 
 } // namespace keyboard

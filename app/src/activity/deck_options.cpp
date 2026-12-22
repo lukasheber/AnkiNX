@@ -148,7 +148,9 @@ DeckOptionsActivity::~DeckOptionsActivity() { *alive = false; }
 brls::View* DeckOptionsActivity::createContentView()
 {
     list = new brls::Box(brls::Axis::COLUMN);
-    list->setPadding(20, 40, 30, 40);
+    // A centred column, 900 wide, as the deck list and menus are: across the
+    // whole screen, a value is too far from its name to follow.
+    list->setPadding(20, 190, 30, 190);
     scroller = new brls::ScrollingFrame();
     scroller->setContentView(list);
     scroller->setGrow(1.0f);
