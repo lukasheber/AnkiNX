@@ -8,7 +8,7 @@
 
 // A small window to change a number, over the current screen: left and right
 // (or its arrows) by a step, up and down by a bigger one, faster while held,
-// always within the limits it shows. Y types it on the number pad, A saves,
+// always within the limits it shows. Y types it on the number pad, A confirms,
 // B cancels.
 class NumberInput : public brls::Box
 {
