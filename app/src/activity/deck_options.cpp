@@ -7,6 +7,7 @@
 #include "app.hpp"
 #include "util/keyboard.hpp"
 #include "util/sync_flow.hpp"
+#include "view/number_input.hpp"
 
 using namespace brls::literals;
 
@@ -33,6 +34,32 @@ std::string formatValue(const anki::json& value, bool decimal)
     else
         std::snprintf(buf, sizeof buf, "%lld", (long long)value.get<double>());
     return buf;
+}
+
+// Each number's limits (the backend's: set_deck_option in api.rs), and the
+// steps of its window.
+NumberSpec numberSpec(const std::string& key, bool decimal)
+{
+    static const std::map<std::string, NumberSpec> specs = {
+        { "new_per_day", { 0, 9999, 1, 10 } },
+        { "reviews_per_day", { 0, 9999, 10, 50 } },
+        { "graduating_interval_good", { 1, 36500, 1, 5 } },
+        { "graduating_interval_easy", { 1, 36500, 1, 5 } },
+        { "minimum_lapse_interval", { 1, 36500, 1, 5 } },
+        { "leech_threshold", { 1, 9999, 1, 5 } },
+        { "desired_retention", { 0.7, 0.99, 0.01, 0.05, 2 } },
+        { "cap_answer_time_to_secs", { 1, 7200, 5, 30 } },
+        { "seconds_to_show_question", { 0, 9999, 0.5, 5, 2 } },
+        { "seconds_to_show_answer", { 0, 9999, 0.5, 5, 2 } },
+        { "maximum_review_interval", { 1, 36500, 10, 365 } },
+        { "starting_ease", { 1.31, 5, 0.05, 0.5, 2 } },
+        { "easy_bonus", { 1, 5, 0.05, 0.5, 2 } },
+        { "interval_modifier", { 0.5, 2, 0.05, 0.25, 2 } },
+        { "hard_interval", { 0.5, 1.3, 0.05, 0.1, 2 } },
+        { "new_interval", { 0, 1, 0.05, 0.25, 2 } },
+    };
+    auto known = specs.find(key);
+    return known != specs.end() ? known->second : NumberSpec { 0, 9999, 1, 10, decimal ? 2 : 0 };
 }
 
 // A dialog whose button doesn't close it (borealis' buttons do): it stays
@@ -577,17 +604,17 @@ void DeckOptionsActivity::number(const std::string& title, const std::string& ke
     cell->setText(title);
     cell->setDetailText(formatValue(values[key], decimal));
     cell->registerClickAction([this, title, key, decimal](brls::View*) {
-        keyboard::text(title, formatValue(values[key], decimal), 10, [this, key, decimal](const std::string& text) {
-            char* end     = nullptr;
-            double number = std::strtod(text.c_str(), &end);
-            if (text.empty() || *end != 0 || !std::isfinite(number))
-            {
-                brls::Application::notify(t("invalid"));
-                return;
-            }
-            anki::json value = decimal ? anki::json(number) : anki::json((int64_t)std::llround(number));
-            apply({ { "values", { { key, value } } } });
-        });
+        if (!values[key].is_number())
+            return true;
+        double current = values[key].get<double>();
+        NumberInput::open(title, numberSpec(key, decimal), current,
+                          [this, key, decimal, current, token = alive](double number) {
+                              if (!*token || number_value::same(number, current))
+                                  return;
+                              anki::json value =
+                                  decimal ? anki::json(number) : anki::json((int64_t)std::llround(number));
+                              apply({ { "values", { { key, value } } } });
+                          });
         return true;
     });
     details[key] = { cell, decimal };

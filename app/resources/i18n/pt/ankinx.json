@@ -469,6 +469,7 @@
     "zoom_in": "Aumentar zoom"
   },
   "keyboard": {
+    "type": "Digitar",
     "delete": "Apagar",
     "space": "Espaço",
     "done": "Concluído",

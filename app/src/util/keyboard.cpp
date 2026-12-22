@@ -54,6 +54,18 @@ void password(const std::string& prompt, int maxLength, Callback onText)
     show(config, prompt, maxLength, onText);
 }
 
+void number(const std::string& prompt, const std::string& current, bool decimal, Callback onText)
+{
+    SwkbdConfig config;
+    if (R_FAILED(swkbdCreate(&config, 0)))
+        return;
+    swkbdConfigMakePresetDefault(&config);
+    swkbdConfigSetType(&config, SwkbdType_NumPad);
+    if (decimal)
+        swkbdConfigSetLeftOptionalSymbolKey(&config, ".");
+    show(config, prompt + " (" + current + ")", 10, onText);
+}
+
 } // namespace keyboard
 
 #else // desktop preview: borealis' own input dialog
@@ -71,6 +83,11 @@ void password(const std::string& prompt, int maxLength, Callback onText)
 {
     brls::Application::getPlatform()->getImeManager()->openForPassword(
         [onText](std::string s) { onText(s); }, prompt, "", maxLength);
+}
+
+void number(const std::string& prompt, const std::string& current, bool, Callback onText)
+{
+    text(prompt + " (" + current + ")", "", 10, onText);
 }
 
 } // namespace keyboard
