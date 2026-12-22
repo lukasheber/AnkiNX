@@ -498,6 +498,7 @@
     "zoom_in": "拡大"
   },
   "keyboard": {
+    "type": "入力",
     "delete": "削除",
     "space": "スペース",
     "done": "決定",

@@ -18,6 +18,9 @@ using Callback = std::function<void(const std::string&)>;
 
 void text(const std::string& prompt, const std::string& initial, int maxLength, Callback onText);
 void password(const std::string& prompt, int maxLength, Callback onText);
+// The number pad (digits, and a decimal point if `decimal`). It starts empty,
+// with the prompt and the current number shown behind: nothing to delete first.
+void number(const std::string& prompt, const std::string& current, bool decimal, Callback onText);
 
 // Text typed as an answer (type-answer cards, text fields in card
 // templates): the thumb keyboard chosen in Settings > Study (view/

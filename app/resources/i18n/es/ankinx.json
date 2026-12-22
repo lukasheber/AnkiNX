@@ -498,6 +498,7 @@
     "zoom_in": "Acercar"
   },
   "keyboard": {
+    "type": "Escribir",
     "delete": "Borrar",
     "space": "Espacio",
     "done": "Listo",

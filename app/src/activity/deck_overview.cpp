@@ -6,7 +6,7 @@
 #include "activity/stats.hpp"
 #include "anki/api.hpp"
 #include "app.hpp"
-#include "util/keyboard.hpp"
+#include "view/number_input.hpp"
 
 #include <cstdlib>
 #include <functional>
@@ -226,17 +226,15 @@ void DeckOverviewActivity::chooseCram(const anki::json& defaults)
 
 void DeckOverviewActivity::askNumber(const std::string& prompt, int initial, const std::string& kind, anki::json tags)
 {
-    keyboard::text(prompt, std::to_string(initial), 4, [this, kind, tags, token = alive](const std::string& text) {
-        if (!*token)
-            return;
-        char* end = nullptr;
-        long value = std::strtol(text.c_str(), &end, 10);
-        if (text.empty() || *end != 0 || value < 1 || value > 9999)
-        {
-            brls::Application::notify("ankinx/options/invalid"_i18n);
-            return;
-        }
-        runCustomStudy(kind, (int)value, tags);
+    // Days, or cards (new ones come in smaller numbers than reviews).
+    NumberSpec spec { 1, 9999, 10, 50 };
+    if (kind == "forgot" || kind == "ahead" || kind == "preview")
+        spec = { 1, 9999, 1, 7 };
+    else if (kind == "new_limit")
+        spec = { 1, 9999, 1, 10 };
+    NumberInput::open(prompt, spec, initial, [this, kind, tags, token = alive](double value) {
+        if (*token)
+            runCustomStudy(kind, (int)value, tags);
     });
 }
 

@@ -498,6 +498,7 @@
     "zoom_in": "放大"
   },
   "keyboard": {
+    "type": "输入",
     "delete": "删除",
     "space": "空格",
     "done": "完成",

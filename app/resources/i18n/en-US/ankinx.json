@@ -498,6 +498,7 @@
     "zoom_in": "Zoom in"
   },
   "keyboard": {
+    "type": "Type",
     "delete": "Delete",
     "space": "Space",
     "done": "Done",

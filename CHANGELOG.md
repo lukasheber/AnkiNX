@@ -8,6 +8,15 @@ features are still arriving). The version lives in `VERSION`: the `.nro`
 How to release: update `VERSION` and the crate version, add a section here,
 build, then commit and tag (`git tag v0.2.0`).
 
+## Unreleased
+
+### Settings
+
+- **Numbers without the keyboard.** Numbers in the deck options and custom
+  study open a small window: left and right change the value, up and down
+  change it faster, and it stays within the allowed range. **Y** types it on
+  a number pad.
+
 ## 0.13.10-fsrs7 (2026-12-21, experimental)
 
 Fixes for small decks and desired retention with RWKV-Instant.
