@@ -248,6 +248,9 @@ void DeckOptionsActivity::section(const std::string& title)
 {
     list = new brls::Box(brls::Axis::COLUMN);
     list->setPadding(20, SIDE, 30, SIDE);
+    // (known from the start: first shown with none, notes wrapped at every
+    // word, and a short section counted as one to scroll)
+    list->setWidth(1280 - SIDEBAR_W);
     auto* page = new brls::ScrollingFrame();
     page->setContentView(list);
     page->setGrow(1.0f);
