@@ -28,6 +28,11 @@ build, then commit and tag (`git tag v0.2.0`).
 - **Daily limits for one deck or for today.** New cards and maximum reviews
   can be set for the preset, for this deck, or for today only, as in Anki.
   "New cards ignore review limit" and "Limits start from top" are here too.
+- **Which decks a change affects.** Most deck options belong to a preset that
+  several decks can share. The top of the screen now says how many decks a
+  change affects, options for the whole collection say "All decks", and the
+  first change of a shared preset asks whether it is for all its decks or only
+  this one, which then gets its own copy.
 - **Options that depend on others.** The scheduler comes first, with the
   settings that change with it right below. New cards and lapses share a
   Learning section, which says which options the scheduler doesn't use.

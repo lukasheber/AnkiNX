@@ -45,6 +45,10 @@ class DeckOptionsActivity : public brls::Activity
     // Send `values` (and/or fsrs, custom_scheduling, preset) to the backend,
     // then show what was saved; `done`: shown once the change is saved.
     void apply(anki::json args, std::string done = "");
+    // Before the first change of a preset other decks use: for all of them,
+    // or only this deck, with a copy of the preset (`args` as apply's).
+    void askShared(anki::json args, std::string done);
+    void save(std::vector<anki::json> steps, std::string done);
     // The preset selector and its menu (the desktop's Save menu actions).
     void showPresets(const anki::json& options);
     void presetActions();
@@ -71,6 +75,7 @@ class DeckOptionsActivity : public brls::Activity
     std::string label(const std::string& key, const std::string& fallback) const;
     // A description under a row (the desktop's texts, their lines joined).
     brls::Label* note(const std::string& text);
+    std::string allDecks(const std::string& title) const;
     void unusedNote(const std::vector<std::string>& names);
 
     // Rows.
@@ -130,6 +135,7 @@ class DeckOptionsActivity : public brls::Activity
     std::vector<int64_t> presetIds;
     int64_t presetId = 0;
     std::string presetName, removeConfirm;
+    int presetDecks = 1; // how many decks use it
     brls::Label* sharedNote = nullptr;
     // Display Order's choices: key -> (cell, the choices' values).
     anki::json orderChoicesJson;

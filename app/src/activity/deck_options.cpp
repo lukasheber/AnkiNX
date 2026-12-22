@@ -7,6 +7,7 @@
 
 #include "app.hpp"
 #include "util/keyboard.hpp"
+#include "util/settings.hpp"
 #include "util/sync_flow.hpp"
 #include "view/help_window.hpp"
 #include "view/number_input.hpp"
@@ -183,7 +184,6 @@ brls::View* DeckOptionsActivity::createContentView()
     presetLabel->setMaxWidth(520);
     // (on the title's line)
     presetLabel->setMarginTop(brls::Application::getStyle()["brls/applet_frame/header_title_top_offset"]);
-    presetLabel->setTextColor(brls::Application::getTheme()["brls/header/subtitle"]);
     if (auto* header = dynamic_cast<brls::Box*>(frame->getView("brls/applet_frame/header")))
     {
         header->setAlignItems(brls::AlignItems::CENTER);
@@ -371,7 +371,7 @@ void DeckOptionsActivity::fill(const anki::json& options)
     // it alone, as in Anki.
     customScheduling     = options.value("custom_scheduling", false);
     customSchedulingCell = new brls::DetailCell();
-    customSchedulingCell->setText(t("custom_scheduling"));
+    customSchedulingCell->setText(allDecks(t("custom_scheduling")));
     showCustomScheduling();
     customSchedulingCell->registerClickAction([this](brls::View*) {
         if (!customScheduling)
@@ -415,6 +415,9 @@ std::string DeckOptionsActivity::label(const std::string& key, const std::string
                ? labels[key].get<std::string>()
                : fallback;
 }
+
+// An option of the whole collection, as " · This deck" says it for a deck's.
+std::string DeckOptionsActivity::allDecks(const std::string& title) const { return title + " · " + t("all_decks"); }
 
 brls::Label* DeckOptionsActivity::note(const std::string& text)
 {
@@ -462,7 +465,7 @@ void DeckOptionsActivity::fillFsrs(const anki::json& options)
 {
     section(t("scheduler"));
     fsrsCell = new brls::BooleanCell();
-    fsrsCell->init(t("fsrs"), fsrs, [this](bool on) { apply({ { "fsrs", on } }); });
+    fsrsCell->init(allDecks(t("fsrs")), fsrs, [this](bool on) { apply({ { "fsrs", on } }); });
     list->addView(fsrsCell);
     help(t("fsrs"), "fsrs");
     size_t start = list->getChildren().size();
@@ -562,12 +565,16 @@ void DeckOptionsActivity::showPresets(const anki::json& options)
         }
     if (names.empty())
         names.push_back(presetName);
-    presetLabel->setText(t("preset_short") + ": " + names[selected]);
+    // What a change does, where it can be seen from every section.
+    presetDecks = options.value("deck_count", 1);
+    auto theme  = brls::Application::getTheme();
+    presetLabel->setText(presetDecks > 1 ? brls::getStr("ankinx/options/changes_shared", std::to_string(presetDecks))
+                                         : t("preset_short") + ": " + presetName);
+    presetLabel->setTextColor(presetDecks > 1 ? theme["ankinx/notice"] : theme["brls/header/subtitle"]);
     presetCell->setData(names);
     presetCell->setSelection(selected, true);
-    int decks = options.value("deck_count", 1);
-    sharedNote->setText(brls::getStr("ankinx/options/shared", std::to_string(decks)));
-    sharedNote->setVisibility(decks > 1 ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
+    sharedNote->setText(brls::getStr("ankinx/options/shared", std::to_string(presetDecks)));
+    sharedNote->setVisibility(presetDecks > 1 ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
 }
 
 // The desktop's Save menu, for presets: each action saves at once.
@@ -724,8 +731,6 @@ void DeckOptionsActivity::fillWeek()
                 if (days[day].get<double>() == chosen)
                     return;
                 days[day] = chosen;
-                // (existing reviews keep their dates: the desktop warns)
-                easyDaysChanged = true;
                 apply({ { "values", { { "easy_days", days } } } });
             }, (int)std::lround(share * EASY_STEPS));
             brls::Application::pushActivity(new brls::Activity(app::withoutStatus(dropdown)));
@@ -896,7 +901,7 @@ void DeckOptionsActivity::choice(const std::string& title, const std::string& ke
 brls::BooleanCell* DeckOptionsActivity::collectionToggle(const std::string& title, const std::string& arg, bool on)
 {
     auto* cell = new brls::BooleanCell();
-    cell->init(title, on, [this, arg](bool on) { apply({ { arg, on } }); });
+    cell->init(allDecks(title), on, [this, arg](bool on) { apply({ { arg, on } }); });
     collectionToggles[arg] = cell;
     list->addView(cell);
     help(title, arg);
@@ -1100,14 +1105,75 @@ void DeckOptionsActivity::applyOptimized()
 // again (a refused change rebuilds the list, so switches go back too).
 void DeckOptionsActivity::apply(anki::json args, std::string done)
 {
-    args["deck_id"] = deckId;
-    if (reschedule)
-        args["reschedule"] = true;
-    brls::async([this, args, done, token = alive] {
+    if (args.contains("values") && presetDecks > 1)
+    {
+        anki::json known = settings::get("shared_presets");
+        if (!known.is_array() || std::find(known.begin(), known.end(), anki::json(presetId)) == known.end())
+            return askShared(args, done);
+    }
+    save(std::vector<anki::json>(1, args), done);
+}
+
+void DeckOptionsActivity::askShared(anki::json args, std::string done)
+{
+    // (after the menu or window the change came from has closed)
+    brls::sync([this, args, done, token = alive] {
+        if (!*token)
+            return;
+        std::string decks = std::to_string(presetDecks);
+        auto* dialog      = new brls::Dialog(brls::getStr("ankinx/options/shared_ask", decks));
+        dialog->addButton(brls::getStr("ankinx/options/shared_all", decks), [this, args, done, token] {
+            if (!*token)
+                return;
+            // Asked once for each preset.
+            anki::json known = settings::get("shared_presets");
+            if (!known.is_array())
+                known = anki::json::array();
+            known.push_back(presetId);
+            settings::set("shared_presets", known);
+            save(std::vector<anki::json>(1, args), done);
+        });
+        dialog->addButton(t("shared_one"), [this, args, token] {
+            if (!*token)
+                return;
+            size_t parent    = deckName.rfind("::");
+            std::string name = parent == std::string::npos ? deckName : deckName.substr(parent + 2);
+            anki::json own;
+            own["preset"]["clone"] = name.empty() ? presetName : name;
+            std::vector<anki::json> steps(1, own);
+            steps.push_back(args);
+            save(steps, t("shared_own"));
+        });
+        // B: not changed, and the row shows that again.
+        dialog->getAppletFrame()->registerAction("hints/back"_i18n, brls::BUTTON_B, [this, dialog, token](brls::View*) {
+            dialog->close([this, token] {
+                if (*token)
+                    load();
+            });
+            return true;
+        }, false, false, brls::SOUND_BACK);
+        dialog->open();
+    });
+}
+
+// Each of `steps` in turn (until one fails), then what was saved is shown.
+void DeckOptionsActivity::save(std::vector<anki::json> steps, std::string done)
+{
+    for (anki::json& args : steps)
+    {
+        args["deck_id"] = deckId;
+        if (reschedule)
+            args["reschedule"] = true;
+        // (existing reviews keep their dates: the desktop warns)
+        if (args.contains("values") && args["values"].contains("easy_days"))
+            easyDaysChanged = true;
+    }
+    brls::async([this, steps, done, token = alive] {
         std::string error;
         try
         {
-            anki::call("set_deck_options", args);
+            for (const anki::json& args : steps)
+                anki::call("set_deck_options", args);
         }
         catch (const anki::Error& e)
         {
