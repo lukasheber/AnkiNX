@@ -5,20 +5,31 @@ use anki::prelude::I18n;
 use serde_json::json;
 use serde_json::Value;
 
-/// The help texts. Without what only applies to the desktop's screen (the
-/// limits' "This deck" and "Today only" tabs), and without a text for the
-/// options AnkiNX words its own way.
+/// The help texts, without one for the options AnkiNX words its own way.
 pub fn texts(tr: &I18n) -> Value {
     let s = |parts: &[std::borrow::Cow<str>]| {
         let parts: Vec<String> = parts.iter().map(|part| plain(part)).collect();
         parts.join("\n\n")
     };
     let mut all = json!({
-        "new_per_day": s(&[tr.deck_config_new_limit_tooltip(), tr.deck_config_limit_deck_v3()]),
+        "new_per_day": s(&[
+            tr.deck_config_new_limit_tooltip(),
+            tr.deck_config_limit_deck_v3(),
+            tr.deck_config_tab_description(),
+        ]),
+        "new_cards_ignore_review_limit": s(&[
+            tr.deck_config_affects_entire_collection(),
+            tr.deck_config_new_cards_ignore_review_limit_tooltip(),
+        ]),
+        "apply_all_parent_limits": s(&[
+            tr.deck_config_affects_entire_collection(),
+            tr.deck_config_apply_all_parent_limits_tooltip(),
+        ]),
         "reviews_per_day": s(&[
             tr.deck_config_review_limit_tooltip(),
             tr.deck_config_limit_interday_bound_by_reviews(),
             tr.deck_config_limit_deck_v3(),
+            tr.deck_config_tab_description(),
         ]),
         "learn_steps": s(&[tr.deck_config_learning_steps_tooltip()]),
         "graduating_interval_good": s(&[tr.deck_config_graduating_interval_tooltip()]),
@@ -79,6 +90,7 @@ pub fn texts(tr: &I18n) -> Value {
     // The fork's own options.
     let fork = json!({
         "scheduler": s(&[tr.deck_config_rwkv_description(), tr.deck_config_fsrs_description()]),
+        "same_day_reviews_ignore_limit": s(&[tr.deck_config_same_day_reviews_ignore_review_limit_tooltip()]),
         "include_suspended": s(&[tr.deck_config_include_suspended_cards_in_learnable_pool_tooltip()]),
         "suspended_order": s(&[tr.deck_config_suspended_card_order_tooltip()]),
         "new_gather_field": order(tr.deck_config_note_field_tooltip()),

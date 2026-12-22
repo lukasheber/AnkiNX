@@ -1553,15 +1553,22 @@ impl State {
             "fsrs_short_term_with_steps": info.fsrs_short_term_with_steps_enabled,
             "fsrs_skip_learning_queues": info.fsrs_learning_queues_disabled,
             "fsrs_health_check": info.fsrs_health_check,
+            "new_cards_ignore_review_limit": info.new_cards_ignore_review_limit,
+            "apply_all_parent_limits": info.apply_all_parent_limits,
             // This deck's own (not the preset's): the desktop's "Deck only"
             // desired retention, and an RWKV-Instant option.
             "deck": {
                 "desired_retention": limits.desired_retention,
                 "rwkv_respect_subdeck_minimums": limits.rwkv_respect_subdeck_minimums.unwrap_or(false),
                 "subdecks": subdecks,
+                // Its own daily limits, over the preset's.
+                "new_per_day": limits.new,
+                "new_per_day_today": limits.new_today.filter(|_| limits.new_today_active),
+                "reviews_per_day": limits.review,
+                "reviews_per_day_today": limits.review_today.filter(|_| limits.review_today_active),
                 // RWKV-Instant's minimum of reviews: this deck's, and today's.
-                "rwkv_minimum": minimum.deck_override,
-                "rwkv_minimum_today": minimum.today_override.filter(|_| minimum.today_active == Some(true)),
+                "rwkv_minimum_reviews_per_day": minimum.deck_override,
+                "rwkv_minimum_reviews_per_day_today": minimum.today_override.filter(|_| minimum.today_active == Some(true)),
             },
             // This console's (the desktop keeps them per profile, unsynced).
             "rwkv_model": {
@@ -1646,6 +1653,8 @@ impl State {
         let short_term_with_steps = flag("fsrs_short_term_with_steps", info.fsrs_short_term_with_steps_enabled)?;
         let skip_learning_queues = flag("fsrs_skip_learning_queues", info.fsrs_learning_queues_disabled)?;
         let health_check = flag("fsrs_health_check", info.fsrs_health_check)?;
+        let new_cards_ignore_review_limit = flag("new_cards_ignore_review_limit", info.new_cards_ignore_review_limit)?;
+        let apply_all_parent_limits = flag("apply_all_parent_limits", info.apply_all_parent_limits)?;
         // The desktop's "Reschedule cards on change": for this save only.
         let reschedule = flag("reschedule", false)?;
         // Choosing a scheduler turns FSRS on, as the desktop's selectors do.
@@ -1660,6 +1669,8 @@ impl State {
         request.fsrs_learning_queues_disabled = skip_learning_queues;
         request.fsrs_health_check = health_check;
         request.fsrs_reschedule = reschedule;
+        request.new_cards_ignore_review_limit = new_cards_ignore_review_limit;
+        request.apply_all_parent_limits = apply_all_parent_limits;
         if let Some(deck) = args.get("deck").and_then(Value::as_object) {
             set_deck_limits(&mut request.limits, deck)?;
         }
@@ -3275,7 +3286,16 @@ fn set_deck_limits(
 ) -> std::result::Result<(), ApiError> {
     for (key, value) in deck {
         let bad = || ApiError::new("args", format!("invalid value for {key}: {value}"));
+        let limit = || match value {
+            Value::Null => Ok(None),
+            _ => value.as_u64().filter(|&n| n <= 9999).map(|n| Some(n as u32)).ok_or_else(bad),
+        };
         match key.as_str() {
+            // (as the desktop's "This deck" and "Today only" tabs save them)
+            "new_per_day" => limits.new = limit()?,
+            "new_per_day_today" => limits.new_today = limit()?,
+            "reviews_per_day" => limits.review = limit()?,
+            "reviews_per_day_today" => limits.review_today = limit()?,
             "desired_retention" => {
                 limits.desired_retention = match value {
                     Value::Null => None,
@@ -3290,15 +3310,10 @@ fn set_deck_limits(
             "rwkv_apply_respect_subdeck_minimums_to_children" => {
                 limits.rwkv_apply_respect_subdeck_minimums_to_children = value.as_bool().ok_or_else(bad)?
             }
-            // (as the desktop's "This deck" and "Today only" tabs save them; the
-            // other one stays)
-            "rwkv_minimum" | "rwkv_minimum_today" => {
-                let number = match value {
-                    Value::Null => None,
-                    _ => Some(value.as_u64().filter(|&n| n <= 9999).ok_or_else(bad)? as u32),
-                };
+            "rwkv_minimum_reviews_per_day" | "rwkv_minimum_reviews_per_day_today" => {
+                let number = limit()?;
                 let minimum = limits.rwkv_review_minimum.get_or_insert_with(Default::default);
-                if key == "rwkv_minimum" {
+                if key == "rwkv_minimum_reviews_per_day" {
                     minimum.deck_override = number;
                 } else {
                     minimum.today_override = number;
@@ -3363,6 +3378,9 @@ fn preset_labels(tr: &I18n) -> Value {
     let s = |text: std::borrow::Cow<str>| without_bidi_isolates(&text);
     json!({
         "today_only": s(tr.deck_config_today_only()),
+        "new_cards_ignore_review_limit": s(tr.deck_config_new_cards_ignore_review_limit()),
+        "apply_all_parent_limits": s(tr.deck_config_apply_all_parent_limits()),
+        "same_day_reviews_ignore_limit": s(tr.deck_config_same_day_reviews_ignore_review_limit()),
         "add_preset": s(tr.deck_config_add_group()),
         "clone_preset": s(tr.deck_config_clone_group()),
         "rename_preset": s(tr.deck_config_rename_group()),
@@ -3399,6 +3417,7 @@ fn basic_option_values(c: &DeckConfigInner) -> Value {
     json!({
         "new_per_day": c.new_per_day,
         "reviews_per_day": c.reviews_per_day,
+        "same_day_reviews_ignore_limit": c.same_day_reviews_ignore_review_limit,
         // (the fork's: suspended cards fill new-card slots)
         "include_suspended": c.include_suspended_cards_in_learnable_pool,
         "learn_steps": steps_text(&c.learn_steps),
@@ -3525,6 +3544,7 @@ fn set_deck_option(c: &mut DeckConfigInner, key: &str, value: &Value) -> std::re
         "easy_days" => crate::easy_days::set_easy_days(c, value).map_err(|e| ApiError::new("args", e))?,
         "new_per_day" => c.new_per_day = count()?,
         "reviews_per_day" => c.reviews_per_day = count()?,
+        "same_day_reviews_ignore_limit" => c.same_day_reviews_ignore_review_limit = flag()?,
         "learn_steps" => c.learn_steps = steps()?,
         "graduating_interval_good" => c.graduating_interval_good = days()?,
         "graduating_interval_easy" => c.graduating_interval_easy = days()?,

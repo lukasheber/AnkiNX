@@ -182,6 +182,26 @@ fn study_flow() {
     // Presets, as the desktop's selector and Save menu: add, rename, clone,
     // switch, remove (the deck gets the one before it), then all undone.
     assert_eq!(restored["presets"], json!([{ "id": 1, "name": "Default", "use_count": 3, "label": "Default (used by 3 decks)" }]));
+    // The deck's own limits and today's, over the preset's, each on its own;
+    // and the two collection-wide switches of the limits.
+    let limits = |set: Value| {
+        ok("set_deck_options", json!({ "deck_id": verbs, "deck": set }));
+        ok("deck_options", json!({ "deck_id": verbs }))["deck"].clone()
+    };
+    let deck = limits(json!({ "new_per_day": 0, "reviews_per_day_today": 7 }));
+    assert_eq!((&deck["new_per_day"], &deck["new_per_day_today"]), (&json!(0), &Value::Null));
+    assert_eq!((&deck["reviews_per_day"], &deck["reviews_per_day_today"]), (&Value::Null, &json!(7)));
+    let deck = limits(json!({ "new_per_day": null, "reviews_per_day_today": null }));
+    assert!(deck["new_per_day"].is_null() && deck["reviews_per_day_today"].is_null(), "{deck}");
+    // (Anki keeps the last number, for its day only: another save must not
+    // bring it back)
+    assert!(limits(json!({ "new_per_day": null }))["reviews_per_day_today"].is_null());
+    assert_eq!(error_kind("set_deck_options", json!({ "deck_id": verbs, "deck": { "new_per_day": 10_000 } })), "args");
+    assert_eq!(ok("deck_options", json!({ "deck_id": verbs }))["new_cards_ignore_review_limit"], false);
+    ok("set_deck_options", json!({ "deck_id": verbs, "new_cards_ignore_review_limit": true, "apply_all_parent_limits": true }));
+    let options = ok("deck_options", json!({ "deck_id": verbs }));
+    assert_eq!((&options["new_cards_ignore_review_limit"], &options["apply_all_parent_limits"]), (&json!(true), &json!(true)));
+    ok("set_deck_options", json!({ "deck_id": verbs, "new_cards_ignore_review_limit": false, "apply_all_parent_limits": false }));
     let preset = |action: Value| ok("set_deck_options", json!({ "deck_id": verbs, "preset": action }));
     let current = || ok("deck_options", json!({ "deck_id": verbs }));
     preset(json!({ "add": " Mine " }));

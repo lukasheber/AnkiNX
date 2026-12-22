@@ -48,9 +48,6 @@ class DeckOptionsActivity : public brls::Activity
     // RWKV-Instant's rows in Daily Limits (the minimum of reviews and its
     // two options), as the desktop has them since build 118.
     void fillRwkvLimits();
-    // The minimum of reviews of this deck or of today (`key` of the deck's
-    // options): a number, or none (`unset`).
-    brls::DetailCell* minimumRow(const std::string& scope, const std::string& key, const std::string& unset);
     void fillFsrs(const anki::json& options);
     void showCustomScheduling();
     // The preset selector and its menu (the desktop's Save menu actions).
@@ -82,6 +79,12 @@ class DeckOptionsActivity : public brls::Activity
     void unusedNote(const std::vector<std::string>& names);
 
     // Rows.
+    // A daily limit: the preset's, this deck's or today's.
+    void limit(const std::string& title, const std::string& key);
+    std::string limitScope(int scope) const;
+    int limitInUse(const std::string& key);
+    void changeLimit(const std::string& title, const std::string& key, int scope);
+    void showLimits();
     void number(const std::string& title, const std::string& key, bool decimal);
     // Steps such as "1m 10m 1d"; `single`: always one duration.
     void steps(const std::string& title, const std::string& key, bool single = false);
@@ -119,6 +122,8 @@ class DeckOptionsActivity : public brls::Activity
     // Value rows, to refresh in place: key -> (cell, shown with decimals).
     std::map<std::string, std::pair<brls::DetailCell*, bool>> details;
     std::map<std::string, brls::BooleanCell*> toggles;
+    // The daily limits' rows, by key, and the deck's own.
+    std::map<std::string, brls::DetailCell*> limits;
     // Switches shown the other way round (on: the value is false).
     std::set<std::string> inverted;
     std::map<std::string, std::pair<brls::SelectorCell*, std::vector<std::string>>> choices;
@@ -171,9 +176,6 @@ class DeckOptionsActivity : public brls::Activity
     brls::DetailCell* deckRetentionCell = nullptr;
     brls::BooleanCell* respectSubdeckCell = nullptr;
     brls::DetailCell* applySubdecksCell   = nullptr;
-    // RWKV's minimum of reviews for this deck and for today.
-    brls::DetailCell* deckMinimumCell  = nullptr;
-    brls::DetailCell* todayMinimumCell = nullptr;
     // "More RWKV options": a page of the Scheduler section, opened by its row
     // and closed with B.
     brls::ScrollingFrame* morePage = nullptr;

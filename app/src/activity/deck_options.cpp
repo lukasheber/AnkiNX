@@ -369,12 +369,15 @@ void DeckOptionsActivity::fill(const anki::json& options)
     fillScheduler(options);
 
     section(t("daily_limits"));
-    number(t("new_per_day"), "new_per_day", false);
-    number(t("reviews_per_day"), "reviews_per_day", false);
+    limit(t("new_per_day"), "new_per_day");
+    limit(t("reviews_per_day"), "reviews_per_day");
     fillRwkvLimits();
     toggle(label("include_suspended", "Include suspended cards in the learnable pool"), "include_suspended");
     orderChoice("suspended_order");
-
+    toggle(label("same_day_reviews_ignore_limit", "Same-day reviews ignore review limit"), "same_day_reviews_ignore_limit");
+    // (collection-wide, both)
+    for (const char* key : { "new_cards_ignore_review_limit", "apply_all_parent_limits" })
+        collectionToggle(label(key, key), key, options.value(key, false));
 
     // New cards and Lapses on one page: the steps of both, of which few are
     // left with FSRS.
@@ -754,11 +757,7 @@ void DeckOptionsActivity::fillRwkv()
 void DeckOptionsActivity::fillRwkvLimits()
 {
     size_t from = list->getChildren().size();
-    // The preset's, this deck's and today's: the desktop's three tabs.
-    std::string minimum = label("rwkv_minimum_reviews_per_day", "Minimum reviews per day");
-    number(minimum + " · " + label("shared_preset", "Shared preset"), "rwkv_minimum_reviews_per_day", false);
-    deckMinimumCell  = minimumRow(label("deck_only", "Deck only"), "rwkv_minimum", t("deck_retention_preset"));
-    todayMinimumCell = minimumRow(label("today_only", "Today only"), "rwkv_minimum_today", t("today_unset"));
+    limit(label("rwkv_minimum_reviews_per_day", "Minimum reviews per day"), "rwkv_minimum_reviews_per_day");
     toggle(label("rwkv_new_cards_ignore_minimum", "New cards ignore minimum reviews"), "rwkv_new_cards_ignore_minimum");
     respectSubdeckCell = new brls::BooleanCell();
     respectSubdeckCell->init(label("rwkv_respect_subdeck_minimums", "Also honor subdeck minimums"), false, [this](bool on) {
@@ -788,42 +787,6 @@ void DeckOptionsActivity::fillRwkvLimits()
     });
     list->addView(applySubdecksCell);
     collect(from, instantRows);
-}
-
-brls::DetailCell* DeckOptionsActivity::minimumRow(const std::string& scope, const std::string& key,
-                                                  const std::string& unset)
-{
-    std::string title = label("rwkv_minimum_reviews_per_day", "Minimum reviews per day") + " · " + scope;
-    auto* cell        = new brls::DetailCell();
-    cell->setText(title);
-    cell->registerClickAction([this, title, key, unset](brls::View*) {
-        if (!deck.is_object())
-            return true;
-        // Without its own, it starts from the one that counts instead.
-        bool own           = deck[key].is_number();
-        const anki::json& from = own ? deck[key]
-                                 : deck["rwkv_minimum"].is_number() ? deck["rwkv_minimum"]
-                                                                    : values["rwkv_minimum_reviews_per_day"];
-        double current = from.is_number() ? from.get<double>() : 0;
-        auto save      = [this, key, token = alive](anki::json value) {
-            if (*token)
-                apply({ { "deck", { { key, value } } } });
-        };
-        NumberInput::Extra none;
-        if (own)
-            none = { unset, [save] { save(nullptr); } };
-        // (0 is a choice too: no minimum here, whatever the preset has)
-        NumberInput::open(title, numberSpec("rwkv_minimum_reviews_per_day", false), current,
-                          [save, own, current](double number) {
-                              if (!own || !number_value::same(number, current))
-                                  save((int64_t)std::llround(number));
-                          },
-                          none);
-        return true;
-    });
-    list->addView(cell);
-    help(title, "rwkv_minimum_reviews_per_day");
-    return cell;
 }
 
 // The desktop's FSRS section: parameters (optimized on the console), the
@@ -1225,11 +1188,7 @@ void DeckOptionsActivity::showDeckValues()
 {
     std::string own = deckRetentionText();
     deckRetentionCell->setDetailText(own.empty() ? t("deck_retention_preset") : own);
-    auto minimum = [this](const char* key, const std::string& unset) {
-        return deck.is_object() && deck[key].is_number() ? formatValue(deck[key], false) : unset;
-    };
-    deckMinimumCell->setDetailText(minimum("rwkv_minimum", t("deck_retention_preset")));
-    todayMinimumCell->setDetailText(minimum("rwkv_minimum_today", t("today_unset")));
+    showLimits();
     respectSubdeckCell->setOn(deck.is_object() && deck.value("rwkv_respect_subdeck_minimums", false), false);
     if (rwkvModel.is_object())
     {
@@ -1262,6 +1221,87 @@ void DeckOptionsActivity::setRwkvModel(anki::json args)
             load();
         });
     });
+}
+
+// A daily limit: the number that counts now, and whose it is unless the
+// preset's. A lists the three, the desktop's tabs, to change one: today's
+// counts before the deck's, and that before the preset's.
+void DeckOptionsActivity::limit(const std::string& title, const std::string& key)
+{
+    auto* cell = new brls::DetailCell();
+    cell->setText(title);
+    cell->registerClickAction([this, title, key](brls::View*) {
+        if (!deck.is_object())
+            return true;
+        std::vector<std::string> names = {
+            limitScope(0) + ": " + formatValue(values[key], false),
+            limitScope(1) + ": " + (deck[key].is_number() ? formatValue(deck[key], false) : t("deck_retention_preset")),
+            limitScope(2) + ": " + (deck[key + "_today"].is_number() ? formatValue(deck[key + "_today"], false) : t("today_unset")),
+        };
+        auto* dropdown = new brls::Dropdown(title, names, [this, title, key, token = alive](int scope) {
+            // (after the menu has closed: a window opens)
+            brls::sync([this, title, key, scope, token] {
+                if (*token && scope >= 0 && scope < 3)
+                    changeLimit(title, key, scope);
+            });
+        }, limitInUse(key));
+        brls::Application::pushActivity(new brls::Activity(app::withoutStatus(dropdown)));
+        return true;
+    });
+    limits[key] = cell;
+    list->addView(cell);
+    help(title, key);
+}
+
+std::string DeckOptionsActivity::limitScope(int scope) const
+{
+    return scope == 0   ? label("shared_preset", "Preset")
+           : scope == 1 ? label("deck_only", "This deck")
+                        : label("today_only", "Today only");
+}
+
+// 0: the preset's, 1: this deck's, 2: today's.
+int DeckOptionsActivity::limitInUse(const std::string& key)
+{
+    if (!deck.is_object())
+        return 0;
+    return deck[key + "_today"].is_number() ? 2 : deck[key].is_number() ? 1 : 0;
+}
+
+void DeckOptionsActivity::changeLimit(const std::string& title, const std::string& key, int scope)
+{
+    std::string name = scope == 2 ? key + "_today" : key;
+    auto save        = [this, name, scope, token = alive](anki::json value) {
+        if (*token)
+            apply({ { scope == 0 ? "values" : "deck", { { name, value } } } });
+    };
+    // Without its own, it starts from the one that counts instead.
+    bool own               = scope == 0 || deck[name].is_number();
+    const anki::json& from = scope == 0               ? values[key]
+                             : own                    ? deck[name]
+                             : deck[key].is_number()  ? deck[key]
+                                                      : values[key];
+    double current = from.is_number() ? from.get<double>() : 0;
+    NumberInput::Extra none;
+    if (own && scope != 0)
+        none = { t(scope == 1 ? "deck_retention_preset" : "today_unset"), [save] { save(nullptr); } };
+    // (its own is saved even if the same: it stays when the other one changes)
+    NumberInput::open(title + " · " + limitScope(scope), numberSpec(key, false), current,
+                      [save, own, current](double number) {
+                          if (!own || !number_value::same(number, current))
+                              save((int64_t)std::llround(number));
+                      },
+                      none);
+}
+
+void DeckOptionsActivity::showLimits()
+{
+    for (auto& [key, cell] : limits)
+    {
+        int scope              = limitInUse(key);
+        const anki::json& used = scope == 2 ? deck[key + "_today"] : scope == 1 ? deck[key] : values[key];
+        cell->setDetailText(formatValue(used, false) + (scope == 0 ? "" : " · " + limitScope(scope)));
+    }
 }
 
 void DeckOptionsActivity::number(const std::string& title, const std::string& key, bool decimal)
