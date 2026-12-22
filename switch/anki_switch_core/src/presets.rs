@@ -16,13 +16,19 @@ pub fn update_request(
     configs: Vec<DeckConfig>,
     mode: UpdateDeckConfigsMode,
 ) -> UpdateDeckConfigsRequest {
+    // Anki gives the last "Today only" limits even when their day is over, and
+    // takes any it is sent as today's: without the old ones, as the desktop
+    // (saving any option brought them back).
+    let mut limits = info.current_deck.clone().unwrap_or_default().limits.unwrap_or_default();
+    limits.new_today = limits.new_today.filter(|_| limits.new_today_active);
+    limits.review_today = limits.review_today.filter(|_| limits.review_today_active);
     UpdateDeckConfigsRequest {
         target_deck_id,
         configs,
         removed_config_ids: vec![],
         mode,
         card_state_customizer: info.card_state_customizer.clone(),
-        limits: info.current_deck.clone().unwrap_or_default().limits.unwrap_or_default(),
+        limits,
         new_cards_ignore_review_limit: info.new_cards_ignore_review_limit,
         apply_all_parent_limits: info.apply_all_parent_limits,
         fsrs: info.fsrs,
@@ -129,4 +135,36 @@ pub fn action_request(
     let mut request = update_request(info, target_deck_id, vec![config.into()], mode);
     request.removed_config_ids = removed.into_iter().map(DeckConfigId).collect();
     Ok(request)
+}
+
+#[cfg(test)]
+mod tests {
+    use anki_proto::deck_config::deck_configs_for_update::current_deck::Limits;
+    use anki_proto::deck_config::deck_configs_for_update::CurrentDeck;
+
+    use super::*;
+
+    /// The "Today only" limits an update sends, for a deck that has 5 new
+    /// cards and 6 reviews.
+    fn sent(new_today_active: bool, review_today_active: bool) -> (Option<u32>, Option<u32>) {
+        let limits = Limits {
+            new_today: Some(5),
+            new_today_active,
+            review_today: Some(6),
+            review_today_active,
+            ..Default::default()
+        };
+        let current_deck = Some(CurrentDeck { limits: Some(limits), ..Default::default() });
+        let info = DeckConfigsForUpdate { current_deck, ..Default::default() };
+        let request = update_request(&info, DeckId(1), vec![], UpdateDeckConfigsMode::Normal);
+        let limits: Limits = request.limits;
+        (limits.new_today, limits.review_today)
+    }
+
+    #[test]
+    fn past_today_only_limits_stay_off() {
+        assert_eq!(sent(true, false), (Some(5), None));
+        assert_eq!(sent(false, true), (None, Some(6)));
+        assert_eq!(sent(false, false), (None, None));
+    }
 }

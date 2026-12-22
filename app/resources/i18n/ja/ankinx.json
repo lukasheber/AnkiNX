@@ -124,6 +124,8 @@
     "daily_limits": "1日の上限",
     "new_per_day": "新規カード/日",
     "reviews_per_day": "最大復習数/日",
+    "deck_retention_preset": "プリセットと同じ",
+    "today_unset": "未設定",
     "new_cards": "新規カード",
     "learning": "新規と失念",
     "learn_steps": "学習ステップ",

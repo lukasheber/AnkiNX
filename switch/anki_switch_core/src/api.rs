@@ -1412,6 +1412,7 @@ impl State {
         merge(&mut labels, preset_labels(&tr));
         merge(&mut labels, fsrs_labels(&tr));
         let fsrs_params = anki::deckconfig::DeckConfig::from(config.clone()).fsrs_params().len();
+        let limits = info.current_deck.as_ref().and_then(|d| d.limits.clone()).unwrap_or_default();
         Ok(json!({
             "preset": config.name,
             "preset_id": config.id,
@@ -1425,6 +1426,15 @@ impl State {
             "fsrs_params": fsrs_params,
             // Collection-wide, like FSRS itself.
             "fsrs_health_check": info.fsrs_health_check,
+            "new_cards_ignore_review_limit": info.new_cards_ignore_review_limit,
+            "apply_all_parent_limits": info.apply_all_parent_limits,
+            // This deck's own limits, over the preset's.
+            "deck": {
+                "new_per_day": limits.new,
+                "new_per_day_today": limits.new_today.filter(|_| limits.new_today_active),
+                "reviews_per_day": limits.review,
+                "reviews_per_day_today": limits.review_today.filter(|_| limits.review_today_active),
+            },
             // The optimizer's search when the preset has none of its own.
             "default_param_search": crate::optimize::preset_search(&config.name),
             // Display order's choices (values and the desktop's words).
@@ -1496,6 +1506,8 @@ impl State {
             Some(value) => value.as_bool().ok_or_else(|| ApiError::new("args", format!("{key} is not a boolean"))),
         };
         let health_check = flag("fsrs_health_check", info.fsrs_health_check)?;
+        let new_cards_ignore_review_limit = flag("new_cards_ignore_review_limit", info.new_cards_ignore_review_limit)?;
+        let apply_all_parent_limits = flag("apply_all_parent_limits", info.apply_all_parent_limits)?;
         // The desktop's "Reschedule cards on change": for this save only.
         let reschedule = flag("reschedule", false)?;
         let mut request = crate::presets::update_request(&info, did, vec![config], UpdateDeckConfigsMode::Normal);
@@ -1503,6 +1515,11 @@ impl State {
         request.card_state_customizer = card_state_customizer;
         request.fsrs_health_check = health_check;
         request.fsrs_reschedule = reschedule;
+        request.new_cards_ignore_review_limit = new_cards_ignore_review_limit;
+        request.apply_all_parent_limits = apply_all_parent_limits;
+        if let Some(deck) = args.get("deck").and_then(Value::as_object) {
+            set_deck_limits(&mut request.limits, deck)?;
+        }
         col.update_deck_configs(request).map_err(err)?;
         Ok(json!({}))
     }
@@ -2908,6 +2925,33 @@ fn preset_action(preset: &Value) -> std::result::Result<crate::presets::PresetAc
     })
 }
 
+/// The deck's own limits (`set_deck_options`' `deck`), as the desktop's "This
+/// deck" and "Today only" tabs; null: none.
+fn set_deck_limits(
+    limits: &mut anki_proto::deck_config::deck_configs_for_update::current_deck::Limits,
+    deck: &serde_json::Map<String, Value>,
+) -> std::result::Result<(), ApiError> {
+    for (key, value) in deck {
+        let limit = match value {
+            Value::Null => None,
+            _ => Some(
+                value
+                    .as_u64()
+                    .filter(|&n| n <= 9999)
+                    .ok_or_else(|| ApiError::new("args", format!("invalid value for {key}: {value}")))? as u32,
+            ),
+        };
+        match key.as_str() {
+            "new_per_day" => limits.new = limit,
+            "new_per_day_today" => limits.new_today = limit,
+            "reviews_per_day" => limits.review = limit,
+            "reviews_per_day_today" => limits.review_today = limit,
+            _ => return Err(ApiError::new("args", format!("unknown deck option {key}"))),
+        }
+    }
+    Ok(())
+}
+
 /// The FSRS section's wording, as the desktop's.
 fn fsrs_labels(tr: &I18n) -> Value {
     let s = |text: std::borrow::Cow<str>| without_bidi_isolates(&text);
@@ -2924,6 +2968,11 @@ fn fsrs_labels(tr: &I18n) -> Value {
 fn preset_labels(tr: &I18n) -> Value {
     let s = |text: std::borrow::Cow<str>| without_bidi_isolates(&text);
     json!({
+        "shared_preset": s(tr.deck_config_shared_preset()),
+        "deck_only": s(tr.deck_config_deck_only()),
+        "today_only": s(tr.deck_config_today_only()),
+        "new_cards_ignore_review_limit": s(tr.deck_config_new_cards_ignore_review_limit()),
+        "apply_all_parent_limits": s(tr.deck_config_apply_all_parent_limits()),
         "add_preset": s(tr.deck_config_add_group()),
         "clone_preset": s(tr.deck_config_clone_group()),
         "rename_preset": s(tr.deck_config_rename_group()),

@@ -74,6 +74,12 @@ class DeckOptionsActivity : public brls::Activity
     void unusedNote(const std::vector<std::string>& names);
 
     // Rows.
+    // A daily limit: the preset's, this deck's or today's.
+    void limit(const std::string& title, const std::string& key);
+    std::string limitScope(int scope) const;
+    int limitInUse(const std::string& key);
+    void changeLimit(const std::string& title, const std::string& key, int scope);
+    void showLimits();
     void number(const std::string& title, const std::string& key, bool decimal);
     void steps(const std::string& title, const std::string& key);
     // `helpKey`: its help's, if not `key`.
@@ -82,6 +88,8 @@ class DeckOptionsActivity : public brls::Activity
     void help(const std::string& title, const std::string& key);
     // A search (empty: the backend's default, shown instead).
     void search(const std::string& title, const std::string& key);
+    // A collection-wide switch sent as `arg` (not one of the preset's values).
+    brls::BooleanCell* collectionToggle(const std::string& title, const std::string& arg, bool on);
     void showSearch();
     // A choice among `options` (backend values), shown as `names`.
     void choice(const std::string& title, const std::string& key, const std::vector<std::string>& options,
@@ -94,6 +102,11 @@ class DeckOptionsActivity : public brls::Activity
     // Value rows, to refresh in place: key -> (cell, shown with decimals).
     std::map<std::string, std::pair<brls::DetailCell*, bool>> details;
     std::map<std::string, brls::BooleanCell*> toggles;
+    // The collection-wide switches (arg -> cell).
+    std::map<std::string, brls::BooleanCell*> collectionToggles;
+    // The daily limits' rows, by key, and the deck's own.
+    std::map<std::string, brls::DetailCell*> limits;
+    anki::json deck;
     // Switches shown the other way round (on: the value is false).
     std::set<std::string> inverted;
     std::map<std::string, std::pair<brls::SelectorCell*, std::vector<std::string>>> choices;
@@ -104,7 +117,6 @@ class DeckOptionsActivity : public brls::Activity
     brls::DetailCell* paramsCell  = nullptr;
     brls::DetailCell* searchCell  = nullptr;
     std::string defaultParamSearch;
-    brls::BooleanCell* healthCheckCell = nullptr;
     // The desktop's "Reschedule cards on change": for the changes made here
     // while it is on, not kept.
     bool reschedule                = false;

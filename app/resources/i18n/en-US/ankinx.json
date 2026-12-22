@@ -124,6 +124,8 @@
     "daily_limits": "Daily limits",
     "new_per_day": "New cards/day",
     "reviews_per_day": "Maximum reviews/day",
+    "deck_retention_preset": "Same as preset",
+    "today_unset": "Not set",
     "new_cards": "New cards",
     "learning": "Learning",
     "learn_steps": "Learning steps",

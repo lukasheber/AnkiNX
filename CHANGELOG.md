@@ -25,6 +25,9 @@ build, then commit and tag (`git tag v0.2.0`).
   right, change it with up and down, and add or remove steps with **+** and
   **X**.
 - **The week at a glance.** Easy Days shows the seven days side by side.
+- **Daily limits for one deck or for today.** New cards and maximum reviews
+  can be set for the preset, for this deck, or for today only, as in Anki.
+  "New cards ignore review limit" and "Limits start from top" are here too.
 - **Options that depend on others.** The scheduler comes first, with the
   settings that change with it right below. New cards and lapses share a
   Learning section, which says which options the scheduler doesn't use.
@@ -35,6 +38,8 @@ build, then commit and tag (`git tag v0.2.0`).
   not at the other side of the screen.
 - **Readable "Off".** Values that are off are easier to see in the dark
   theme.
+- **Old "Today only" limits stay off.** Changing a deck option could bring
+  back a limit set for an earlier day, for example in Anki desktop.
 - **One press, one row.** In the deck options, Settings, profiles and the
   browser, a single press could skip a row partly hidden at the edge of the
   screen. It no longer does.

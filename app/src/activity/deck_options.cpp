@@ -266,6 +266,7 @@ void DeckOptionsActivity::fill(const anki::json& options)
 {
     values           = options["values"];
     fsrs             = options.value("fsrs", false);
+    deck             = options["deck"];
     labels           = options["labels"];
     helps            = options["help"];
     helps["autoplay"] = t("autoplay_help"); // (worded the other way round here)
@@ -303,8 +304,12 @@ void DeckOptionsActivity::fill(const anki::json& options)
     fillFsrs(options);
 
     section(t("daily_limits"));
-    number(t("new_per_day"), "new_per_day", false);
-    number(t("reviews_per_day"), "reviews_per_day", false);
+    limit(t("new_per_day"), "new_per_day");
+    limit(t("reviews_per_day"), "reviews_per_day");
+    // (collection-wide, both)
+    for (const char* key : { "new_cards_ignore_review_limit", "apply_all_parent_limits" })
+        collectionToggle(label(key, key), key, options.value(key, false));
+    showLimits();
 
     // New cards and Lapses on one page: the steps of both, of which few are
     // left with FSRS.
@@ -499,11 +504,8 @@ void DeckOptionsActivity::fillFsrs(const anki::json& options)
     // Shown while Reschedule is on (not one of the rows FSRS shows).
     rescheduleWarning = note(label("reschedule_warning", ""));
     rescheduleWarning->setVisibility(brls::Visibility::GONE);
-    healthCheckCell = new brls::BooleanCell();
-    healthCheckCell->init(label("health_check", t("health_check")), options.value("fsrs_health_check", false),
-                          [this](bool on) { apply({ { "fsrs_health_check", on } }); });
-    list->addView(healthCheckCell);
-    help(label("health_check", t("health_check")), "fsrs_health_check");
+    collectionToggle(label("health_check", t("health_check")), "fsrs_health_check",
+                     options.value("fsrs_health_check", false));
     auto* optimizeCell = new brls::DetailCell();
     optimizeCell->setText(label("optimize", t("optimize")));
     optimizeCell->registerClickAction([this](brls::View*) {
@@ -751,6 +753,87 @@ void DeckOptionsActivity::showEasyDays()
     easyDaysChangeNote->setVisibility(easyDaysChanged && !(fsrs && reschedule) ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
 }
 
+// A daily limit: the number that counts now, and whose it is unless the
+// preset's. A lists the three, the desktop's tabs, to change one: today's
+// counts before the deck's, and that before the preset's.
+void DeckOptionsActivity::limit(const std::string& title, const std::string& key)
+{
+    auto* cell = new brls::DetailCell();
+    cell->setText(title);
+    cell->registerClickAction([this, title, key](brls::View*) {
+        if (!deck.is_object())
+            return true;
+        std::vector<std::string> names = {
+            limitScope(0) + ": " + formatValue(values[key], false),
+            limitScope(1) + ": " + (deck[key].is_number() ? formatValue(deck[key], false) : t("deck_retention_preset")),
+            limitScope(2) + ": " + (deck[key + "_today"].is_number() ? formatValue(deck[key + "_today"], false) : t("today_unset")),
+        };
+        auto* dropdown = new brls::Dropdown(title, names, [this, title, key, token = alive](int scope) {
+            // (after the menu has closed: a window opens)
+            brls::sync([this, title, key, scope, token] {
+                if (*token && scope >= 0 && scope < 3)
+                    changeLimit(title, key, scope);
+            });
+        }, limitInUse(key));
+        brls::Application::pushActivity(new brls::Activity(app::withoutStatus(dropdown)));
+        return true;
+    });
+    limits[key] = cell;
+    list->addView(cell);
+    help(title, key);
+}
+
+std::string DeckOptionsActivity::limitScope(int scope) const
+{
+    return scope == 0   ? label("shared_preset", "Preset")
+           : scope == 1 ? label("deck_only", "This deck")
+                        : label("today_only", "Today only");
+}
+
+// 0: the preset's, 1: this deck's, 2: today's.
+int DeckOptionsActivity::limitInUse(const std::string& key)
+{
+    if (!deck.is_object())
+        return 0;
+    return deck[key + "_today"].is_number() ? 2 : deck[key].is_number() ? 1 : 0;
+}
+
+void DeckOptionsActivity::changeLimit(const std::string& title, const std::string& key, int scope)
+{
+    std::string name = scope == 2 ? key + "_today" : key;
+    auto save        = [this, name, scope, token = alive](anki::json value) {
+        if (*token)
+            apply({ { scope == 0 ? "values" : "deck", { { name, value } } } });
+    };
+    // Without its own, it starts from the one that counts instead.
+    bool own               = scope == 0 || deck[name].is_number();
+    const anki::json& from = scope == 0               ? values[key]
+                             : own                    ? deck[name]
+                             : deck[key].is_number()  ? deck[key]
+                                                      : values[key];
+    double current = from.is_number() ? from.get<double>() : 0;
+    NumberInput::Extra none;
+    if (own && scope != 0)
+        none = { t(scope == 1 ? "deck_retention_preset" : "today_unset"), [save] { save(nullptr); } };
+    // (its own is saved even if the same: it stays when the other one changes)
+    NumberInput::open(title + " · " + limitScope(scope), numberSpec(key, false), current,
+                      [save, own, current](double number) {
+                          if (!own || !number_value::same(number, current))
+                              save((int64_t)std::llround(number));
+                      },
+                      none);
+}
+
+void DeckOptionsActivity::showLimits()
+{
+    for (auto& [key, cell] : limits)
+    {
+        int scope              = limitInUse(key);
+        const anki::json& used = scope == 2 ? deck[key + "_today"] : scope == 1 ? deck[key] : values[key];
+        cell->setDetailText(formatValue(used, false) + (scope == 0 ? "" : " · " + limitScope(scope)));
+    }
+}
+
 void DeckOptionsActivity::number(const std::string& title, const std::string& key, bool decimal)
 {
     auto* cell = new brls::DetailCell();
@@ -808,6 +891,16 @@ void DeckOptionsActivity::choice(const std::string& title, const std::string& ke
     choices[key] = { cell, options };
     list->addView(cell);
     help(title, key);
+}
+
+brls::BooleanCell* DeckOptionsActivity::collectionToggle(const std::string& title, const std::string& arg, bool on)
+{
+    auto* cell = new brls::BooleanCell();
+    cell->init(title, on, [this, arg](bool on) { apply({ { arg, on } }); });
+    collectionToggles[arg] = cell;
+    list->addView(cell);
+    help(title, arg);
+    return cell;
 }
 
 void DeckOptionsActivity::toggle(const std::string& title, const std::string& key, const std::string& helpKey)
@@ -886,6 +979,10 @@ void DeckOptionsActivity::refresh(const anki::json& options)
 {
     values = options["values"];
     fsrs   = options.value("fsrs", false);
+    deck   = options["deck"];
+    showLimits();
+    for (auto& [arg, cell] : collectionToggles)
+        cell->setOn(options.value(arg, false), false);
     for (auto& [key, row] : details)
         row.first->setDetailText(formatValue(values[key], row.second));
     for (auto& [key, cell] : toggles)
@@ -895,7 +992,6 @@ void DeckOptionsActivity::refresh(const anki::json& options)
             if (values.value(key, "") == choice.second[i])
                 choice.first->setSelection((int)i, true);
     fsrsCell->setOn(fsrs, false);
-    healthCheckCell->setOn(options.value("fsrs_health_check", false), false);
     fsrsParams         = options.value("fsrs_params", 0);
     defaultParamSearch = options.value("default_param_search", "");
     showSearch();

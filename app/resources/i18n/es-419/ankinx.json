@@ -124,6 +124,8 @@
     "daily_limits": "Límites diarios",
     "new_per_day": "Tarjetas nuevas/día",
     "reviews_per_day": "Máximo de repasos/día",
+    "deck_retention_preset": "Igual que el preajuste",
+    "today_unset": "Sin definir",
     "new_cards": "Tarjetas nuevas",
     "learning": "Aprendizaje",
     "learn_steps": "Pasos de aprendizaje",

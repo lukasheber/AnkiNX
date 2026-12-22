@@ -124,6 +124,8 @@
     "daily_limits": "每日上限",
     "new_per_day": "每日新卡片数",
     "reviews_per_day": "每日最大复习数",
+    "deck_retention_preset": "与预设相同",
+    "today_unset": "未设置",
     "new_cards": "新卡片",
     "learning": "新卡片与遗忘",
     "learn_steps": "学习阶段",
