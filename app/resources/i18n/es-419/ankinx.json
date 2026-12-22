@@ -142,7 +142,6 @@
     "scheduler": "Planificador",
     "study_behavior": "Al estudiar",
     "fsrs_unused": "No se usa con FSRS activado: {}",
-    "section": "Sección",
     "no_autoplay": "No reproducir el audio automáticamente",
     "skip_question_audio": "Omitir la pregunta al repetir la respuesta",
     "advanced": "Avanzado",

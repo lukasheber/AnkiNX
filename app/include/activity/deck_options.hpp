@@ -36,7 +36,6 @@ class DeckOptionsActivity : public brls::Activity
     // Settings; `section` starts one, and the rows added next are its.
     void section(const std::string& title);
     void showSection(int index);
-    bool turnSection(int step);
     void refresh(const anki::json& options);
     // FSRS shows desired retention; SM-2 shows ease and multipliers.
     void showSchedulerRows();

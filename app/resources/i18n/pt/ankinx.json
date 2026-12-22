@@ -142,7 +142,6 @@
     "scheduler": "Agendador",
     "study_behavior": "Durante o estudo",
     "fsrs_unused": "Não usado com o FSRS ativado: {}",
-    "section": "Secção",
     "no_autoplay": "Não tocar áudio automaticamente",
     "skip_question_audio": "Pular a pergunta ao repetir a resposta",
     "advanced": "Avançado",

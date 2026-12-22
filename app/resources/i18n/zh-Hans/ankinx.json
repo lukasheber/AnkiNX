@@ -142,7 +142,6 @@
     "scheduler": "调度器",
     "study_behavior": "学习时",
     "fsrs_unused": "启用 FSRS 时不使用：{}",
-    "section": "分区",
     "no_autoplay": "不自动播放音频",
     "skip_question_audio": "重播答案时跳过问题",
     "advanced": "高级",

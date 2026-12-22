@@ -195,15 +195,6 @@ brls::View* DeckOptionsActivity::createContentView()
 void DeckOptionsActivity::onContentAvailable()
 {
     app::hideStatus(frame);
-    // L and R: the section before or after, from anywhere on the screen.
-    // One hint for both (a tap on it goes through the sections, around).
-    std::string both = brls::Hint::getKeyIcon(brls::BUTTON_RB) + " " + t("section");
-    frame->registerAction(both, brls::BUTTON_LB, [this](brls::View*) {
-        if (brls::Application::getInputType() == brls::InputType::TOUCH)
-            return turnSection(shown + 1 < (int)sections.size() ? 1 : -shown);
-        return turnSection(-1);
-    });
-    frame->registerAction("", brls::BUTTON_RB, [this](brls::View*) { return turnSection(1); }, true);
     load();
 }
 
@@ -238,32 +229,6 @@ void DeckOptionsActivity::showSection(int index)
     shown = index;
     for (int i = 0; i < (int)sections.size(); i++)
         sections[i]->setVisibility(i == index ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
-}
-
-// The focus stays on its side: on the sections, or on the new one's rows.
-bool DeckOptionsActivity::turnSection(int step)
-{
-    int next = shown + step;
-    if (sections.empty() || next < 0 || next >= (int)sections.size())
-        return true;
-    brls::View* focus = brls::Application::getCurrentFocus();
-    bool onSidebar    = false;
-    for (brls::View* view = focus; view && !onSidebar; view = view->getParent())
-        onSidebar = view == sidebar;
-    brls::SidebarItem* item = sidebar->getItem(next);
-    if (onSidebar)
-    {
-        brls::Application::giveFocus(item);
-        return true;
-    }
-    for (int i = 0; i < (int)sections.size(); i++)
-        if (i != next)
-            sidebar->getItem(i)->setActive(false);
-    item->setActive(true); // (shows it)
-    // (Left and B go to this one, not to the one last focused)
-    item->getParent()->setLastFocusedView(item);
-    brls::Application::giveFocus(sections[next]);
-    return true;
 }
 
 void DeckOptionsActivity::load()
