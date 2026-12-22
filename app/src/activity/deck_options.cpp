@@ -1,5 +1,6 @@
 #include "activity/deck_options.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -7,7 +8,9 @@
 #include "app.hpp"
 #include "util/keyboard.hpp"
 #include "util/sync_flow.hpp"
+#include "view/help_window.hpp"
 #include "view/number_input.hpp"
+#include "view/steps_input.hpp"
 
 using namespace brls::literals;
 
@@ -26,6 +29,8 @@ constexpr float SIDE        = 40;
 constexpr float COLUMN_W    = 1280 - SIDEBAR_W - 2 * SIDE;
 // The longest a row's value gets before its name does.
 constexpr float VALUE_W = 430;
+// The desktop's slider for a weekday: Minimum, Reduced, Normal.
+constexpr int EASY_STEPS = 2;
 
 brls::Header* header(const std::string& title)
 {
@@ -262,6 +267,8 @@ void DeckOptionsActivity::fill(const anki::json& options)
     values           = options["values"];
     fsrs             = options.value("fsrs", false);
     labels           = options["labels"];
+    helps            = options["help"];
+    helps["autoplay"] = t("autoplay_help"); // (worded the other way round here)
     orderChoicesJson = options["choices"];
     built            = true;
 
@@ -331,7 +338,10 @@ void DeckOptionsActivity::fill(const anki::json& options)
     toggle(t("bury_interday"), "bury_interday_learning");
 
     list->addView(header(t("audio")));
-    toggle(t("no_autoplay"), "disable_autoplay");
+    // (the desktop's "Don't play audio automatically", the other way round:
+    // on is what it does)
+    inverted.insert("disable_autoplay");
+    toggle(t("autoplay"), "disable_autoplay", "autoplay");
     toggle(t("skip_question_audio"), "skip_question_when_replaying_answer");
 
     list->addView(header(t("timer")));
@@ -374,6 +384,7 @@ void DeckOptionsActivity::fill(const anki::json& options)
         return true;
     });
     list->addView(customSchedulingCell);
+    help(t("custom_scheduling"), "custom_scheduling");
     // A name too long beside its value ends in "..." (and scrolls while
     // focused) instead of running into it: some translations are. (borealis
     // lays out 300 for a value, and draws a longer one over the name)
@@ -448,6 +459,7 @@ void DeckOptionsActivity::fillFsrs(const anki::json& options)
     fsrsCell = new brls::BooleanCell();
     fsrsCell->init(t("fsrs"), fsrs, [this](bool on) { apply({ { "fsrs", on } }); });
     list->addView(fsrsCell);
+    help(t("fsrs"), "fsrs");
     size_t start = list->getChildren().size();
     number(t("desired_retention"), "desired_retention", true);
     // The preset's parameters: optimized, or the defaults (selecting the row
@@ -471,6 +483,7 @@ void DeckOptionsActivity::fillFsrs(const anki::json& options)
         return true;
     });
     list->addView(paramsCell);
+    help(label("fsrs_params", t("fsrs_params")), "fsrs_params");
     // The cards the optimizer learns from (empty: the preset's).
     defaultParamSearch = options.value("default_param_search", "");
     search(t("param_search"), "param_search");
@@ -482,6 +495,7 @@ void DeckOptionsActivity::fillFsrs(const anki::json& options)
         showEasyDays(); // (its note depends on this)
     });
     list->addView(rescheduleCell);
+    help(label("reschedule", t("reschedule")), "reschedule");
     // Shown while Reschedule is on (not one of the rows FSRS shows).
     rescheduleWarning = note(label("reschedule_warning", ""));
     rescheduleWarning->setVisibility(brls::Visibility::GONE);
@@ -489,6 +503,7 @@ void DeckOptionsActivity::fillFsrs(const anki::json& options)
     healthCheckCell->init(label("health_check", t("health_check")), options.value("fsrs_health_check", false),
                           [this](bool on) { apply({ { "fsrs_health_check", on } }); });
     list->addView(healthCheckCell);
+    help(label("health_check", t("health_check")), "fsrs_health_check");
     auto* optimizeCell = new brls::DetailCell();
     optimizeCell->setText(label("optimize", t("optimize")));
     optimizeCell->registerClickAction([this](brls::View*) {
@@ -496,6 +511,7 @@ void DeckOptionsActivity::fillFsrs(const anki::json& options)
         return true;
     });
     list->addView(optimizeCell);
+    help(label("optimize", t("optimize")), "optimize");
     for (size_t i = start; i < list->getChildren().size(); i++)
         if (list->getChildren()[i] != rescheduleWarning)
             fsrsRows.push_back(list->getChildren()[i]);
@@ -631,6 +647,7 @@ void DeckOptionsActivity::orderChoice(const std::string& key)
     });
     orderChoices[key] = { cell, {} };
     list->addView(cell);
+    help(label(key, key), key);
     showOrderChoices();
 }
 
@@ -660,37 +677,63 @@ void DeckOptionsActivity::showOrderChoices()
 }
 
 // The desktop's Easy Days (EasyDays.svelte): each weekday's reviews (its
-// slider: Minimum, Reduced, Normal), and its two warnings.
+// slider: Minimum, Reduced, Normal), the week in one row, and its two warnings.
 void DeckOptionsActivity::fillEasyDays()
 {
     section(label("easy_days", "Easy Days"));
-    std::vector<std::string> levels = { "Minimum", "Reduced", "Normal" };
+    fillWeek();
+    noNormalDayNote    = note(label("easy_days_no_normal_days", ""));
+    easyDaysChangeNote = note(label("easy_days_change", ""));
+    showEasyDays();
+}
+
+// The seven weekdays side by side: left and right go through them.
+void DeckOptionsActivity::fillWeek()
+{
+    std::vector<std::string> named = { "Minimum", "Reduced", "Normal" };
     if (labels.is_object() && labels["easy_days_levels"].is_array() && labels["easy_days_levels"].size() == 3)
-        levels = labels["easy_days_levels"].get<std::vector<std::string>>();
+        named = labels["easy_days_levels"].get<std::vector<std::string>>();
+    std::vector<std::string> levels;
+    for (int step = 0; step <= EASY_STEPS; step++)
+    {
+        std::string share = std::to_string(step * 100 / EASY_STEPS) + "%";
+        levels.push_back(step * 2 % EASY_STEPS ? share : named[step * 2 / EASY_STEPS] + " (" + share + ")");
+    }
     const char* weekdays[] = { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" };
+    auto* week             = new brls::Box(brls::Axis::ROW);
+    week->setMarginBottom(16);
     for (int day = 0; day < 7; day++)
     {
         std::string name = weekdays[day];
         if (labels.is_object() && labels["easy_days_weekdays"].is_array() && labels["easy_days_weekdays"].size() == 7)
             name = labels["easy_days_weekdays"][day].get<std::string>();
-        auto* cell = new brls::SelectorCell();
-        cell->init(name, levels, 2, [this, day](int index) {
-            if (index < 0 || index > 2 || !values["easy_days"].is_array() || values["easy_days"].size() != 7)
-                return;
-            anki::json days = values["easy_days"];
-            if (days[day].get<double>() == index / 2.0)
-                return;
-            days[day] = index / 2.0;
-            // (existing reviews keep their dates: the desktop warns)
-            easyDaysChanged = true;
-            apply({ { "values", { { "easy_days", days } } } });
+        auto* cell = new DayCell(name);
+        cell->setWidth(COLUMN_W / 7);
+        cell->registerClickAction([this, name, levels, day](brls::View*) {
+            if (!values["easy_days"].is_array() || values["easy_days"].size() != 7)
+                return true;
+            // (the nearest level: other values come only from older versions)
+            double share   = std::clamp(values["easy_days"][day].get<double>(), 0.0, 1.0);
+            auto* dropdown = new brls::Dropdown(name, levels, [this, day, token = alive](int index) {
+                if (!*token || index < 0 || index > EASY_STEPS)
+                    return;
+                anki::json days = values["easy_days"];
+                double chosen   = (double)index / EASY_STEPS;
+                if (days[day].get<double>() == chosen)
+                    return;
+                days[day] = chosen;
+                // (existing reviews keep their dates: the desktop warns)
+                easyDaysChanged = true;
+                apply({ { "values", { { "easy_days", days } } } });
+            }, (int)std::lround(share * EASY_STEPS));
+            brls::Application::pushActivity(new brls::Activity(app::withoutStatus(dropdown)));
+            return true;
         });
         easyDayCells.push_back(cell);
-        list->addView(cell);
+        week->addView(cell);
     }
-    noNormalDayNote    = note(label("easy_days_no_normal_days", ""));
-    easyDaysChangeNote = note(label("easy_days_change", ""));
-    showEasyDays();
+    list->addView(week);
+    note(t("easy_days_note"));
 }
 
 void DeckOptionsActivity::showEasyDays()
@@ -701,8 +744,7 @@ void DeckOptionsActivity::showEasyDays()
         {
             double share = values["easy_days"][day].get<double>();
             normalDay    = normalDay || share == 1.0;
-            // (the nearest level: other values come only from older versions)
-            easyDayCells[day]->setSelection((int)std::lround(std::fmin(std::fmax(share, 0.0), 1.0) * 2), true);
+            easyDayCells[day]->setShare(share);
         }
     noNormalDayNote->setVisibility(normalDay ? brls::Visibility::GONE : brls::Visibility::VISIBLE);
     // (as the desktop: not when the change reschedules them)
@@ -730,6 +772,7 @@ void DeckOptionsActivity::number(const std::string& title, const std::string& ke
     });
     details[key] = { cell, decimal };
     list->addView(cell);
+    help(title, key);
 }
 
 void DeckOptionsActivity::steps(const std::string& title, const std::string& key)
@@ -738,13 +781,16 @@ void DeckOptionsActivity::steps(const std::string& title, const std::string& key
     cell->setText(title);
     cell->setDetailText(values.value(key, ""));
     cell->registerClickAction([this, title, key](brls::View*) {
-        keyboard::text(title + " (1m 10m 1d)", values.value(key, ""), 60, [this, key](const std::string& text) {
-            apply({ { "values", { { key, text } } } });
+        std::string current = values.value(key, "");
+        StepsInput::open(title, current, false, [this, key, current, token = alive](const std::string& text) {
+            if (*token && text != current)
+                apply({ { "values", { { key, text } } } });
         });
         return true;
     });
     details[key] = { cell, false };
     list->addView(cell);
+    help(title, key);
 }
 
 void DeckOptionsActivity::choice(const std::string& title, const std::string& key,
@@ -761,14 +807,29 @@ void DeckOptionsActivity::choice(const std::string& title, const std::string& ke
     });
     choices[key] = { cell, options };
     list->addView(cell);
+    help(title, key);
 }
 
-void DeckOptionsActivity::toggle(const std::string& title, const std::string& key)
+void DeckOptionsActivity::toggle(const std::string& title, const std::string& key, const std::string& helpKey)
 {
     auto* cell = new brls::BooleanCell();
-    cell->init(title, values.value(key, false), [this, key](bool on) { apply({ { "values", { { key, on } } } }); });
+    bool other = inverted.count(key) > 0;
+    cell->init(title, values.value(key, false) != other,
+               [this, key, other](bool on) { apply({ { "values", { { key, on != other } } } }); });
     toggles[key] = cell;
     list->addView(cell);
+    help(title, helpKey.empty() ? key : helpKey);
+}
+
+// X on the row just added: what the option does, if there is a text for it.
+void DeckOptionsActivity::help(const std::string& title, const std::string& key)
+{
+    if (!helps.is_object() || !helps[key].is_string() || helps[key].get<std::string>().empty())
+        return;
+    list->getChildren().back()->registerAction(t("help"), brls::BUTTON_X, [this, title, key](brls::View*) {
+        HelpWindow::open(title, helps[key].get<std::string>());
+        return true;
+    });
 }
 
 void DeckOptionsActivity::search(const std::string& title, const std::string& key)
@@ -788,6 +849,7 @@ void DeckOptionsActivity::search(const std::string& title, const std::string& ke
         return true;
     });
     list->addView(searchCell);
+    help(title, key);
 }
 
 // The preset's own search, or the default one greyed (the desktop's
@@ -827,7 +889,7 @@ void DeckOptionsActivity::refresh(const anki::json& options)
     for (auto& [key, row] : details)
         row.first->setDetailText(formatValue(values[key], row.second));
     for (auto& [key, cell] : toggles)
-        cell->setOn(values.value(key, false), false);
+        cell->setOn(values.value(key, false) != (inverted.count(key) > 0), false);
     for (auto& [key, choice] : choices)
         for (size_t i = 0; i < choice.second.size(); i++)
             if (values.value(key, "") == choice.second[i])

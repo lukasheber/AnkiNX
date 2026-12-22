@@ -1431,6 +1431,8 @@ impl State {
             "choices": crate::display_order::choices(&inner, info.fsrs, &tr),
             // The desktop's own wording, translated as there.
             "labels": labels,
+            // ... and its help for each option.
+            "help": crate::deck_help::texts(&tr),
         }))
     }
 

@@ -17,6 +17,10 @@ const char* ICON_CHECK = "\xEE\x97\x8A"; // Material check
 // As the backend's MAX_PROFILE_NAME.
 const int MAX_NAME = 40;
 
+constexpr float SIDE = 190;
+// The longest an account gets before the profile's name does.
+constexpr float ACCOUNT_W = 480;
+
 } // namespace
 
 namespace profiles
@@ -36,10 +40,14 @@ ProfilesActivity::~ProfilesActivity() { *alive = false; }
 brls::View* ProfilesActivity::createContentView()
 {
     auto* box = new brls::Box(brls::Axis::COLUMN);
-    box->setPadding(20, 40, 30, 40);
+    // (narrower than the screen, in the middle: a profile's account next to
+    // its name)
+    box->setPadding(20, SIDE, 30, SIDE);
     auto* note = new brls::Label();
     note->setFontSize(16);
-    note->setMarginBottom(12);
+    note->setMarginBottom(18);
+    note->setMarginLeft(16);
+    note->setTextColor(brls::Application::getTheme()["brls/header/subtitle"]);
     note->setText("ankinx/profiles/note"_i18n);
     box->addView(note);
 
@@ -92,6 +100,9 @@ void ProfilesActivity::addRow(const std::string& id)
         return true;
     });
     cell->setActionAvailable(brls::BUTTON_Y, !id.empty());
+    // (a long name ends in "..." instead of running into the account)
+    cell->title->setShrink(1);
+    cell->detail->setMaxWidth(ACCOUNT_W);
     list->addView(cell);
     rows.push_back({ id, "", cell });
 }

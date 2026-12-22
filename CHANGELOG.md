@@ -19,9 +19,20 @@ build, then commit and tag (`git tag v0.2.0`).
 - **Deck options in sections.** The options are grouped in sections on the
   left, as in Settings, so there is no long list to scroll through. The
   title shows the deck, and its preset is always visible.
+- **Help for each option.** **X** on a deck option explains it, in Anki's
+  own words and in your language.
+- **Learning steps without the keyboard.** Choose a step with left and
+  right, change it with up and down, and add or remove steps with **+** and
+  **X**.
+- **The week at a glance.** Easy Days shows the seven days side by side.
 - **Options that depend on others.** The scheduler comes first, with the
   settings that change with it right below. New cards and lapses share a
   Learning section, which says which options the scheduler doesn't use.
+- **Clearer names.** "Don't play audio automatically" is now "Play audio
+  automatically" (it works as before), and card scripts are called
+  "Interactive cards".
+- **Profiles closer together.** Each profile's account is next to its name,
+  not at the other side of the screen.
 - **Readable "Off".** Values that are off are easier to see in the dark
   theme.
 - **One press, one row.** In the deck options, Settings, profiles and the

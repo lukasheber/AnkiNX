@@ -5,6 +5,7 @@
 mod api;
 mod boost;
 pub mod forest;
+mod deck_help;
 mod display_order;
 mod easy_days;
 mod math;

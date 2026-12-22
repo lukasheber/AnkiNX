@@ -16,75 +16,21 @@ constexpr brls::Time HELD_GAP_US      = 140000;
 constexpr brls::Time TOUCH_TRIGGER_US = 350000;
 constexpr brls::Time TOUCH_REPEAT_US  = 100000;
 
-brls::Label* text(const std::string& value, float size)
-{
-    auto* label = new brls::Label();
-    label->setText(value);
-    label->setFontSize(size);
-    label->setHorizontalAlign(brls::HorizontalAlign::CENTER);
-    return label;
-}
-
-// The arrow of a round button. Not - and +: in a circle, those are the
-// console's own buttons.
-class Arrow : public brls::View
-{
-  public:
-    explicit Arrow(int direction)
-        : direction(direction)
-    {
-        setDimensions(22, 26);
-    }
-
-    void draw(NVGcontext* vg, float x, float y, float width, float height, brls::Style style,
-              brls::FrameContext* ctx) override
-    {
-        // (a little towards its point: a triangle's weight is at its base)
-        float base = direction > 0 ? x + 3 : x + width - 3;
-        nvgBeginPath(vg);
-        nvgMoveTo(vg, base, y);
-        nvgLineTo(vg, base + direction * width, y + height / 2);
-        nvgLineTo(vg, base, y + height);
-        nvgClosePath(vg);
-        nvgFillColor(vg, a(ctx->theme["brls/text"]));
-        nvgFill(vg);
-    }
-
-  private:
-    int direction;
-};
-
 } // namespace
 
 void NumberInput::open(const std::string& title, const NumberSpec& spec, double value, Callback onDone, Extra extra)
 {
-    brls::Application::pushActivity(
-        new brls::Activity(new NumberInput(title, spec, value, std::move(onDone), std::move(extra))));
+    PanelWindow::open(new NumberInput(title, spec, value, std::move(onDone), std::move(extra)));
 }
 
 NumberInput::NumberInput(const std::string& title, const NumberSpec& spec, double value, Callback onDone, Extra extra)
-    : brls::Box(brls::Axis::COLUMN)
+    : PanelWindow(720)
     , spec(spec)
     // (custom study's last number can be 0, below its limit)
     , value(std::clamp(value, spec.min, spec.max))
     , onDone(std::move(onDone))
     , title(title)
 {
-    brls::Theme theme = brls::Application::getTheme();
-    setAlignItems(brls::AlignItems::CENTER);
-    setJustifyContent(brls::JustifyContent::CENTER);
-    setBackgroundColor(theme["brls/backdrop"]);
-
-    panel = new brls::Box(brls::Axis::COLUMN);
-    panel->setWidth(720);
-    panel->setAlignItems(brls::AlignItems::CENTER);
-    panel->setPadding(30, 36, 30, 36);
-    panel->setCornerRadius(12);
-    panel->setBackgroundColor(theme["brls/background"]);
-    panel->setFocusable(true);
-    panel->setHideHighlight(true);
-    addView(panel);
-
     auto* heading = text(title, 24);
     heading->setSingleLine(false);
     heading->setWidth(648);
@@ -101,18 +47,12 @@ NumberInput::NumberInput(const std::string& title, const NumberSpec& spec, doubl
     row->addView(steps[1] = stepButton(1));
     panel->addView(row);
 
-    auto* range = text(number_value::format(spec, spec.min) + " – " + number_value::format(spec, spec.max), 18);
-    range->setTextColor(theme["brls/header/subtitle"]);
+    auto* range = smallText(number_value::format(spec, spec.min) + " – " + number_value::format(spec, spec.max));
     range->setMarginTop(12);
     panel->addView(range);
 
-    auto icons = [](brls::ControllerButton a, brls::ControllerButton b) {
-        return brls::Hint::getKeyIcon(a, true) + brls::Hint::getKeyIcon(b, true) + "  ";
-    };
-    auto* hint = text(icons(brls::BUTTON_LEFT, brls::BUTTON_RIGHT) + number_value::format(spec, spec.step) + "        "
-                          + icons(brls::BUTTON_DOWN, brls::BUTTON_UP) + number_value::format(spec, spec.bigStep),
-                      18);
-    hint->setTextColor(theme["brls/header/subtitle"]);
+    auto* hint = smallText(icons(brls::BUTTON_LEFT, brls::BUTTON_RIGHT) + number_value::format(spec, spec.step) + "        "
+                           + icons(brls::BUTTON_DOWN, brls::BUTTON_UP) + number_value::format(spec, spec.bigStep));
     hint->setMarginTop(10);
     panel->addView(hint);
 
@@ -163,7 +103,7 @@ brls::Box* NumberInput::stepButton(int direction)
     button->setBorderColor(theme["brls/header/subtitle"]);
     button->setAlignItems(brls::AlignItems::CENTER);
     button->setJustifyContent(brls::JustifyContent::CENTER);
-    button->addView(new Arrow(direction));
+    button->addView(new Arrow(direction > 0 ? brls::FocusDirection::RIGHT : brls::FocusDirection::LEFT));
     button->addGestureRecognizer(
         new brls::TapGestureRecognizer([this, direction](brls::TapGestureStatus status, brls::Sound* sound) {
             if (status.state == brls::GestureState::UNSURE)
@@ -177,38 +117,6 @@ brls::Box* NumberInput::stepButton(int direction)
             else
                 touched = 0;
         }));
-    return button;
-}
-
-// An action on its button and its pill (touch), as on the deck overview.
-brls::Box* NumberInput::pill(brls::ControllerButton key, const std::string& words, bool primary,
-                             std::function<void()> run)
-{
-    brls::Theme theme = brls::Application::getTheme();
-    auto* button      = new brls::Box(brls::Axis::ROW);
-    button->setHeight(52);
-    button->setAlignItems(brls::AlignItems::CENTER);
-    button->setPadding(0, 24, 0, 24);
-    button->setMarginLeft(6);
-    button->setMarginRight(6);
-    button->setCornerRadius(26);
-    auto* label = text(brls::Hint::getKeyIcon(key, true) + "  " + words, 20);
-    if (primary)
-    {
-        button->setBackgroundColor(nvgRGB(0x3b, 0x82, 0xf6)); // (Study now's)
-        label->setTextColor(nvgRGB(255, 255, 255));
-    }
-    else
-    {
-        button->setBorderThickness(1.5f);
-        button->setBorderColor(theme["brls/header/subtitle"]);
-    }
-    button->addView(label);
-    button->addGestureRecognizer(new brls::TapGestureRecognizer(button, run));
-    panel->registerAction(words, key, [run](brls::View*) {
-        run();
-        return true;
-    }, true, false, key == brls::BUTTON_B ? brls::SOUND_BACK : brls::SOUND_CLICK);
     return button;
 }
 
@@ -240,24 +148,12 @@ void NumberInput::type()
     });
 }
 
-void NumberInput::close(std::function<void()> then)
-{
-    if (closing)
-        return;
-    closing = true;
-    touched = 0;
-    brls::Application::popActivity(brls::TransitionAnimation::FADE, [then] {
-        if (then)
-            then();
-    });
-}
-
 void NumberInput::draw(NVGcontext* vg, float x, float y, float width, float height, brls::Style style,
                        brls::FrameContext* ctx)
 {
     // A finger resting on an arrow repeats it, as a held button does.
     brls::Time now = brls::getCPUTimeUsec();
-    if (touched != 0 && now >= touchedNext)
+    if (touched != 0 && !closing && now >= touchedNext)
     {
         touchedNext = now + TOUCH_REPEAT_US;
         held++;

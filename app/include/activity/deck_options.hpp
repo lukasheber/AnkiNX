@@ -5,11 +5,13 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "anki/api.hpp"
+#include "view/day_cell.hpp"
 
 // A deck's options (Y on the deck overview), as Anki's deck options screen:
 // the deck's preset (chosen, added, cloned, renamed, removed), daily limits,
@@ -60,6 +62,7 @@ class DeckOptionsActivity : public brls::Activity
     void fillDisplayOrder();
     void fillEasyDays();
     void showEasyDays();
+    void fillWeek();
     // A choice among the backend's `choices[key]` (numbers, with the
     // desktop's words), which can change with other values.
     void orderChoice(const std::string& key);
@@ -73,7 +76,10 @@ class DeckOptionsActivity : public brls::Activity
     // Rows.
     void number(const std::string& title, const std::string& key, bool decimal);
     void steps(const std::string& title, const std::string& key);
-    void toggle(const std::string& title, const std::string& key);
+    // `helpKey`: its help's, if not `key`.
+    void toggle(const std::string& title, const std::string& key, const std::string& helpKey = "");
+    // X on the row just added shows what the option does (the desktop's text).
+    void help(const std::string& title, const std::string& key);
     // A search (empty: the backend's default, shown instead).
     void search(const std::string& title, const std::string& key);
     void showSearch();
@@ -88,6 +94,8 @@ class DeckOptionsActivity : public brls::Activity
     // Value rows, to refresh in place: key -> (cell, shown with decimals).
     std::map<std::string, std::pair<brls::DetailCell*, bool>> details;
     std::map<std::string, brls::BooleanCell*> toggles;
+    // Switches shown the other way round (on: the value is false).
+    std::set<std::string> inverted;
     std::map<std::string, std::pair<brls::SelectorCell*, std::vector<std::string>>> choices;
     brls::BooleanCell* fsrsCell = nullptr;
     std::vector<brls::View*> fsrsRows, sm2Rows;
@@ -103,6 +111,8 @@ class DeckOptionsActivity : public brls::Activity
     brls::Label* rescheduleWarning = nullptr;
     // The desktop's wording (deck_options' labels).
     anki::json labels;
+    // Each option's help, by its key.
+    anki::json helps;
     // The presets (ids in the selector's order) and the deck's.
     brls::SelectorCell* presetCell = nullptr;
     std::vector<int64_t> presetIds;
@@ -114,7 +124,7 @@ class DeckOptionsActivity : public brls::Activity
     std::map<std::string, std::pair<brls::SelectorCell*, std::vector<int>>> orderChoices;
     // Easy Days: the weekdays (Monday first) and the desktop's warnings;
     // `easyDaysChanged`: changed here (existing reviews keep their dates).
-    std::vector<brls::SelectorCell*> easyDayCells;
+    std::vector<DayCell*> easyDayCells;
     brls::Label* noNormalDayNote    = nullptr;
     brls::Label* easyDaysChangeNote = nullptr;
     bool easyDaysChanged            = false;
