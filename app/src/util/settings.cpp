@@ -28,7 +28,7 @@ anki::json& values()
 // profile has its own. The first profile's are with the others, where they
 // all were before there were profiles; the rest are in "profiles", by id.
 const char* const PER_PROFILE[] = { "sync_server",         "zoom",                  "forest_excluded", "forest_start",
-                                    "forest_keep_earlier", "forest_keep_suspended", "kana_card_types" };
+                                    "forest_keep_earlier", "forest_keep_suspended", "kana_card_types", "shared_presets" };
 std::string profile;
 
 bool perProfile(const std::string& key)
