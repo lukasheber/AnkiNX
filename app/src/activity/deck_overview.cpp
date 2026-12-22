@@ -276,7 +276,7 @@ void DeckOverviewActivity::runCustomStudy(const std::string& kind, int value, an
 void DeckOverviewActivity::openOptions()
 {
     if (loaded && !filtered)
-        brls::Application::pushActivity(new DeckOptionsActivity(deckId));
+        brls::Application::pushActivity(new DeckOptionsActivity(deckId, deckName));
 }
 
 // Back from studying: the counts have changed.

@@ -19,10 +19,14 @@ namespace
 
 std::string t(const std::string& key) { return brls::getStr("ankinx/options/" + key); }
 
-// The list is a centred column, as the deck list and menus are: across the
-// whole screen, a value is too far from its name to follow.
-constexpr float COLUMN_W = 900;
-constexpr float SIDE     = (1280 - COLUMN_W) / 2;
+// The sections on the left, as in Settings, and the rows of one of them. The
+// sidebar is narrower than Settings', and its items lower: all the sections
+// show without scrolling.
+constexpr float SIDEBAR_W   = 340;
+constexpr float SIDEBAR_PAD = 40;
+constexpr float SECTION_H   = 54;
+constexpr float SIDE        = 40;
+constexpr float COLUMN_W    = 1280 - SIDEBAR_W - 2 * SIDE;
 // The longest a row's value gets before its name does.
 constexpr float VALUE_W = 430;
 
@@ -190,8 +194,9 @@ void watchOptimize(std::shared_ptr<OptimizeRun> run, std::function<void(const an
 
 } // namespace
 
-DeckOptionsActivity::DeckOptionsActivity(int64_t deckId)
+DeckOptionsActivity::DeckOptionsActivity(int64_t deckId, std::string deckName)
     : deckId(deckId)
+    , deckName(std::move(deckName))
 {
 }
 
@@ -199,13 +204,36 @@ DeckOptionsActivity::~DeckOptionsActivity() { *alive = false; }
 
 brls::View* DeckOptionsActivity::createContentView()
 {
-    list = new brls::Box(brls::Axis::COLUMN);
-    list->setPadding(20, SIDE, 30, SIDE);
-    scroller = new brls::ScrollingFrame();
-    scroller->setContentView(list);
-    scroller->setGrow(1.0f);
-    frame = new brls::AppletFrame(scroller);
-    frame->setTitle(t("title"));
+    sidebar = new brls::Sidebar();
+    sidebar->setWidth(SIDEBAR_W);
+    if (auto* items = dynamic_cast<brls::Box*>(sidebar->getChildren()[0]))
+        items->setPadding(16, 24, 16, SIDEBAR_PAD);
+    panes = new brls::Box(brls::Axis::ROW);
+    panes->setGrow(1.0f);
+    panes->addView(sidebar);
+    frame = new brls::AppletFrame(panes);
+    // (a subdeck by its own name: the whole path can be long)
+    size_t parent = deckName.rfind("::");
+    std::string name = parent == std::string::npos ? deckName : deckName.substr(parent + 2);
+    frame->setTitle(name.empty() ? t("title") : t("title") + " · " + name);
+    // The preset in use, whichever section shows: what changes here is its.
+    presetLabel = new brls::Label();
+    presetLabel->setFontSize(20);
+    presetLabel->setSingleLine(true);
+    presetLabel->setMaxWidth(520);
+    // (on the title's line)
+    presetLabel->setMarginTop(brls::Application::getStyle()["brls/applet_frame/header_title_top_offset"]);
+    presetLabel->setTextColor(brls::Application::getTheme()["brls/header/subtitle"]);
+    if (auto* header = dynamic_cast<brls::Box*>(frame->getView("brls/applet_frame/header")))
+    {
+        header->setAlignItems(brls::AlignItems::CENTER);
+        header->addView(presetLabel);
+    }
+    if (auto* title = dynamic_cast<brls::Label*>(frame->getView("brls/applet_frame/title_label")))
+    {
+        title->setSingleLine(true);
+        title->setMaxWidth(580);
+    }
     return frame;
 }
 
@@ -213,6 +241,39 @@ void DeckOptionsActivity::onContentAvailable()
 {
     app::hideStatus(frame);
     load();
+}
+
+// Start a section: the rows added to `list` from here on are its.
+void DeckOptionsActivity::section(const std::string& title)
+{
+    list = new brls::Box(brls::Axis::COLUMN);
+    list->setPadding(20, SIDE, 30, SIDE);
+    auto* page = new brls::ScrollingFrame();
+    page->setContentView(list);
+    page->setGrow(1.0f);
+    page->setVisibility(brls::Visibility::GONE);
+    // B: from the rows to the sections, as in Settings (by touch, out).
+    page->registerAction("hints/back"_i18n, brls::BUTTON_B, [this](brls::View*) {
+        if (brls::Application::getInputType() == brls::InputType::TOUCH)
+            brls::Application::popActivity();
+        else
+            brls::Application::giveFocus(sidebar->getItem(shown));
+        return true;
+    }, false, false, brls::SOUND_BACK);
+    panes->addView(page);
+    int index = (int)sections.size();
+    sections.push_back(page);
+    sidebar->addItem(title, [this, index](brls::View*) { showSection(index); });
+    sidebar->getItem(index)->setHeight(SECTION_H);
+}
+
+// Its rows are all built once and stay (a change updates them in place):
+// only one section's show.
+void DeckOptionsActivity::showSection(int index)
+{
+    shown = index;
+    for (int i = 0; i < (int)sections.size(); i++)
+        sections[i]->setVisibility(i == index ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
 }
 
 void DeckOptionsActivity::load()
@@ -252,6 +313,7 @@ void DeckOptionsActivity::fill(const anki::json& options)
     // The deck's preset, chosen among all as with the desktop's selector,
     // and its menu (add, clone, rename, remove, save to all subdecks). A
     // shared one changes other decks too.
+    section(t("preset"));
     presetCell = new brls::SelectorCell();
     presetCell->init(t("preset"), { "" }, 0, [this](int index) {
         if (index >= 0 && index < (int)presetIds.size() && presetIds[index] != presetId)
@@ -274,23 +336,32 @@ void DeckOptionsActivity::fill(const anki::json& options)
     list->addView(sharedNote);
     showPresets(options);
 
-    list->addView(header(t("daily_limits")));
+    // Before the sections whose rows depend on it.
+    fillScheduler(options);
+
+    section(t("daily_limits"));
     number(t("new_per_day"), "new_per_day", false);
     number(t("reviews_per_day"), "reviews_per_day", false);
     fillRwkvLimits();
     toggle(label("include_suspended", "Include suspended cards in the learnable pool"), "include_suspended");
     orderChoice("suspended_order");
 
-    list->addView(header(t("new_cards")));
-    steps(t("learn_steps"), "learn_steps");
-    number(t("graduating_interval"), "graduating_interval_good", false);
-    number(t("easy_interval"), "graduating_interval_easy", false);
 
+    section(t("new_cards"));
+    steps(t("learn_steps"), "learn_steps");
+    // (SM-2's, as on the desktop: with FSRS a note stands for them, as the
+    // switch that hides them is in another section)
+    number(t("graduating_interval"), "graduating_interval_good", false);
+    sm2Rows.push_back(list->getChildren().back());
+    number(t("easy_interval"), "graduating_interval_easy", false);
+    sm2Rows.push_back(list->getChildren().back());
+    unusedNote({ t("graduating_interval"), t("easy_interval") });
+
+    section(t("lapses"));
+    steps(t("relearn_steps"), "relearn_steps");
     // As the desktop's Lapses: the fork's two collection-wide same-day
     // switches under the relearning steps (with FSRS or RWKV-Instant, and with
     // FSRS), SM-2's minimum interval without FSRS.
-    list->addView(header(t("lapses")));
-    steps(t("relearn_steps"), "relearn_steps");
     sameDayRows.push_back(collectionToggle(t("fsrs_short_term_with_steps"), "fsrs_short_term_with_steps",
                                            options.value("fsrs_short_term_with_steps", false)));
     fsrsOnRows.push_back(collectionToggle(t("fsrs_skip_learning_queues"), "fsrs_skip_learning_queues",
@@ -299,10 +370,13 @@ void DeckOptionsActivity::fill(const anki::json& options)
     sm2Rows.push_back(list->getChildren().back());
     number(t("leech_threshold"), "leech_threshold", false);
     choice(t("leech_action"), "leech_action", { "suspend", "tag" }, { t("leech_suspend"), t("leech_tag") });
+    unusedNote({ t("minimum_interval") });
 
     fillDisplayOrder(options);
-    fillScheduler(options);
+    fillEasyDays(options);
 
+    // What the desktop's fork groups as Study behavior: four short sections.
+    section(t("study_behavior"));
     list->addView(header(t("burying")));
     toggle(t("bury_new"), "bury_new");
     toggle(t("bury_reviews"), "bury_reviews");
@@ -326,19 +400,11 @@ void DeckOptionsActivity::fill(const anki::json& options)
     choice(t("answer_action"), "answer_action", { "bury", "again", "good", "hard", "reminder" },
            { t("aa_bury"), t("aa_again"), t("aa_good"), t("aa_hard"), t("aa_reminder") });
 
-    fillEasyDays(options);
-
-    list->addView(header(t("advanced")));
+    section(t("advanced"));
     number(t("maximum_interval"), "maximum_review_interval", false);
     // FSRS's same-day minimum interval, in Advanced as on the desktop.
     steps(label("fsrs_minimum_interval", t("fsrs_minimum_interval")), "fsrs_minimum_interval", "1s 10m 1h 1d");
     fsrsOnRows.push_back(list->getChildren().back());
-    // SM-2's values, in Advanced as on the desktop (shown without FSRS).
-    for (const char* key : { "starting_ease", "easy_bonus", "interval_modifier", "hard_interval", "new_interval" })
-    {
-        number(t(key), key, true);
-        sm2Rows.push_back(list->getChildren().back());
-    }
     // Custom scheduling: JavaScript for every deck, written in Anki desktop
     // (AnkiNX runs it when studying); here whether there is some, and a way
     // to delete it, as the reset button in Anki's deck options. FSRS leaves
@@ -346,7 +412,7 @@ void DeckOptionsActivity::fill(const anki::json& options)
     customScheduling     = options.value("custom_scheduling", false);
     customSchedulingCell = new brls::DetailCell();
     customSchedulingCell->setText(t("custom_scheduling"));
-    customSchedulingCell->setDetailText(customScheduling ? "hints/on"_i18n : "hints/off"_i18n);
+    showCustomScheduling();
     customSchedulingCell->registerClickAction([this](brls::View*) {
         if (!customScheduling)
         {
@@ -363,19 +429,25 @@ void DeckOptionsActivity::fill(const anki::json& options)
         return true;
     });
     list->addView(customSchedulingCell);
+    // (their rows are in several sections)
+    deck      = options["deck"];
+    rwkvModel = options["rwkv_model"];
+    showDeckValues();
     // A name too long beside its value ends in "..." (and scrolls while
     // focused) instead of running into it: some translations are. (borealis
     // lays out 300 for a value, and draws a longer one over the name)
-    for (brls::View* row : list->getChildren())
-        if (auto* cell = dynamic_cast<brls::DetailCell*>(row))
-        {
-            cell->title->setShrink(1);
-            cell->detail->setMaxWidth(VALUE_W);
-        }
+    for (brls::ScrollingFrame* page : sections)
+        for (brls::View* row : dynamic_cast<brls::Box*>(page->getChildren()[0])->getChildren())
+            if (auto* cell = dynamic_cast<brls::DetailCell*>(row))
+            {
+                cell->title->setShrink(1);
+                cell->detail->setMaxWidth(VALUE_W);
+            }
     showSchedulerRows();
-    // The list arrives after the screen did: focus its first row.
+    // The sections arrive after the screen did: focus the first (it shows).
+    sidebar->getItem(0)->setActive(true);
     if (brls::Application::getActivitiesStack().back() == this)
-        brls::Application::giveFocus(list);
+        brls::Application::giveFocus(sidebar);
 }
 
 // The desktop fork's wording (the backend's `labels`, from its translations),
@@ -463,7 +535,7 @@ void DeckOptionsActivity::collect(size_t from, std::vector<brls::View*>& rows)
 void DeckOptionsActivity::fillScheduler(const anki::json& options)
 {
     labels = options["labels"];
-    list->addView(header(label("scheduler", "Scheduler")));
+    section(label("scheduler", "Scheduler"));
 
     // The Review scheduler is the choice: picking one turns FSRS (Anki's
     // collection-wide switch) on, as the desktop's selector does, so there is
@@ -501,6 +573,10 @@ void DeckOptionsActivity::fillScheduler(const anki::json& options)
     list->addView(schedulerCell);
     size_t from = list->getChildren().size();
     note(label("scheduler_disabled", ""));
+    // (SM-2's values: in Advanced on the desktop, whose sections are all on
+    // one page; here they would change out of sight)
+    for (const char* key : { "starting_ease", "easy_bonus", "interval_modifier", "hard_interval", "new_interval" })
+        number(t(key), key, true);
     collect(from, sm2Rows);
 
     // With RWKV-Instant, the "Fallback" (due dates for syncing with clients
@@ -546,9 +622,15 @@ void DeckOptionsActivity::fillScheduler(const anki::json& options)
 
     fillRwkv();
     fillFsrs(options);
-    deck      = options["deck"];
-    rwkvModel = options["rwkv_model"];
-    showDeckValues();
+}
+
+// Shown with FSRS on, in a section with SM-2 rows it hides.
+void DeckOptionsActivity::unusedNote(const std::vector<std::string>& names)
+{
+    std::string joined;
+    for (const std::string& name : names)
+        joined += (joined.empty() ? "" : " · ") + name;
+    fsrsOnRows.push_back(note(brls::getStr("ankinx/options/fsrs_unused", joined)));
 }
 
 // The desktop's RWKV section: RWKV-Instant's and RWKV-Curve's options, then
@@ -707,6 +789,15 @@ void DeckOptionsActivity::fillFsrs(const anki::json& options)
     showParams();
 }
 
+// Shown with FSRS on, in a section with rows it hides.
+void DeckOptionsActivity::unusedNote(const std::vector<std::string>& names)
+{
+    std::string joined;
+    for (const std::string& name : names)
+        joined += (joined.empty() ? "" : " · ") + name;
+    fsrsRows.push_back(note(brls::getStr("ankinx/options/fsrs_unused", joined)));
+}
+
 // The presets (the desktop's list: by name, with how many decks use each),
 // the deck's selected, and the shared note.
 void DeckOptionsActivity::showPresets(const anki::json& options)
@@ -727,6 +818,7 @@ void DeckOptionsActivity::showPresets(const anki::json& options)
         }
     if (names.empty())
         names.push_back(presetName);
+    presetLabel->setText(t("preset") + ": " + names[selected]);
     presetCell->setData(names);
     presetCell->setSelection(selected, true);
     int decks = options.value("deck_count", 1);
@@ -800,7 +892,7 @@ void DeckOptionsActivity::presetActions()
 // allows, the review orders FSRS has).
 void DeckOptionsActivity::fillDisplayOrder(const anki::json& options)
 {
-    list->addView(header(label("display_order", "Display Order")));
+    section(label("display_order", "Display Order"));
     for (const char* key : { "new_gather_order", "new_gather_field", "new_sort_order", "new_mix",
                              "interday_learning_mix", "intraday_learning_mix", "review_order" })
         orderChoice(key);
@@ -862,7 +954,7 @@ void DeckOptionsActivity::showOrderChoices()
 // and the desktop's two warnings.
 void DeckOptionsActivity::fillEasyDays(const anki::json& options)
 {
-    list->addView(header(label("easy_days", "Easy Days")));
+    section(label("easy_days", "Easy Days"));
     collectionToggle(label("load_balancer", "Enable load balancer"), "load_balancer",
                      options.value("load_balancer", false));
     collectionToggle(label("review_fuzz_enabled", "Enable review fuzz"), "review_fuzz_enabled",
@@ -1160,6 +1252,15 @@ void DeckOptionsActivity::showParams()
     paramsCell->setDetailText(t(fsrsParams == 0 ? "fsrs_params_default" : "fsrs_params_optimized"));
 }
 
+// Off in the switches' grey, as theirs.
+void DeckOptionsActivity::showCustomScheduling()
+{
+    auto theme = brls::Application::getTheme();
+    customSchedulingCell->setDetailText(customScheduling ? "hints/on"_i18n : "hints/off"_i18n);
+    customSchedulingCell->setDetailTextColor(customScheduling ? theme["brls/list/listItem_value_color"]
+                                                              : theme["brls/text_disabled"]);
+}
+
 // As the desktop shows them: Due dates with RWKV-Instant; desired retention
 // and the FSRS section with FSRS on or RWKV-Curve (it writes S90 with FSRS's
 // parameters); the RWKV section for presets using RWKV, its Instant and Curve
@@ -1225,7 +1326,7 @@ void DeckOptionsActivity::refresh(const anki::json& options)
     rwkvModel = options["rwkv_model"];
     showDeckValues();
     customScheduling = options.value("custom_scheduling", false);
-    customSchedulingCell->setDetailText(customScheduling ? "hints/on"_i18n : "hints/off"_i18n);
+    showCustomScheduling();
     showSchedulerRows();
 }
 

@@ -21,7 +21,7 @@
 class DeckOptionsActivity : public brls::Activity
 {
   public:
-    explicit DeckOptionsActivity(int64_t deckId);
+    DeckOptionsActivity(int64_t deckId, std::string deckName);
     ~DeckOptionsActivity() override;
 
     brls::View* createContentView() override;
@@ -32,6 +32,11 @@ class DeckOptionsActivity : public brls::Activity
     // in place (never rebuilt: that would delete the focused row).
     void load();
     void fill(const anki::json& options);
+    // The sections (the desktop's; short ones together, and the scheduler
+    // before those that depend on it): on the left, as in
+    // Settings; `section` starts one, and the rows added next are its.
+    void section(const std::string& title);
+    void showSection(int index);
     void refresh(const anki::json& options);
     // The desktop's Scheduler section, then its RWKV and FSRS sections.
     void fillScheduler(const anki::json& options);
@@ -40,6 +45,7 @@ class DeckOptionsActivity : public brls::Activity
     // two options), as the desktop has them since build 118.
     void fillRwkvLimits();
     void fillFsrs(const anki::json& options);
+    void showCustomScheduling();
     // The preset selector and its menu (the desktop's Save menu actions).
     void showPresets(const anki::json& options);
     void presetActions();
@@ -65,6 +71,7 @@ class DeckOptionsActivity : public brls::Activity
     // what was saved.
     // `done`: shown once the change is saved.
     void apply(anki::json args, std::string done = "");
+    void unusedNote(const std::vector<std::string>& names);
 
     // Rows.
     void number(const std::string& title, const std::string& key, bool decimal);
@@ -95,6 +102,7 @@ class DeckOptionsActivity : public brls::Activity
     std::string collectionNumberText(const std::string& arg) const;
 
     int64_t deckId;
+    std::string deckName;
     anki::json values;
     bool fsrs = false;
     // Value rows, to refresh in place: key -> (cell, shown with decimals).
@@ -156,7 +164,12 @@ class DeckOptionsActivity : public brls::Activity
     brls::DetailCell* customSchedulingCell = nullptr;
     bool built = false;
     brls::AppletFrame* frame = nullptr;
-    brls::ScrollingFrame* scroller = nullptr;
+    brls::Label* presetLabel = nullptr;
+    brls::Box* panes = nullptr;
+    brls::Sidebar* sidebar = nullptr;
+    std::vector<brls::ScrollingFrame*> sections;
+    int shown = 0;
+    // The rows' column of the section being filled.
     brls::Box* list = nullptr;
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);
 };
