@@ -20,7 +20,7 @@ build, then commit and tag (`git tag v0.2.0`).
   left, as in Settings, so there is no long list to scroll through. The
   title shows the deck, and its preset is always visible.
 - **Help for each option.** **X** on a deck option explains it, in Anki's
-  own words and in your language.
+  own words, and in your language where Anki has a translation.
 - **Learning steps without the keyboard.** Choose a step with left and
   right, change it with up and down, and add or remove steps with **+** and
   **X**.
