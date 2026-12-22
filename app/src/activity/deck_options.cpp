@@ -1,5 +1,6 @@
 #include "activity/deck_options.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -10,7 +11,9 @@
 #include "util/keyboard.hpp"
 #include "util/settings.hpp"
 #include "util/sync_flow.hpp"
+#include "view/help_window.hpp"
 #include "view/number_input.hpp"
+#include "view/steps_input.hpp"
 
 using namespace brls::literals;
 
@@ -29,6 +32,8 @@ constexpr float SIDE        = 40;
 constexpr float COLUMN_W    = 1280 - SIDEBAR_W - 2 * SIDE;
 // The longest a row's value gets before its name does.
 constexpr float VALUE_W = 430;
+// The fork's slider for a weekday: 0 to 100% in 25% steps.
+constexpr int EASY_STEPS = 4;
 
 brls::Header* header(const std::string& title)
 {
@@ -246,12 +251,7 @@ void DeckOptionsActivity::onContentAvailable()
 // Start a section: the rows added to `list` from here on are its.
 void DeckOptionsActivity::section(const std::string& title)
 {
-    list = new brls::Box(brls::Axis::COLUMN);
-    list->setPadding(20, SIDE, 30, SIDE);
-    auto* page = new brls::ScrollingFrame();
-    page->setContentView(list);
-    page->setGrow(1.0f);
-    page->setVisibility(brls::Visibility::GONE);
+    auto* page = this->page();
     // B: from the rows to the sections, as in Settings (by touch, out).
     page->registerAction("hints/back"_i18n, brls::BUTTON_B, [this](brls::View*) {
         if (brls::Application::getInputType() == brls::InputType::TOUCH)
@@ -265,6 +265,30 @@ void DeckOptionsActivity::section(const std::string& title)
     sections.push_back(page);
     sidebar->addItem(title, [this, index](brls::View*) { showSection(index); });
     sidebar->getItem(index)->setHeight(SECTION_H);
+    // (left from More RWKV options: back to the section it is part of)
+    sidebar->getItem(index)->getFocusEvent()->subscribe([this](brls::View*) {
+        if (morePage && morePage->getVisibility() == brls::Visibility::VISIBLE)
+            showSection(shown);
+    });
+}
+
+// A hidden page: the rows added to `list` from here on are its.
+brls::ScrollingFrame* DeckOptionsActivity::page()
+{
+    list = new brls::Box(brls::Axis::COLUMN);
+    list->setPadding(20, SIDE, 30, SIDE);
+    auto* page = new brls::ScrollingFrame();
+    page->setContentView(list);
+    page->setGrow(1.0f);
+    page->setVisibility(brls::Visibility::GONE);
+    return page;
+}
+
+void DeckOptionsActivity::openMore()
+{
+    sections[shown]->setVisibility(brls::Visibility::GONE);
+    morePage->setVisibility(brls::Visibility::VISIBLE);
+    brls::Application::giveFocus(morePage);
 }
 
 // Its rows are all built once and stay (a change updates them in place):
@@ -272,6 +296,8 @@ void DeckOptionsActivity::section(const std::string& title)
 void DeckOptionsActivity::showSection(int index)
 {
     shown = index;
+    if (morePage)
+        morePage->setVisibility(brls::Visibility::GONE);
     for (int i = 0; i < (int)sections.size(); i++)
         sections[i]->setVisibility(i == index ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
 }
@@ -307,6 +333,8 @@ void DeckOptionsActivity::fill(const anki::json& options)
     values           = options["values"];
     fsrs             = options.value("fsrs", false);
     labels           = options["labels"];
+    helps            = options["help"];
+    helps["autoplay"] = t("autoplay_help"); // (worded the other way round here)
     orderChoicesJson = options["choices"];
     built            = true;
 
@@ -387,7 +415,10 @@ void DeckOptionsActivity::fill(const anki::json& options)
     toggle(t("bury_interday"), "bury_interday_learning");
 
     list->addView(header(t("audio")));
-    toggle(t("no_autoplay"), "disable_autoplay");
+    // (the desktop's "Don't play audio automatically", the other way round:
+    // on is what it does)
+    inverted.insert("disable_autoplay");
+    toggle(t("autoplay"), "disable_autoplay", "autoplay");
     toggle(t("skip_question_audio"), "skip_question_when_replaying_answer");
 
     list->addView(header(t("timer")));
@@ -407,7 +438,7 @@ void DeckOptionsActivity::fill(const anki::json& options)
     section(t("advanced"));
     number(t("maximum_interval"), "maximum_review_interval", false);
     // FSRS's same-day minimum interval, in Advanced as on the desktop.
-    steps(label("fsrs_minimum_interval", t("fsrs_minimum_interval")), "fsrs_minimum_interval", "1s 10m 1h 1d");
+    steps(label("fsrs_minimum_interval", t("fsrs_minimum_interval")), "fsrs_minimum_interval", true);
     fsrsOnRows.push_back(list->getChildren().back());
     // Custom scheduling: JavaScript for every deck, written in Anki desktop
     // (AnkiNX runs it when studying); here whether there is some, and a way
@@ -433,6 +464,7 @@ void DeckOptionsActivity::fill(const anki::json& options)
         return true;
     });
     list->addView(customSchedulingCell);
+    help(t("custom_scheduling"), "custom_scheduling");
     // (their rows are in several sections)
     deck      = options["deck"];
     rwkvModel = options["rwkv_model"];
@@ -440,7 +472,9 @@ void DeckOptionsActivity::fill(const anki::json& options)
     // A name too long beside its value ends in "..." (and scrolls while
     // focused) instead of running into it: some translations are. (borealis
     // lays out 300 for a value, and draws a longer one over the name)
-    for (brls::ScrollingFrame* page : sections)
+    std::vector<brls::ScrollingFrame*> pages = sections;
+    pages.push_back(morePage);
+    for (brls::ScrollingFrame* page : pages)
         for (brls::View* row : dynamic_cast<brls::Box*>(page->getChildren()[0])->getChildren())
             if (auto* cell = dynamic_cast<brls::DetailCell*>(row))
             {
@@ -578,6 +612,7 @@ void DeckOptionsActivity::fillScheduler(const anki::json& options)
                                 apply({ { "values", { { "scheduler", choice } } } });
                         });
     list->addView(schedulerCell);
+    help(label("review_scheduler", t("fsrs_version")), "scheduler");
     size_t from = list->getChildren().size();
     note(label("scheduler_disabled", ""));
     // (SM-2's values: in Advanced on the desktop, whose sections are all on
@@ -625,6 +660,7 @@ void DeckOptionsActivity::fillScheduler(const anki::json& options)
         return true;
     });
     list->addView(deckRetentionCell);
+    help(label("desired_retention", t("desired_retention")), "desired_retention");
     collect(from, retentionRows);
 
     fillRwkv();
@@ -664,7 +700,25 @@ void DeckOptionsActivity::fillRwkv()
     toggle(label("rwkv_enforce_grade_order", "Keep answer buttons in order"), "rwkv_enforce_grade_order");
     collect(from, curveRows);
 
-    subheading(label("advanced", t("advanced")));
+    // The rest is set once, if at all: on a page of its own.
+    moreCell = new brls::DetailCell();
+    moreCell->setText(t("rwkv_more"));
+    moreCell->registerClickAction([this](brls::View*) {
+        openMore();
+        return true;
+    });
+    list->addView(moreCell);
+    collect(start, rwkvRows);
+
+    brls::Box* section = list;
+    morePage           = page();
+    morePage->registerAction("hints/back"_i18n, brls::BUTTON_B, [this](brls::View*) {
+        showSection(shown);
+        brls::Application::giveFocus(moreCell);
+        return true;
+    }, false, false, brls::SOUND_BACK);
+    panes->addView(morePage);
+    list->addView(header(t("rwkv_more")));
     // The model: this console's, as the desktop's is its profile's.
     rwkvSizeCell = new brls::SelectorCell();
     rwkvSizeCell->init(label("rwkv_model", "Model"), { label("rwkv_model_small", "Small"), label("rwkv_model_tiny", "Tiny") },
@@ -682,6 +736,7 @@ void DeckOptionsActivity::fillRwkv()
         setRwkvModel({ { "single_model", on } });
     });
     list->addView(singleModelCell);
+    help(label("rwkv_single_model", "Use one model for both schedulers"), "rwkv_single_model");
     // (the desktop's scope note speaks of "this computer" and a rebuild prompt)
     note(t("rwkv_model_scope"));
     from = list->getChildren().size();
@@ -690,7 +745,7 @@ void DeckOptionsActivity::fillRwkv()
     toggle(label("rwkv_candidate_refresh", "Faster, approximate queue updates"), "rwkv_candidate_refresh");
     number(label("rwkv_refresh_interval", "Update the RWKV queue every"), "rwkv_refresh_interval", false);
     collect(from, instantRows);
-    collect(start, rwkvRows);
+    list = section;
 }
 
 // Daily Limits' RWKV-Instant rows (shown with RWKV-Instant only), where the
@@ -699,13 +754,18 @@ void DeckOptionsActivity::fillRwkv()
 void DeckOptionsActivity::fillRwkvLimits()
 {
     size_t from = list->getChildren().size();
-    number(label("rwkv_minimum_reviews_per_day", "Minimum reviews per day"), "rwkv_minimum_reviews_per_day", false);
+    // The preset's, this deck's and today's: the desktop's three tabs.
+    std::string minimum = label("rwkv_minimum_reviews_per_day", "Minimum reviews per day");
+    number(minimum + " · " + label("shared_preset", "Shared preset"), "rwkv_minimum_reviews_per_day", false);
+    deckMinimumCell  = minimumRow(label("deck_only", "Deck only"), "rwkv_minimum", t("deck_retention_preset"));
+    todayMinimumCell = minimumRow(label("today_only", "Today only"), "rwkv_minimum_today", t("today_unset"));
     toggle(label("rwkv_new_cards_ignore_minimum", "New cards ignore minimum reviews"), "rwkv_new_cards_ignore_minimum");
     respectSubdeckCell = new brls::BooleanCell();
     respectSubdeckCell->init(label("rwkv_respect_subdeck_minimums", "Also honor subdeck minimums"), false, [this](bool on) {
         apply({ { "deck", { { "rwkv_respect_subdeck_minimums", on } } } });
     });
     list->addView(respectSubdeckCell);
+    help(label("rwkv_respect_subdeck_minimums", "Also honor subdeck minimums"), "rwkv_respect_subdeck_minimums");
     // The desktop applies the switch to the subdecks when saving; here,
     // where each change saves at once, it is an action: asked, then done,
     // and only for a deck that has subdecks.
@@ -730,6 +790,42 @@ void DeckOptionsActivity::fillRwkvLimits()
     collect(from, instantRows);
 }
 
+brls::DetailCell* DeckOptionsActivity::minimumRow(const std::string& scope, const std::string& key,
+                                                  const std::string& unset)
+{
+    std::string title = label("rwkv_minimum_reviews_per_day", "Minimum reviews per day") + " · " + scope;
+    auto* cell        = new brls::DetailCell();
+    cell->setText(title);
+    cell->registerClickAction([this, title, key, unset](brls::View*) {
+        if (!deck.is_object())
+            return true;
+        // Without its own, it starts from the one that counts instead.
+        bool own           = deck[key].is_number();
+        const anki::json& from = own ? deck[key]
+                                 : deck["rwkv_minimum"].is_number() ? deck["rwkv_minimum"]
+                                                                    : values["rwkv_minimum_reviews_per_day"];
+        double current = from.is_number() ? from.get<double>() : 0;
+        auto save      = [this, key, token = alive](anki::json value) {
+            if (*token)
+                apply({ { "deck", { { key, value } } } });
+        };
+        NumberInput::Extra none;
+        if (own)
+            none = { unset, [save] { save(nullptr); } };
+        // (0 is a choice too: no minimum here, whatever the preset has)
+        NumberInput::open(title, numberSpec("rwkv_minimum_reviews_per_day", false), current,
+                          [save, own, current](double number) {
+                              if (!own || !number_value::same(number, current))
+                                  save((int64_t)std::llround(number));
+                          },
+                          none);
+        return true;
+    });
+    list->addView(cell);
+    help(title, "rwkv_minimum_reviews_per_day");
+    return cell;
+}
+
 // The desktop's FSRS section: parameters (optimized on the console), the
 // FSRS-7 options, and the fork's same-day options.
 void DeckOptionsActivity::fillFsrs(const anki::json& options)
@@ -744,6 +840,7 @@ void DeckOptionsActivity::fillFsrs(const anki::json& options)
         return true;
     });
     list->addView(optimizeCell);
+    help(label("optimize", t("optimize")), "optimize");
     // FSRS-7's optimizer options, per preset (as in the fork's deck options).
     for (const char* key : { "fsrs_include_same_day", "fsrs_scheduling_penalties" })
     {
@@ -787,6 +884,7 @@ void DeckOptionsActivity::fillFsrs(const anki::json& options)
         showEasyDaysNotes();
     });
     list->addView(rescheduleCell);
+    help(label("reschedule", t("reschedule")), "reschedule");
     rescheduleWarning = note(label("reschedule_warning", ""));
     rescheduleWarning->setVisibility(brls::Visibility::GONE);
     collectionToggle(label("health_check", t("health_check")), "fsrs_health_check",
@@ -906,6 +1004,7 @@ void DeckOptionsActivity::orderChoice(const std::string& key)
     });
     orderChoices[key] = { cell, {} };
     list->addView(cell);
+    help(label(key, key), key);
     showOrderChoices();
 }
 
@@ -957,29 +1056,7 @@ void DeckOptionsActivity::fillEasyDays(const anki::json& options)
                      options.value("load_balancer", false));
     collectionToggle(label("review_fuzz_enabled", "Enable review fuzz"), "review_fuzz_enabled",
                      options.value("review_fuzz_enabled", true));
-    std::vector<std::string> named = { "Minimum", "Reduced", "Normal" };
-    if (labels.is_object() && labels["easy_days_levels"].is_array() && labels["easy_days_levels"].size() == 3)
-        named = labels["easy_days_levels"].get<std::vector<std::string>>();
-    std::vector<std::string> levels = { named[0] + " (0%)", "25%", named[1] + " (50%)", "75%", named[2] + " (100%)" };
-    const char* weekdays[] = { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" };
-    for (int day = 0; day < 7; day++)
-    {
-        std::string name = weekdays[day];
-        if (labels.is_object() && labels["easy_days_weekdays"].is_array() && labels["easy_days_weekdays"].size() == 7)
-            name = labels["easy_days_weekdays"][day].get<std::string>();
-        auto* cell = new brls::SelectorCell();
-        cell->init(name, levels, 4, [this, day](int index) {
-            if (index < 0 || index > 4 || !values["easy_days"].is_array() || values["easy_days"].size() != 7)
-                return;
-            anki::json days = values["easy_days"];
-            if (days[day].get<double>() == index / 4.0)
-                return;
-            days[day] = index / 4.0;
-            apply({ { "values", { { "easy_days", days } } } });
-        });
-        easyDayCells.push_back(cell);
-        list->addView(cell);
-    }
+    fillWeek();
     subheading(label("review_fuzz", "Review fuzz"));
     collectionNumber(label("review_fuzz_base", "Base fuzz (days)"), "review_fuzz_base", false);
     collectionNumber(label("review_fuzz_factor_short", "Fuzz factor (2.5-7 days)"), "review_fuzz_factor_short", true);
@@ -1025,6 +1102,55 @@ void DeckOptionsActivity::fillEasyDays(const anki::json& options)
     showEasyDays(options);
 }
 
+// The seven weekdays side by side: left and right go through them.
+void DeckOptionsActivity::fillWeek()
+{
+    std::vector<std::string> named = { "Minimum", "Reduced", "Normal" };
+    if (labels.is_object() && labels["easy_days_levels"].is_array() && labels["easy_days_levels"].size() == 3)
+        named = labels["easy_days_levels"].get<std::vector<std::string>>();
+    std::vector<std::string> levels;
+    for (int step = 0; step <= EASY_STEPS; step++)
+    {
+        std::string share = std::to_string(step * 100 / EASY_STEPS) + "%";
+        levels.push_back(step * 2 % EASY_STEPS ? share : named[step * 2 / EASY_STEPS] + " (" + share + ")");
+    }
+    const char* weekdays[] = { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" };
+    auto* week             = new brls::Box(brls::Axis::ROW);
+    week->setMarginBottom(16);
+    for (int day = 0; day < 7; day++)
+    {
+        std::string name = weekdays[day];
+        if (labels.is_object() && labels["easy_days_weekdays"].is_array() && labels["easy_days_weekdays"].size() == 7)
+            name = labels["easy_days_weekdays"][day].get<std::string>();
+        auto* cell = new DayCell(name);
+        cell->setWidth(COLUMN_W / 7);
+        cell->registerClickAction([this, name, levels, day](brls::View*) {
+            if (!values["easy_days"].is_array() || values["easy_days"].size() != 7)
+                return true;
+            // (the nearest level: other values come only from add-ons)
+            double share   = std::clamp(values["easy_days"][day].get<double>(), 0.0, 1.0);
+            auto* dropdown = new brls::Dropdown(name, levels, [this, day, token = alive](int index) {
+                if (!*token || index < 0 || index > EASY_STEPS)
+                    return;
+                anki::json days = values["easy_days"];
+                double chosen   = (double)index / EASY_STEPS;
+                if (days[day].get<double>() == chosen)
+                    return;
+                days[day] = chosen;
+                // (existing reviews keep their dates: the desktop warns)
+                easyDaysChanged = true;
+                apply({ { "values", { { "easy_days", days } } } });
+            }, (int)std::lround(share * EASY_STEPS));
+            brls::Application::pushActivity(new brls::Activity(app::withoutStatus(dropdown)));
+            return true;
+        });
+        easyDayCells.push_back(cell);
+        week->addView(cell);
+    }
+    list->addView(week);
+    note(t("easy_days_note"));
+}
+
 void DeckOptionsActivity::showEasyDays(const anki::json& options)
 {
     bool normalDay = false;
@@ -1033,8 +1159,7 @@ void DeckOptionsActivity::showEasyDays(const anki::json& options)
         {
             double share = values["easy_days"][day].get<double>();
             normalDay    = normalDay || share == 1.0;
-            // (the nearest step: other values come only from add-ons)
-            easyDayCells[day]->setSelection((int)std::lround(std::fmin(std::fmax(share, 0.0), 1.0) * 4), true);
+            easyDayCells[day]->setShare(share);
         }
     collectionValues = options;
     for (auto& [arg, row] : collectionNumbers)
@@ -1100,6 +1225,11 @@ void DeckOptionsActivity::showDeckValues()
 {
     std::string own = deckRetentionText();
     deckRetentionCell->setDetailText(own.empty() ? t("deck_retention_preset") : own);
+    auto minimum = [this](const char* key, const std::string& unset) {
+        return deck.is_object() && deck[key].is_number() ? formatValue(deck[key], false) : unset;
+    };
+    deckMinimumCell->setDetailText(minimum("rwkv_minimum", t("deck_retention_preset")));
+    todayMinimumCell->setDetailText(minimum("rwkv_minimum_today", t("today_unset")));
     respectSubdeckCell->setOn(deck.is_object() && deck.value("rwkv_respect_subdeck_minimums", false), false);
     if (rwkvModel.is_object())
     {
@@ -1155,21 +1285,25 @@ void DeckOptionsActivity::number(const std::string& title, const std::string& ke
     });
     details[key] = { cell, decimal };
     list->addView(cell);
+    help(title, key);
 }
 
-void DeckOptionsActivity::steps(const std::string& title, const std::string& key, const std::string& format)
+void DeckOptionsActivity::steps(const std::string& title, const std::string& key, bool single)
 {
     auto* cell = new brls::DetailCell();
     cell->setText(title);
     cell->setDetailText(values.value(key, ""));
-    cell->registerClickAction([this, title, key, format](brls::View*) {
-        keyboard::text(title + " (" + format + ")", values.value(key, ""), 60, [this, key](const std::string& text) {
-            apply({ { "values", { { key, text } } } });
+    cell->registerClickAction([this, title, key, single](brls::View*) {
+        std::string current = values.value(key, "");
+        StepsInput::open(title, current, single, [this, key, current, token = alive](const std::string& text) {
+            if (*token && text != current)
+                apply({ { "values", { { key, text } } } });
         });
         return true;
     });
     details[key] = { cell, false };
     list->addView(cell);
+    help(title, key);
 }
 
 // A search of Anki's (empty: the default).
@@ -1186,6 +1320,7 @@ void DeckOptionsActivity::search(const std::string& title, const std::string& ke
     });
     details[key] = { cell, false };
     list->addView(cell);
+    help(title, key);
 }
 
 void DeckOptionsActivity::choice(const std::string& title, const std::string& key,
@@ -1202,14 +1337,29 @@ void DeckOptionsActivity::choice(const std::string& title, const std::string& ke
     });
     choices[key] = { cell, options };
     list->addView(cell);
+    help(title, key);
 }
 
-void DeckOptionsActivity::toggle(const std::string& title, const std::string& key)
+void DeckOptionsActivity::toggle(const std::string& title, const std::string& key, const std::string& helpKey)
 {
     auto* cell = new brls::BooleanCell();
-    cell->init(title, values.value(key, false), [this, key](bool on) { apply({ { "values", { { key, on } } } }); });
+    bool other = inverted.count(key) > 0;
+    cell->init(title, values.value(key, false) != other,
+               [this, key, other](bool on) { apply({ { "values", { { key, on != other } } } }); });
     toggles[key] = cell;
     list->addView(cell);
+    help(title, helpKey.empty() ? key : helpKey);
+}
+
+// X on the row just added: what the option does, if there is a text for it.
+void DeckOptionsActivity::help(const std::string& title, const std::string& key)
+{
+    if (!helps.is_object() || !helps[key].is_string() || helps[key].get<std::string>().empty())
+        return;
+    list->getChildren().back()->registerAction(t("help"), brls::BUTTON_X, [this, title, key](brls::View*) {
+        HelpWindow::open(title, helps[key].get<std::string>());
+        return true;
+    });
 }
 
 brls::BooleanCell* DeckOptionsActivity::collectionToggle(const std::string& title, const std::string& arg, bool on)
@@ -1218,6 +1368,7 @@ brls::BooleanCell* DeckOptionsActivity::collectionToggle(const std::string& titl
     cell->init(title, on, [this, arg](bool on) { apply({ { arg, on } }); });
     collectionToggles[arg] = cell;
     list->addView(cell);
+    help(title, arg);
     return cell;
 }
 
@@ -1242,6 +1393,7 @@ void DeckOptionsActivity::paramsRow()
         return true;
     });
     list->addView(paramsCell);
+    help(t("fsrs_params"), "fsrs_params");
 }
 
 // The parameters row and the RWKV note follow the preset's values.
@@ -1306,7 +1458,7 @@ void DeckOptionsActivity::refresh(const anki::json& options)
     for (auto& [key, row] : details)
         row.first->setDetailText(formatValue(values[key], row.second));
     for (auto& [key, cell] : toggles)
-        cell->setOn(values.value(key, false), false);
+        cell->setOn(values.value(key, false) != (inverted.count(key) > 0), false);
     for (auto& [key, choice] : choices)
         for (size_t i = 0; i < choice.second.size(); i++)
             if (values.value(key, "") == choice.second[i])

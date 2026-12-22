@@ -1512,6 +1512,7 @@ impl State {
             "off"
         };
         let limits = info.current_deck.as_ref().and_then(|d| d.limits.clone()).unwrap_or_default();
+        let minimum = limits.rwkv_review_minimum.unwrap_or_default();
         // Its subdecks, for "apply to all subdecks" (shown only when it has some).
         let prefix = format!("{}::", info.current_deck.as_ref().map_or("", |d| d.name.as_str()));
         let subdecks = self
@@ -1558,6 +1559,9 @@ impl State {
                 "desired_retention": limits.desired_retention,
                 "rwkv_respect_subdeck_minimums": limits.rwkv_respect_subdeck_minimums.unwrap_or(false),
                 "subdecks": subdecks,
+                // RWKV-Instant's minimum of reviews: this deck's, and today's.
+                "rwkv_minimum": minimum.deck_override,
+                "rwkv_minimum_today": minimum.today_override.filter(|_| minimum.today_active == Some(true)),
             },
             // This console's (the desktop keeps them per profile, unsynced).
             "rwkv_model": {
@@ -1566,6 +1570,8 @@ impl State {
             },
             // The desktop's own wording, translated as there.
             "labels": labels,
+            // ... and its help for each option.
+            "help": crate::deck_help::texts(&self.tr),
             // Display order's choices (values and the desktop's words).
             "choices": crate::display_order::choices(&inner, info.fsrs, &info.field_names, &self.tr),
             // Easy Days: the review fuzz ranges, by default and as saved.
@@ -3284,6 +3290,21 @@ fn set_deck_limits(
             "rwkv_apply_respect_subdeck_minimums_to_children" => {
                 limits.rwkv_apply_respect_subdeck_minimums_to_children = value.as_bool().ok_or_else(bad)?
             }
+            // (as the desktop's "This deck" and "Today only" tabs save them; the
+            // other one stays)
+            "rwkv_minimum" | "rwkv_minimum_today" => {
+                let number = match value {
+                    Value::Null => None,
+                    _ => Some(value.as_u64().filter(|&n| n <= 9999).ok_or_else(bad)? as u32),
+                };
+                let minimum = limits.rwkv_review_minimum.get_or_insert_with(Default::default);
+                if key == "rwkv_minimum" {
+                    minimum.deck_override = number;
+                } else {
+                    minimum.today_override = number;
+                    minimum.today_active = Some(number.is_some());
+                }
+            }
             _ => return Err(ApiError::new("args", format!("unknown deck option {key}"))),
         }
     }
@@ -3341,6 +3362,7 @@ fn deck_option_labels(tr: &I18n) -> Value {
 fn preset_labels(tr: &I18n) -> Value {
     let s = |text: std::borrow::Cow<str>| without_bidi_isolates(&text);
     json!({
+        "today_only": s(tr.deck_config_today_only()),
         "add_preset": s(tr.deck_config_add_group()),
         "clone_preset": s(tr.deck_config_clone_group()),
         "rename_preset": s(tr.deck_config_rename_group()),

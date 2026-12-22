@@ -296,6 +296,23 @@ fn deck_options_keep_desktop_settings() {
     ok("set_deck_options", json!({ "deck_id": 1, "deck": { "desired_retention": null } }));
     assert!(ok("deck_options", deck.clone())["deck"]["desired_retention"].is_null(), "back to the preset's");
     assert_eq!(error_kind("set_deck_options", json!({ "deck_id": 1, "deck": { "desired_retention": 0.5 } })), "args");
+    // RWKV's minimum of reviews: the deck's and today's, each on its own.
+    let minimum = |set: Value| {
+        ok("set_deck_options", json!({ "deck_id": 1, "deck": set }));
+        let deck = ok("deck_options", deck.clone())["deck"].clone();
+        (deck["rwkv_minimum"].clone(), deck["rwkv_minimum_today"].clone())
+    };
+    assert_eq!(minimum(json!({ "rwkv_respect_subdeck_minimums": true })), (Value::Null, Value::Null));
+    assert_eq!(minimum(json!({ "rwkv_minimum": 0 })), (json!(0), Value::Null));
+    assert_eq!(minimum(json!({ "rwkv_minimum_today": 25 })), (json!(0), json!(25)));
+    assert_eq!(minimum(json!({ "rwkv_minimum": null })), (Value::Null, json!(25)));
+    assert_eq!(minimum(json!({ "desired_retention": null })), (Value::Null, json!(25)), "other changes keep it");
+    assert_eq!(minimum(json!({ "rwkv_minimum_today": null })), (Value::Null, Value::Null));
+    assert_eq!(error_kind("set_deck_options", json!({ "deck_id": 1, "deck": { "rwkv_minimum": 10_000 } })), "args");
+    let help = ok("deck_options", deck.clone())["help"].clone();
+    for key in ["scheduler", "learn_steps", "rwkv_minimum_reviews_per_day"] {
+        assert!(help[key].as_str().is_some_and(|text| !text.is_empty()), "{key}");
+    }
     assert!(ok("deck_options", deck.clone())["labels"]["review_scheduler"].as_str().is_some_and(|s| !s.is_empty()));
     ok("set_deck_options", json!({ "deck_id": 1, "values": { "scheduler": "fsrs-7", "rwkv_precompute_next_card": true, "rwkv_candidate_refresh": false, "rwkv_refresh_interval": 1 } }));
 

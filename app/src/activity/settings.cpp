@@ -348,11 +348,8 @@ std::string hiraganaText()
 
 void showHiragana(brls::DetailCell* cell)
 {
-    auto theme = brls::Application::getTheme();
     cell->setDetailText(hiraganaText());
-    // (Off in grey, as the switches show it)
-    cell->setDetailTextColor(settings::get("kana_card_types").size() ? theme["brls/list/listItem_value_color"]
-                                                                     : theme["brls/text_disabled"]);
+    showOff(cell, settings::get("kana_card_types").empty());
 }
 
 // The card types whose typed answers are hiragana: each note type of the
@@ -770,6 +767,7 @@ brls::View* SettingsActivity::backgroundTab()
     auto* natureNote   = new brls::Label();
     natureNote->setFontSize(16);
     natureNote->setMarginTop(8);
+    natureNote->setMarginBottom(14);
     natureNote->setMarginLeft(16);
     natureNote->setTextColor(brls::Application::getTheme()["brls/header/subtitle"]);
     natureNote->setText(natureNoteOf(level));

@@ -5,11 +5,13 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "anki/api.hpp"
+#include "view/day_cell.hpp"
 
 // A deck's options (Y on the deck overview), as Anki's deck options screen:
 // daily limits, steps, lapses, burying, audio, timer, auto advance, FSRS
@@ -37,6 +39,8 @@ class DeckOptionsActivity : public brls::Activity
     // Settings; `section` starts one, and the rows added next are its.
     void section(const std::string& title);
     void showSection(int index);
+    brls::ScrollingFrame* page();
+    void openMore();
     void refresh(const anki::json& options);
     // The desktop's Scheduler section, then its RWKV and FSRS sections.
     void fillScheduler(const anki::json& options);
@@ -44,6 +48,9 @@ class DeckOptionsActivity : public brls::Activity
     // RWKV-Instant's rows in Daily Limits (the minimum of reviews and its
     // two options), as the desktop has them since build 118.
     void fillRwkvLimits();
+    // The minimum of reviews of this deck or of today (`key` of the deck's
+    // options): a number, or none (`unset`).
+    brls::DetailCell* minimumRow(const std::string& scope, const std::string& key, const std::string& unset);
     void fillFsrs(const anki::json& options);
     void showCustomScheduling();
     // The preset selector and its menu (the desktop's Save menu actions).
@@ -54,6 +61,7 @@ class DeckOptionsActivity : public brls::Activity
     void fillEasyDays(const anki::json& options);
     // Easy Days' values: the weekdays' levels, the fuzz preview and warnings.
     void showEasyDays(const anki::json& options);
+    void fillWeek();
     void showEasyDaysNotes();
     // Rows for the chosen schedulers, as the desktop shows them.
     void showSchedulerRows();
@@ -75,8 +83,8 @@ class DeckOptionsActivity : public brls::Activity
 
     // Rows.
     void number(const std::string& title, const std::string& key, bool decimal);
-    // Text such as "1m 10m 1d"; `format` is shown on the keyboard as an example.
-    void steps(const std::string& title, const std::string& key, const std::string& format = "1m 10m 1d");
+    // Steps such as "1m 10m 1d"; `single`: always one duration.
+    void steps(const std::string& title, const std::string& key, bool single = false);
     // A collection-wide switch sent as `arg` (not one of the preset's values).
     brls::BooleanCell* collectionToggle(const std::string& title, const std::string& arg, bool on);
     // FSRS parameters: whether they are the defaults; offers to reset them.
@@ -89,7 +97,10 @@ class DeckOptionsActivity : public brls::Activity
     void search(const std::string& title, const std::string& key);
     void showOptimized(const anki::json& result);
     void applyOptimized();
-    void toggle(const std::string& title, const std::string& key);
+    // `helpKey`: its help's, if not `key`.
+    void toggle(const std::string& title, const std::string& key, const std::string& helpKey = "");
+    // X on the row just added shows what the option does (the desktop's text).
+    void help(const std::string& title, const std::string& key);
     // A choice among `options` (backend values), shown as `names`.
     void choice(const std::string& title, const std::string& key, const std::vector<std::string>& options,
                 const std::vector<std::string>& names);
@@ -108,6 +119,8 @@ class DeckOptionsActivity : public brls::Activity
     // Value rows, to refresh in place: key -> (cell, shown with decimals).
     std::map<std::string, std::pair<brls::DetailCell*, bool>> details;
     std::map<std::string, brls::BooleanCell*> toggles;
+    // Switches shown the other way round (on: the value is false).
+    std::set<std::string> inverted;
     std::map<std::string, std::pair<brls::SelectorCell*, std::vector<std::string>>> choices;
     // The Review scheduler ("sm2" first while FSRS is off).
     brls::SelectorCell* schedulerCell = nullptr;
@@ -127,6 +140,8 @@ class DeckOptionsActivity : public brls::Activity
     brls::DetailCell* paramsCell = nullptr;
     // The desktop's wording (deck_options' labels).
     anki::json labels;
+    // Each option's help, by its key.
+    anki::json helps;
     // The presets (ids in the selector's order) and the deck's.
     brls::SelectorCell* presetCell = nullptr;
     std::vector<int64_t> presetIds;
@@ -138,7 +153,7 @@ class DeckOptionsActivity : public brls::Activity
     std::map<std::string, std::pair<brls::SelectorCell*, std::vector<anki::json>>> orderChoices;
     // Easy Days: the weekdays (Monday first), the collection-wide numbers
     // (arg -> cell, percent), the preview and the warnings.
-    std::vector<brls::SelectorCell*> easyDayCells;
+    std::vector<DayCell*> easyDayCells;
     std::map<std::string, std::pair<brls::DetailCell*, bool>> collectionNumbers;
     // The fuzz preview's cells (a header row, then one per interval), and the
     // preview as when the screen opened (its "Current fuzz").
@@ -156,6 +171,13 @@ class DeckOptionsActivity : public brls::Activity
     brls::DetailCell* deckRetentionCell = nullptr;
     brls::BooleanCell* respectSubdeckCell = nullptr;
     brls::DetailCell* applySubdecksCell   = nullptr;
+    // RWKV's minimum of reviews for this deck and for today.
+    brls::DetailCell* deckMinimumCell  = nullptr;
+    brls::DetailCell* todayMinimumCell = nullptr;
+    // "More RWKV options": a page of the Scheduler section, opened by its row
+    // and closed with B.
+    brls::ScrollingFrame* morePage = nullptr;
+    brls::DetailCell* moreCell     = nullptr;
     brls::SelectorCell* rwkvSizeCell = nullptr;
     brls::BooleanCell* singleModelCell = nullptr;
     // Whether the collection has custom scheduling code (written in Anki
