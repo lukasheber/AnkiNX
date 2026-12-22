@@ -351,7 +351,8 @@ brls::Label* DeckOptionsActivity::note(const std::string& text)
     note->setFontSize(16);
     note->setMarginLeft(16);
     note->setMarginRight(16);
-    note->setMarginBottom(8);
+    // (clear of the highlight border of a row right below)
+    note->setMarginBottom(14);
     // (under a row that takes focus: clear of its highlight border)
     if (!list->getChildren().empty() && list->getChildren().back()->isFocusable())
         note->setMarginTop(10);
