@@ -291,12 +291,12 @@ void DeckOptionsActivity::fill(const anki::json& options)
     list->addView(sharedNote);
     showPresets(options);
 
+    // Before the sections whose rows depend on it.
+    fillFsrs(options);
+
     section(t("daily_limits"));
     number(t("new_per_day"), "new_per_day", false);
     number(t("reviews_per_day"), "reviews_per_day", false);
-
-    // Before the sections whose rows depend on it.
-    fillFsrs(options);
 
     section(t("new_cards"));
     steps(t("learn_steps"), "learn_steps");
