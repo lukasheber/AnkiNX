@@ -1367,7 +1367,7 @@ void ReviewerActivity::showRwkvWait(const anki::json& status)
                                  : "ankinx/review/rwkv_wait_start"_i18n;
     std::string body = "<div style=\"text-align:center; margin-top:100px; font-size:26px\">" +
                        escapeHtml("ankinx/review/rwkv_wait_title"_i18n) + "</div>" +
-                       "<p style=\"text-align:center; font-size:22px; margin:24px 80px\">" + escapeHtml(text) + "</p>";
+                       "<p style=\"text-align:center; font-size:22px; line-height:1.4; margin:24px 80px\">" + escapeHtml(text) + "</p>";
     ++timerGeneration;
     timerLabel->setVisibility(brls::Visibility::GONE);
     card["css"]        = "";
