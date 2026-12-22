@@ -156,8 +156,7 @@ changes below stay: the old models never read show times.
   validation folds) now reports the fork's per-preset progress.
 - Released as 0.13.9-fsrs7 on 2026-12-21.
 
-After 0.13.9-fsrs7, on `ankinx-next` / `fsrs7-next`, until the fork's next
-release:
+0.13.10-fsrs7 (the fork's main, not yet in one of its releases):
 
 - 2f90ae926 (2026-12-21, after build 127): the minimum of intervening
   reviews only applies on the study day of the card's last answer; the

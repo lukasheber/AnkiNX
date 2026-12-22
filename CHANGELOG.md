@@ -8,6 +8,21 @@ features are still arriving). The version lives in `VERSION`: the `.nro`
 How to release: update `VERSION` and the crate version, add a section here,
 build, then commit and tag (`git tag v0.2.0`).
 
+## 0.13.10-fsrs7 (2026-12-21, experimental)
+
+Fixes for small decks and desired retention with RWKV-Instant.
+
+### RWKV
+
+- **Small decks no longer get stuck.** With RWKV-Instant, a deck with only
+  a few review cards could stay blocked for good, waiting for other reviews
+  between repeats. That minimum now starts over each study day, as in the
+  FSRS-7 version for computers from its next release on.
+- **Desired retention applies right away.** RWKV-Instant kept using the
+  old value until AnkiNX was reopened.
+- **Easier to read.** The lines of the message shown while RWKV gets
+  ready no longer touch.
+
 ## 0.13.9-fsrs7 (2026-12-21, experimental)
 
 The FSRS-7 edition catches up with the computer's FSRS-7 build 127, and
