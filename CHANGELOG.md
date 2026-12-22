@@ -16,6 +16,8 @@ build, then commit and tag (`git tag v0.2.0`).
   study open a small window: left and right change the value, up and down
   change it faster, and it stays within the allowed range. **Y** types it on
   a number pad.
+- **Easier to read deck options.** The options are a narrower column in the
+  middle of the screen, so each value is closer to its name.
 
 ## 0.13.10-fsrs7 (2026-12-21, experimental)
 
