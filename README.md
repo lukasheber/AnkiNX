@@ -238,7 +238,7 @@ bash app/build.sh                   # the app -> app/dist/AnkiNX.nro
 
 On this branch (`experimental/fsrs7`) the backend is built from the unofficial
 FSRS-7 fork of Anki 26.11b1 ([JSchoreels/anki](https://github.com/JSchoreels/anki),
-build 127), pinned in `tools/env.sh`; `bash tools/fetch_anki.sh` puts it,
+just after build 127), pinned in `tools/env.sh`; `bash tools/fetch_anki.sh` puts it,
 unmodified, in `source_code/anki-fsrs7` (see [docs/fsrs7-plan.md](docs/fsrs7-plan.md)).
 `tools/sync.sh` applies the patches in `switch/patches/` (`anki-rwkv.patch`:
 RWKV without the desktop's Python; `anki.patch`: media sync) to the copy that

@@ -147,7 +147,7 @@ index 477c85eb3..714db25af 100644
  bytes = "1.11.1"
  camino = "1.1.10"
 diff --git a/ftl/core/deck-config.ftl b/ftl/core/deck-config.ftl
-index b2dc97dbc..0d55c3f72 100644
+index 8d3beed74..20ad154af 100644
 --- a/ftl/core/deck-config.ftl
 +++ b/ftl/core/deck-config.ftl
 @@ -214,6 +214,10 @@ deck-config-new-card-sort-order-tooltip-2 =
@@ -3518,10 +3518,10 @@ index 3912699ed..9b5c3c982 100644
      #[ignore]
      fn rwkv_state_compression_metrics() {
 diff --git a/rslib/src/rwkv/instant_workload_forecast.rs b/rslib/src/rwkv/instant_workload_forecast.rs
-index 33b5c2ae8..ade19e94d 100644
+index 4990fc6bd..8b5c9107b 100644
 --- a/rslib/src/rwkv/instant_workload_forecast.rs
 +++ b/rslib/src/rwkv/instant_workload_forecast.rs
-@@ -1425,11 +1425,16 @@ impl RwkvInference {
+@@ -1426,11 +1426,16 @@ impl RwkvInference {
          inputs: &[ReviewInput],
          states: &SimulationStates<'_>,
      ) -> io::Result<Vec<f32>> {
@@ -5721,10 +5721,10 @@ index 511586c9b..0ec637291 100644
  fn should_build_empty_queue_if_limit_is_reached() {
      let mut col = Collection::new();
 diff --git a/rslib/src/scheduler/queue/builder/test/rwkv_scores.rs b/rslib/src/scheduler/queue/builder/test/rwkv_scores.rs
-index 35da66518..9ca3856c2 100644
+index 4eb84d4bd..c0292df4c 100644
 --- a/rslib/src/scheduler/queue/builder/test/rwkv_scores.rs
 +++ b/rslib/src/scheduler/queue/builder/test/rwkv_scores.rs
-@@ -954,7 +954,7 @@ fn rwkv_score_update_rebuilds_review_queue_with_new_scores() -> Result<()> {
+@@ -969,7 +969,7 @@ fn rwkv_score_update_rebuilds_review_queue_with_new_scores() -> Result<()> {
  }
  
  #[test]
@@ -5733,7 +5733,7 @@ index 35da66518..9ca3856c2 100644
      let mut col = Collection::new();
      let mut deck = col.get_or_create_normal_deck("Default")?;
      col.set_current_deck(deck.id)?;
-@@ -985,6 +985,6 @@ fn rwkv_score_update_rebuilds_displayed_review_queue_head() -> Result<()> {
+@@ -1000,6 +1000,6 @@ fn rwkv_score_update_rebuilds_displayed_review_queue_head() -> Result<()> {
  
      col.set_rwkv_review_queue_scores(deck.id, HashMap::from([(first, 0.90), (second, 0.05)]))?;
  
@@ -6117,7 +6117,7 @@ index 1f94c2335..4f90e8879 100644
                      queues.pop_entry(update.entry.card_id())?;
                      if let Some(learning) = update.learning_requeue {
 diff --git a/rslib/src/scheduler/rwkv.rs b/rslib/src/scheduler/rwkv.rs
-index 92f470378..cb917fcee 100644
+index 4478a75db..16f135e53 100644
 --- a/rslib/src/scheduler/rwkv.rs
 +++ b/rslib/src/scheduler/rwkv.rs
 @@ -11,6 +11,9 @@ use anki_proto::scheduler::RwkvReviewInputRowsForCardsRequest;
@@ -6386,7 +6386,7 @@ index 92f470378..cb917fcee 100644
          }
  
          Ok(())
-@@ -1104,10 +1206,22 @@ fn rwkv_stable_preset_id(
+@@ -1109,10 +1211,22 @@ fn rwkv_stable_preset_id(
              .parse()
              .ok()
              .or_else(|| stable_preset_ids.get(id).copied())

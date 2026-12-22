@@ -154,10 +154,17 @@ changes below stay: the old models never read show times.
   and its fold query, and the desktop's beta updates; nothing the console
   uses. Our `rebuild_fsrs_review_retrievability_cache_with` (optional
   validation folds) now reports the fork's per-preset progress.
-- Open in the fork: a deck (with its subdecks) of no more review cards than
-  the minimum of intervening reviews can stay blocked for good in
-  RWKV-Instant (JSchoreels/anki#42). Ours has it too, at the default of 5,
-  which the desktop skips (#38). We wait for the fork's rule.
+- Released as 0.13.9-fsrs7 on 2026-12-21.
+
+After 0.13.9-fsrs7, on `ankinx-next` / `fsrs7-next`, until the fork's next
+release:
+
+- 2f90ae926 (2026-12-21, after build 127): the minimum of intervening
+  reviews only applies on the study day of the card's last answer; the
+  minimum time still carries over. Before, a deck (with its subdecks) of no
+  more review cards than the minimum could stay blocked for good in
+  RWKV-Instant (JSchoreels/anki#42). The desktop now applies the default of
+  5 too (#38); our layer reads the preset itself and always did.
 
 In the core (`switch/anki_switch_core/src/rwkv.rs`): after a collection
 opens (and after a full sync), if presets use RWKV (set on the desktop:
