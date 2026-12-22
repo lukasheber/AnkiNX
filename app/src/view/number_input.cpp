@@ -129,7 +129,7 @@ NumberInput::NumberInput(const std::string& title, const NumberSpec& spec, doubl
     }
     buttons->addView(pill(brls::BUTTON_Y, "ankinx/keyboard/type"_i18n, false, [this] { type(); }));
     buttons->addView(pill(brls::BUTTON_B, "hints/cancel"_i18n, false, [this] { close({}); }));
-    buttons->addView(pill(brls::BUTTON_A, "hints/save"_i18n, true, [this] {
+    buttons->addView(pill(brls::BUTTON_A, "hints/ok"_i18n, true, [this] {
         close([done = this->onDone, value = this->value] { done(value); });
     }));
     panel->addView(buttons);

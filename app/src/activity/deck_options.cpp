@@ -299,6 +299,11 @@ void DeckOptionsActivity::fill(const anki::json& options)
         return true;
     });
     list->addView(customSchedulingCell);
+    // A name too long beside its value ends in "..." (and scrolls while
+    // focused) instead of running into it: some translations are.
+    for (brls::View* row : list->getChildren())
+        if (auto* cell = dynamic_cast<brls::DetailCell*>(row))
+            cell->title->setShrink(1);
     showSchedulerRows();
     // The list arrives after the screen did: focus its first row.
     if (brls::Application::getActivitiesStack().back() == this)
