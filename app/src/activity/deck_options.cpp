@@ -203,9 +203,6 @@ void DeckOptionsActivity::section(const std::string& title)
 {
     list = new brls::Box(brls::Axis::COLUMN);
     list->setPadding(20, SIDE, 30, SIDE);
-    // (known from the start: first shown with none, notes wrapped at every
-    // word, and a short section counted as one to scroll)
-    list->setWidth(1280 - SIDEBAR_W);
     auto* page = new brls::ScrollingFrame();
     page->setContentView(list);
     page->setGrow(1.0f);
@@ -429,6 +426,9 @@ brls::Label* DeckOptionsActivity::note(const std::string& text)
         note->setMarginTop(10);
     // (the full row width: some notes wrapped at their first measure)
     note->setWidth(COLUMN_W - 32);
+    // (nor the share of its parent borealis allows: that is none while its
+    // section is hidden, and it wrapped at every letter)
+    note->setMaxWidth(COLUMN_W - 32);
     // (readable in both themes)
     note->setTextColor(brls::Application::getTheme()["brls/header/subtitle"]);
     list->addView(note);
