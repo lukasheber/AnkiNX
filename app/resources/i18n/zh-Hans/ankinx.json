@@ -128,6 +128,7 @@
   "options": {
     "title": "牌组选项",
     "preset": "选项预设",
+    "preset_short": "预设",
     "shared": "有 {} 个牌组使用这个预设：更改会应用到所有这些牌组。",
     "daily_limits": "每日上限",
     "new_per_day": "每日新卡片数",

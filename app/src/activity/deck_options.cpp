@@ -22,7 +22,7 @@ std::string t(const std::string& key) { return brls::getStr("ankinx/options/" + 
 // The sections on the left, as in Settings, and the rows of one of them. The
 // sidebar is narrower than Settings', and its items lower: all the sections
 // show without scrolling.
-constexpr float SIDEBAR_W   = 340;
+constexpr float SIDEBAR_W   = 360;
 constexpr float SIDEBAR_PAD = 40;
 constexpr float SECTION_H   = 54;
 constexpr float SIDE        = 40;
@@ -313,7 +313,7 @@ void DeckOptionsActivity::fill(const anki::json& options)
     // The deck's preset, chosen among all as with the desktop's selector,
     // and its menu (add, clone, rename, remove, save to all subdecks). A
     // shared one changes other decks too.
-    section(t("preset"));
+    section(t("preset_short"));
     presetCell = new brls::SelectorCell();
     presetCell->init(t("preset"), { "" }, 0, [this](int index) {
         if (index >= 0 && index < (int)presetIds.size() && presetIds[index] != presetId)
@@ -812,7 +812,7 @@ void DeckOptionsActivity::showPresets(const anki::json& options)
         }
     if (names.empty())
         names.push_back(presetName);
-    presetLabel->setText(t("preset") + ": " + names[selected]);
+    presetLabel->setText(t("preset_short") + ": " + names[selected]);
     presetCell->setData(names);
     presetCell->setSelection(selected, true);
     int decks = options.value("deck_count", 1);

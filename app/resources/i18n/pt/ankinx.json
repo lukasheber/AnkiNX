@@ -128,6 +128,7 @@
   "options": {
     "title": "Opções do baralho",
     "preset": "Predefinição de opções",
+    "preset_short": "Predefinição",
     "shared": "Esta predefinição é usada por {} baralhos: as mudanças valem para todos eles.",
     "daily_limits": "Limites diários",
     "new_per_day": "Cartões novos/dia",

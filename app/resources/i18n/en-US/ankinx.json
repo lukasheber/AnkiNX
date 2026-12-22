@@ -128,6 +128,7 @@
   "options": {
     "title": "Deck options",
     "preset": "Options preset",
+    "preset_short": "Preset",
     "shared": "This preset is used by {} decks: changes apply to all of them.",
     "daily_limits": "Daily limits",
     "new_per_day": "New cards/day",
