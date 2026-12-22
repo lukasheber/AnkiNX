@@ -24,34 +24,33 @@ brls::Label* text(const std::string& value, float size)
     return label;
 }
 
-// The - or + of a round button, drawn: the font's differ in size and height.
-class Sign : public brls::View
+// The arrow of a round button. Not - and +: in a circle, those are the
+// console's own buttons.
+class Arrow : public brls::View
 {
   public:
-    explicit Sign(bool plus)
-        : plus(plus)
+    explicit Arrow(int direction)
+        : direction(direction)
     {
-        setDimensions(26, 26);
+        setDimensions(22, 26);
     }
 
     void draw(NVGcontext* vg, float x, float y, float width, float height, brls::Style style,
               brls::FrameContext* ctx) override
     {
-        const float thickness = 3;
+        // (a little towards its point: a triangle's weight is at its base)
+        float base = direction > 0 ? x + 3 : x + width - 3;
         nvgBeginPath(vg);
-        nvgRect(vg, x, y + (height - thickness) / 2, width, thickness);
-        if (plus)
-        {
-            // (two pieces: where shapes overlap a faded button shows it)
-            nvgRect(vg, x + (width - thickness) / 2, y, thickness, (height - thickness) / 2);
-            nvgRect(vg, x + (width - thickness) / 2, y + (height + thickness) / 2, thickness, (height - thickness) / 2);
-        }
+        nvgMoveTo(vg, base, y);
+        nvgLineTo(vg, base + direction * width, y + height / 2);
+        nvgLineTo(vg, base, y + height);
+        nvgClosePath(vg);
         nvgFillColor(vg, a(ctx->theme["brls/text"]));
         nvgFill(vg);
     }
 
   private:
-    bool plus;
+    int direction;
 };
 
 } // namespace
@@ -162,7 +161,7 @@ brls::Box* NumberInput::stepButton(int direction)
     button->setBorderColor(theme["brls/header/subtitle"]);
     button->setAlignItems(brls::AlignItems::CENTER);
     button->setJustifyContent(brls::JustifyContent::CENTER);
-    button->addView(new Sign(direction > 0));
+    button->addView(new Arrow(direction));
     button->addGestureRecognizer(
         new brls::TapGestureRecognizer([this, direction](brls::TapGestureStatus status, brls::Sound* sound) {
             if (status.state == brls::GestureState::UNSURE)
@@ -254,7 +253,7 @@ void NumberInput::close(std::function<void()> then)
 void NumberInput::draw(NVGcontext* vg, float x, float y, float width, float height, brls::Style style,
                        brls::FrameContext* ctx)
 {
-    // A finger resting on - or + repeats it, as a held button does.
+    // A finger resting on an arrow repeats it, as a held button does.
     brls::Time now = brls::getCPUTimeUsec();
     if (touched != 0 && now >= touchedNext)
     {

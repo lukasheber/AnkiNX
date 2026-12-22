@@ -7,7 +7,7 @@
 #include "util/number_value.hpp"
 
 // A small window to change a number, over the current screen: left and right
-// (or its - and +) by a step, up and down by a bigger one, faster while held,
+// (or its arrows) by a step, up and down by a bigger one, faster while held,
 // always within the limits it shows. Y types it on the number pad, A saves,
 // B cancels.
 class NumberInput : public brls::Box
@@ -48,13 +48,13 @@ class NumberInput : public brls::Box
     std::string title;
     brls::Box* panel         = nullptr;
     brls::Label* valueLabel  = nullptr;
-    brls::Box* steps[2]      = { nullptr, nullptr }; // - and +
+    brls::Box* steps[2]      = { nullptr, nullptr }; // left and right
     // The button held: its direction (0: none), size, repeats and last time.
     int heldDirection = 0;
     bool heldBig      = false;
     int held          = 0;
     brls::Time heldAt = 0;
-    // The finger on - or +: its direction, and its next repeat.
+    // The finger on an arrow: its direction, and its next repeat.
     int touched           = 0;
     brls::Time touchedNext = 0;
     bool closing = false;
