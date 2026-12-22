@@ -1387,19 +1387,19 @@ index 4be960af4..6e41683ad 100644
      pub storage: SqliteStorage,
      /// Identifies this open instance, including when the same file is reopened.
 diff --git a/rslib/src/collection/transact.rs b/rslib/src/collection/transact.rs
-index 5e60b4af5..b50215fd3 100644
+index 5e60b4af5..ac4078ef5 100644
 --- a/rslib/src/collection/transact.rs
 +++ b/rslib/src/collection/transact.rs
 @@ -31,6 +31,8 @@ impl Collection {
                      // Before a coalesced note update clears the step.
                      self.note_rwkv_answer_time_history_changes(true);
                      self.maybe_clear_fsrs_preset_overlay_cache_after_op(&changes);
-+                    self.maybe_clear_addon_retention_scores_after_op(&changes);
++                    self.maybe_clear_rwkv_offline_targets_after_op(&changes);
 +                    self.maybe_forget_shown_card_after_op(&changes);
                      self.maybe_clear_study_queues_after_op(&mut changes);
                      self.maybe_coalesce_note_undo_entry(&changes);
                      changes
-@@ -84,4 +86,33 @@ impl Collection {
+@@ -84,4 +86,40 @@ impl Collection {
              self.clear_fsrs_preset_overlay_card_matches();
          }
      }
@@ -1419,7 +1419,14 @@ index 5e60b4af5..b50215fd3 100644
 +        }
 +    }
 +
-+    fn maybe_clear_addon_retention_scores_after_op(&mut self, changes: &OpChanges) {
++    /// AnkiNX: the offline RWKV layer keeps each deck's scored cards with the
++    /// retention they are due at, which saving the deck options (or undoing
++    /// that) changes, and so can edits when an add-on sets it per card.
++    fn maybe_clear_rwkv_offline_targets_after_op(&mut self, changes: &OpChanges) {
++        if changes.op == Op::UpdateDeckConfig {
++            self.invalidate_rwkv_offline_targets();
++            return;
++        }
 +        let c = &changes.changes;
 +        if (c.note
 +            || c.tag

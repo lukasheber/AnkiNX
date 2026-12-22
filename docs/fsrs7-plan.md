@@ -165,6 +165,9 @@ release:
   more review cards than the minimum could stay blocked for good in
   RWKV-Instant (JSchoreels/anki#42). The desktop now applies the default of
   5 too (#38); our layer reads the preset itself and always did.
+- Our layer kept each deck's scored cards with their old desired retention
+  after the deck options were saved, until the collection was reopened (in
+  every edition release so far). Saving them now clears those scores.
 
 In the core (`switch/anki_switch_core/src/rwkv.rs`): after a collection
 opens (and after a full sync), if presets use RWKV (set on the desktop:

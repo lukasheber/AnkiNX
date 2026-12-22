@@ -166,6 +166,23 @@ fn rwkv_presets_from_the_desktop_run_on_the_console() {
     if card["card_id"].is_i64() {
         assert_eq!(card["rwkv_instant"]["approximate"], true, "{card}");
     }
+    // A new desired retention decides what is due at once, not after the next
+    // opening: the same counts as when everything is scored from scratch.
+    ok("set_deck_options", json!({ "deck_id": 1, "values": { "reviews_per_day": 9999 } }));
+    let due_at = |retention: Option<f32>| {
+        if let Some(retention) = retention {
+            ok("set_deck_options", json!({ "deck_id": 1, "deck": { "desired_retention": retention } }));
+        }
+        ok("deck_tree", json!({}))["decks"][0]["review"].as_u64().unwrap()
+    };
+    let (low, high, low_again) = (due_at(Some(0.7)), due_at(Some(0.99)), due_at(Some(0.7)));
+    assert!(low < high, "due at 0.7: {low}, at 0.99: {high}");
+    assert_eq!(low, low_again);
+    let high = due_at(Some(0.99));
+    ok("close", json!({}));
+    ok("open", json!({}));
+    wait_ready();
+    assert_eq!(due_at(None), high, "due after reopening");
     assert_eq!(ok("rwkv_status", json!({}))["state"], "ready");
     ok("close", json!({}));
     assert_eq!(ok("rwkv_status", json!({}))["state"], "closed");
