@@ -347,7 +347,10 @@ void DeckOptionsActivity::fill(const anki::json& options)
     orderChoice("suspended_order");
 
 
-    section(t("new_cards"));
+    // New cards and Lapses on one page: the steps of both, of which few are
+    // left with FSRS.
+    section(t("learning"));
+    list->addView(header(t("new_cards")));
     steps(t("learn_steps"), "learn_steps");
     // (SM-2's, as on the desktop: with FSRS a note stands for them, as the
     // switch that hides them is in another section)
@@ -357,7 +360,7 @@ void DeckOptionsActivity::fill(const anki::json& options)
     sm2Rows.push_back(list->getChildren().back());
     unusedNote({ t("graduating_interval"), t("easy_interval") });
 
-    section(t("lapses"));
+    list->addView(header(t("lapses")));
     steps(t("relearn_steps"), "relearn_steps");
     // As the desktop's Lapses: the fork's two collection-wide same-day
     // switches under the relearning steps (with FSRS or RWKV-Instant, and with
