@@ -346,6 +346,15 @@ std::string hiraganaText()
     return count == 0 ? "hints/off"_i18n : brls::getStr("ankinx/settings/hiragana_count", std::to_string(count));
 }
 
+void showHiragana(brls::DetailCell* cell)
+{
+    auto theme = brls::Application::getTheme();
+    cell->setDetailText(hiraganaText());
+    // (Off in grey, as the switches show it)
+    cell->setDetailTextColor(settings::get("kana_card_types").size() ? theme["brls/list/listItem_value_color"]
+                                                                     : theme["brls/text_disabled"]);
+}
+
 // The card types whose typed answers are hiragana: each note type of the
 // collection with a switch per card type. Note types that ask for typed
 // answers come first, and those card types say so. `changed` runs after
@@ -698,9 +707,9 @@ brls::View* SettingsActivity::studyTab()
     // Card types typed in hiragana (romaji converted as it is typed).
     auto* hiragana = new brls::DetailCell();
     hiragana->setText("ankinx/settings/hiragana"_i18n);
-    hiragana->setDetailText(hiraganaText());
+    showHiragana(hiragana);
     hiragana->registerClickAction([hiragana](brls::View*) {
-        openHiraganaCardTypes([hiragana] { hiragana->setDetailText(hiraganaText()); });
+        openHiraganaCardTypes([hiragana] { showHiragana(hiragana); });
         return true;
     });
     box->addView(hiragana);

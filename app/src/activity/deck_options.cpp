@@ -288,6 +288,7 @@ void DeckOptionsActivity::fill(const anki::json& options)
     sharedNote->setMarginBottom(8);
     // (under Manage presets: clear of its highlight border)
     sharedNote->setMarginTop(10);
+    sharedNote->setTextColor(brls::Application::getTheme()["brls/header/subtitle"]);
     list->addView(sharedNote);
     showPresets(options);
 
