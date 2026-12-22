@@ -88,10 +88,7 @@ pub fn texts(tr: &I18n) -> Value {
         "fsrs_minimum_interval": s(&[tr.deck_config_fsrs_minimum_interval_tooltip()]),
     });
     let rwkv = json!({
-        "rwkv_minimum_reviews_per_day": s(&[
-            tr.deck_config_rwkv_review_minimum_reviews_per_day_tooltip(),
-            tr.deck_config_tab_description(),
-        ]),
+        "rwkv_minimum_reviews_per_day": s(&[tr.deck_config_rwkv_review_minimum_reviews_per_day_tooltip()]),
         "rwkv_new_cards_ignore_minimum": s(&[tr.deck_config_rwkv_review_new_cards_ignore_minimum_reviews_tooltip()]),
         "rwkv_respect_subdeck_minimums": s(&[tr.deck_config_rwkv_review_respect_subdeck_minimums_tooltip()]),
         "rwkv_min_intervening_reviews": s(&[tr.deck_config_rwkv_review_min_intervening_reviews_tooltip()]),
