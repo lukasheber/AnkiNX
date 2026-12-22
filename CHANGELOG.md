@@ -20,7 +20,7 @@ build, then commit and tag (`git tag v0.2.0`).
   left, as in Settings, so there is no long list to scroll through. The
   title shows the deck, and its preset is always visible.
 - **Options that depend on others.** The scheduler comes first, with the
-  settings that change with it right below. New cards and Lapses say which
+  settings that change with it right below. Learning (new cards and lapses) says which
   options the scheduler doesn't use.
 - **Readable "Off".** Values that are off are easier to see in the dark
   theme.

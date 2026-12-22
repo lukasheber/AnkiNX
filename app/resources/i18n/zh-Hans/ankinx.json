@@ -125,6 +125,7 @@
     "new_per_day": "每日新卡片数",
     "reviews_per_day": "每日最大复习数",
     "new_cards": "新卡片",
+    "learning": "学习",
     "learn_steps": "学习阶段",
     "graduating_interval": "毕业间隔（天）",
     "easy_interval": "简单间隔（天）",
