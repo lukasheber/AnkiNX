@@ -16,6 +16,13 @@ namespace
 
 std::string t(const std::string& key) { return brls::getStr("ankinx/options/" + key); }
 
+// The list is a centred column, as the deck list and menus are: across the
+// whole screen, a value is too far from its name to follow.
+constexpr float COLUMN_W = 900;
+constexpr float SIDE     = (1280 - COLUMN_W) / 2;
+// The longest a row's value gets before its name does.
+constexpr float VALUE_W = 430;
+
 brls::Header* header(const std::string& title)
 {
     auto* h = new brls::Header();
@@ -148,9 +155,7 @@ DeckOptionsActivity::~DeckOptionsActivity() { *alive = false; }
 brls::View* DeckOptionsActivity::createContentView()
 {
     list = new brls::Box(brls::Axis::COLUMN);
-    // A centred column, 900 wide, as the deck list and menus are: across the
-    // whole screen, a value is too far from its name to follow.
-    list->setPadding(20, 190, 30, 190);
+    list->setPadding(20, SIDE, 30, SIDE);
     scroller = new brls::ScrollingFrame();
     scroller->setContentView(list);
     scroller->setGrow(1.0f);
@@ -300,10 +305,14 @@ void DeckOptionsActivity::fill(const anki::json& options)
     });
     list->addView(customSchedulingCell);
     // A name too long beside its value ends in "..." (and scrolls while
-    // focused) instead of running into it: some translations are.
+    // focused) instead of running into it: some translations are. (borealis
+    // lays out 300 for a value, and draws a longer one over the name)
     for (brls::View* row : list->getChildren())
         if (auto* cell = dynamic_cast<brls::DetailCell*>(row))
+        {
             cell->title->setShrink(1);
+            cell->detail->setMaxWidth(VALUE_W);
+        }
     showSchedulerRows();
     // The list arrives after the screen did: focus its first row.
     if (brls::Application::getActivitiesStack().back() == this)
@@ -347,7 +356,7 @@ brls::Label* DeckOptionsActivity::note(const std::string& text)
     if (!list->getChildren().empty() && list->getChildren().back()->isFocusable())
         note->setMarginTop(10);
     // (the full row width: some notes wrapped at their first measure)
-    note->setWidthPercentage(100);
+    note->setWidth(COLUMN_W - 32);
     // (readable in both themes)
     note->setTextColor(brls::Application::getTheme()["brls/header/subtitle"]);
     list->addView(note);
