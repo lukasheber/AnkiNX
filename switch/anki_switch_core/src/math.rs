@@ -4,9 +4,8 @@
 //! Anki's reviewer typesets them with MathJax (JavaScript). Here each formula
 //! is converted to Typst with MiTeX, laid out by Typst, and written as an SVG
 //! into a cache folder; the card HTML gets an `<img>` in its place, sized in
-//! `em` so it follows the surrounding text, and lowered by its depth (negative
-//! bottom margin) so it sits on the text baseline. The app draws SVGs already
-//! (lunasvg).
+//! `em` so it follows the surrounding text, and lowered by its depth
+//! so it sits on the text baseline. The app draws SVGs already (lunasvg).
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::Hash;
@@ -268,11 +267,10 @@ fn latex_text(html: &str) -> String {
 fn image_html(r: &Rendered, display: bool, latex: &str) -> String {
     let alt = latex.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;");
     let img = format!(
-        // The image's bottom margin edge sits on the baseline: a negative
-        // bottom margin of the formula's depth lowers it into place.
-        // (position: relative would be clipped to the unshifted box.)
+        // Lowered by the formula's depth, its baseline sits on the text's.
+        // (Lengths need patches/litehtml/0006.)
         "<img class=\"ankinx-math\" src=\"{}\" alt=\"{alt}\" \
-         style=\"width: {:.3}em; height: {:.3}em; margin-bottom: -{:.3}em\">",
+         style=\"width: {:.3}em; height: {:.3}em; vertical-align: -{:.3}em\">",
         r.file.display(),
         r.width,
         r.height,
@@ -308,7 +306,7 @@ mod tests {
         // Second render comes from the cache, identical.
         assert_eq!(renderer.render_html(html, "#000000"), out);
         // Inline maths sits on the baseline: some depth, less than its height.
-        let style = out.split("margin-bottom: -").nth(1).unwrap();
+        let style = out.split("vertical-align: -").nth(1).unwrap();
         let depth: f64 = style.split("em").next().unwrap().parse().unwrap();
         assert!(depth > 0.0 && depth < 1.0, "{depth}");
     }
