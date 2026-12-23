@@ -53,6 +53,12 @@ build, then commit and tag (`git tag v0.2.0`).
   browser, a single press could skip a row partly hidden at the edge of the
   screen. It no longer does.
 
+### RWKV
+
+- **Exiting while RWKV gets ready.** Closing AnkiNX while RWKV was reading the
+  review history could end with "The software was closed because an error
+  occurred". It now stops first and closes normally.
+
 ## 0.13.10-fsrs7 (2026-12-21, experimental)
 
 Fixes for small decks and desired retention with RWKV-Instant.

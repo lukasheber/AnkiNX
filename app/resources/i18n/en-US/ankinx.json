@@ -133,6 +133,7 @@
     "changes_shared": "Changes apply to {} decks",
     "all_decks": "All decks",
     "shared_ask": "This preset is used by {} decks. Change this option for all of them?\n\nWith \"Only this deck\", this deck gets its own copy of the preset.",
+    "shared_ask_rwkv": "RWKV then reads your review history again, which can take a few minutes.",
     "shared_all": "All {} decks",
     "shared_one": "Only this deck",
     "shared_own": "This deck now has its own preset",

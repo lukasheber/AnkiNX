@@ -1606,7 +1606,7 @@ index 15f98406a..52fbbcc78 100644
          // With undo
          let notes: Vec<anki_proto::notes::Note> = col
 diff --git a/rslib/src/rwkv/bulk.rs b/rslib/src/rwkv/bulk.rs
-index a398b154c..93319a362 100644
+index a398b154c..ed51fff74 100644
 --- a/rslib/src/rwkv/bulk.rs
 +++ b/rslib/src/rwkv/bulk.rs
 @@ -30,8 +30,7 @@ use std::sync::Mutex;
@@ -1689,7 +1689,24 @@ index a398b154c..93319a362 100644
      match module_id {
          0 => RwkvWarmupProfileBucket::ModuleCard,
          1 => RwkvWarmupProfileBucket::ModuleDeck,
-@@ -718,9 +736,9 @@ fn take_stream_state(
+@@ -518,6 +536,7 @@ fn run_interleaved(
+     let mut v0_query: [Option<Vec<f32>>; 5] =
+         std::array::from_fn(|_| x_query.as_ref().map(|_| vec![0.0; rows * D_MODEL]));
+     for &(id, layer_id) in model.layer_plan.steps {
++        crate::rwkv::check_stop()?;
+         run_layer_chunks(LayerChunks {
+             layer: &model.modules[id].layers[layer_id],
+             layer_id,
+@@ -538,7 +557,7 @@ fn run_interleaved(
+             v0_query[id] = None;
+         }
+     }
+-    Ok(())
++    crate::rwkv::check_stop()
+ }
+ 
+ /// Apply the same feature encoder as `SrsModel::feature_mlp` in row blocks,
+@@ -718,9 +737,9 @@ fn take_stream_state(
      key: i64,
  ) -> Option<ModuleState> {
      match module_id {
@@ -1701,7 +1718,7 @@ index a398b154c..93319a362 100644
          3 => states.preset.remove(&key),
          _ => states.global.take(),
      }
-@@ -729,13 +747,13 @@ fn take_stream_state(
+@@ -729,13 +748,13 @@ fn take_stream_state(
  fn put_stream_state(states: &mut ReviewStateMaps, module_id: usize, key: i64, state: ModuleState) {
      match module_id {
          0 => {
@@ -1717,6 +1734,34 @@ index a398b154c..93319a362 100644
          }
          3 => {
              states.preset.insert(key, state);
+@@ -923,6 +942,7 @@ fn run_module(
+     let mut v0_query = x_query.as_ref().map(|_| vec![0.0; rows * D_MODEL]);
+ 
+     for (layer_id, layer) in module.layers.iter().enumerate() {
++        crate::rwkv::check_stop()?;
+         run_layer_chunks(LayerChunks {
+             layer,
+             layer_id,
+@@ -940,7 +960,7 @@ fn run_module(
+     }
+ 
+     plan.store_layers(states, stream_layers);
+-    Ok(())
++    crate::rwkv::check_stop()
+ }
+ 
+ struct LayerChunks<'a> {
+@@ -996,6 +1016,10 @@ fn run_layer_chunks(chunks: LayerChunks<'_>) {
+     }));
+ 
+     while chunk_start < rows {
++        // (half done: the caller's next check_stop is the error)
++        if crate::rwkv::stopping() {
++            return;
++        }
+         let chunk_end = (chunk_start + chunk_size).min(rows);
+         let chunk_layout = ChunkStreamLayout::build(plan, chunk_start, chunk_end);
+         let stage = current.take().expect("prepared layer stage");
 diff --git a/rslib/src/rwkv/checkpoint_compression_bench.rs b/rslib/src/rwkv/checkpoint_compression_bench.rs
 index 0e18e0b4a..fcf338911 100644
 --- a/rslib/src/rwkv/checkpoint_compression_bench.rs
@@ -3548,7 +3593,7 @@ index 4990fc6bd..8b5c9107b 100644
              .collect::<Vec<_>>();
          self.model.review_retrievability_many_borrowed(&work_items)
 diff --git a/rslib/src/rwkv/mod.rs b/rslib/src/rwkv/mod.rs
-index c4d295cb6..93c0eb78c 100644
+index c4d295cb6..a2a384da3 100644
 --- a/rslib/src/rwkv/mod.rs
 +++ b/rslib/src/rwkv/mod.rs
 @@ -14,7 +14,7 @@
@@ -3560,7 +3605,7 @@ index c4d295cb6..93c0eb78c 100644
  mod answer_time;
  mod answer_time_recal;
  mod api;
-@@ -32,10 +32,13 @@ pub use answer_time::ANSWER_TIME_FEATURES;
+@@ -32,11 +32,34 @@ pub use answer_time::ANSWER_TIME_FEATURES;
  pub use answer_time_recal::AnswerTimeRecalibration;
  pub use answer_time_recal::TimedEvents;
  pub use answer_time_recal::ANSWER_TIME_RECAL_SECONDS;
@@ -3572,8 +3617,29 @@ index c4d295cb6..93c0eb78c 100644
 +pub(crate) use runtime::instant_ensemble_weight;
 +pub(crate) use runtime::TINY_INSTANT_ENSEMBLE_WEIGHT;
  pub use runtime::RwkvStateBuild;
++
++/// AnkiNX: the app is closing, so a replay ends early (see
++/// `rwkv_offline_stop`): checked between pieces of work, a fraction of a
++/// second each, for both engines.
++static STOPPING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++pub(crate) fn set_stopping(on: bool) {
++    STOPPING.store(on, std::sync::atomic::Ordering::Relaxed);
++}
++
++pub(crate) fn stopping() -> bool {
++    STOPPING.load(std::sync::atomic::Ordering::Relaxed)
++}
++
++pub(crate) fn check_stop() -> std::io::Result<()> {
++    if stopping() {
++        return Err(std::io::Error::other("stopped: the app is closing"));
++    }
++    Ok(())
++}
  include!("engine.rs");
  #[cfg(test)]
+ mod app_speed_bench;
 diff --git a/rslib/src/rwkv/precision_tests.rs b/rslib/src/rwkv/precision_tests.rs
 index 079ba17fc..5eb1a37a2 100644
 --- a/rslib/src/rwkv/precision_tests.rs
@@ -6745,10 +6811,10 @@ index 78e0bad97..7e2b1f5d8 100644
          add_review(&mut col, second.id, 1, 2, RevlogReviewKind::Learning)?;
 diff --git a/rslib/src/scheduler/rwkv/offline.rs b/rslib/src/scheduler/rwkv/offline.rs
 new file mode 100644
-index 000000000..0b0929b52
+index 000000000..7397a9b93
 --- /dev/null
 +++ b/rslib/src/scheduler/rwkv/offline.rs
-@@ -0,0 +1,2386 @@
+@@ -0,0 +1,2398 @@
 +// Copyright: Ankitects Pty Ltd and contributors
 +// License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 +
@@ -8171,6 +8237,17 @@ index 000000000..0b0929b52
 +        self.state.rwkv_offline.is_some() || registered_model().is_some()
 +    }
 +
++    /// AnkiNX: the app is closing: end the replay under way and wait for its
++    /// thread. On the console a thread that outlives the app runs code that is
++    /// no longer there ("The software was closed because an error occurred").
++    pub fn rwkv_offline_stop() {
++        crate::rwkv::set_stopping(true);
++        let building = BUILDING.lock().unwrap().take();
++        if let Some((.., handle)) = building {
++            let _ = handle.join();
++        }
++    }
++
 +    /// AnkiNX: see [RWKV_INSTANT_UNAVAILABLE].
 +    pub fn set_rwkv_instant_unavailable(&self, unavailable: bool) {
 +        RWKV_INSTANT_UNAVAILABLE.store(unavailable, Ordering::Relaxed);
@@ -8407,6 +8484,7 @@ index 000000000..0b0929b52
 +        {
 +            return Ok(0);
 +        }
++        crate::rwkv::set_stopping(false);
 +        let state_path = self.rwkv_offline_state_path();
 +        let planned_for = offline_state::header(&model)
 +            .and_then(|header| offline_state::read_identity(&state_path, &header))

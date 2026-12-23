@@ -996,6 +996,8 @@ fn shutdown(slot: &mut Option<State>) -> ApiResult {
     let Some(mut state) = slot.take() else {
         return Ok(json!({}));
     };
+    // (a replay under way ends early: it is done again next time)
+    Collection::rwkv_offline_stop();
     let closed = state.close();
     let State {
         runtime, client, ..

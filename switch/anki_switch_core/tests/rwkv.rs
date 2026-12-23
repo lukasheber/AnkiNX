@@ -201,6 +201,20 @@ fn rwkv_presets_from_the_desktop_run_on_the_console() {
     assert!(!log.contains("history changed"), "the state file was used\ncore.log:\n{log}");
     ok("close", json!({}));
 
+    // Closing the app while the whole history is replayed ends the replay (on
+    // the console, one still running crashed once the app was gone), and the
+    // next start does it again, complete.
+    std::fs::remove_file(&state_file).unwrap();
+    ok("open", json!({}));
+    assert_eq!(ok("rwkv_status", json!({}))["state"], "loading");
+    ok("shutdown", json!({}));
+    assert!(!state_file.exists(), "nothing saved of a replay cut short");
+    ok("init", json!({ "base_dir": base, "langs": ["en"], "rwkv_models": models() }));
+    ok("open", json!({}));
+    let status = wait_ready();
+    assert!(status["reviews"].as_u64().unwrap() > 500, "{status}");
+    ok("close", json!({}));
+
     // A build without the models: RWKV is off, the collection still opens.
     ok("shutdown", json!({}));
     ok("init", json!({ "base_dir": base, "langs": ["en"] }));

@@ -133,6 +133,7 @@
     "changes_shared": "Los cambios se aplican a {} mazos",
     "all_decks": "Todos los mazos",
     "shared_ask": "Este preajuste lo usan {} mazos. ¿Cambiar esta opción en todos?\n\nCon «Solo este mazo», este mazo tendrá su propia copia del preajuste.",
+    "shared_ask_rwkv": "RWKV vuelve a leer entonces tu historial de repasos, lo que puede tardar unos minutos.",
     "shared_all": "Los {} mazos",
     "shared_one": "Solo este mazo",
     "shared_own": "Este mazo ya tiene su propio preajuste",

@@ -1633,7 +1633,19 @@ void DeckOptionsActivity::askShared(anki::json args, std::string done)
         if (!*token)
             return;
         std::string decks = std::to_string(presetDecks);
-        auto* dialog      = new brls::Dialog(brls::getStr("ankinx/options/shared_ask", decks));
+        // RWKV predicts with each card's preset: another one for this deck
+        // makes it read the review history again.
+        std::string rwkv;
+        try
+        {
+            std::string state = anki::call("rwkv_status").value("state", "");
+            if (state == "ready" || state == "loading")
+                rwkv = " " + t("shared_ask_rwkv");
+        }
+        catch (const anki::Error&)
+        {
+        }
+        auto* dialog = new brls::Dialog(brls::getStr("ankinx/options/shared_ask", decks) + rwkv);
         dialog->addButton(brls::getStr("ankinx/options/shared_all", decks), [this, args, done, token] {
             if (!*token)
                 return;
