@@ -4,26 +4,13 @@
 #include <string>
 #include <vector>
 
+#include "util/bindings.hpp" // Action
+
 // Reviewer controls: which button does what, per controller layout, with
 // user bindings stored in settings.json (see docs/ux-plan.md, section 1).
 // B (back) and + (exit) are fixed; everything else can be rebound.
 namespace controls
 {
-
-enum class Action
-{
-    ShowAnswer, // also "Good" on the answer side, as before
-    Again,
-    Hard,
-    Good,
-    Easy,
-    Undo,
-    ReplayAudio,
-    Hints, // and "Toggle masks" on Image Occlusion answers
-    ZoomOut,
-    ZoomIn,
-    _Count,
-};
 
 // Pro Controller, two Joy-Cons or handheld; or one Joy-Con held sideways
 // (no ZL/L/R/ZR: borealis reports SL/SR as L/R and the stick press as LSB).
@@ -63,8 +50,8 @@ void watchControllers();
 std::string describeControllers();
 
 brls::ControllerButton binding(Layout layout, Action action);
-// Bind `button`; an action that had it gets this action's old button.
-// Returns the action that was swapped, or _Count.
+// Bind `button`; an action that had it gets this action's old button, or
+// shares it (bindings.hpp). Returns the action that was moved, or _Count.
 Action setBinding(Layout layout, Action action, brls::ControllerButton button);
 void resetBindings(Layout layout);
 // Actions bound to `button`, in the order the reviewer tries them.

@@ -50,6 +50,7 @@ class ReviewerActivity : public brls::Activity
     void revealHint(const std::string& id);
     void revealAllHints();
     void showDone();
+    void dropCard();
     // A deck that uses RWKV, while its model state loads (next_card's
     // rwkv_loading): what it waits for; studying starts by itself once ready.
     void showRwkvWait(const anki::json& status);
@@ -100,6 +101,7 @@ class ReviewerActivity : public brls::Activity
     void startTimer();
     void tickTimer(int generation);
     void scheduleAdvance();
+    void advanceOnTop(int generation);
     void advance();
     bool canAutoAdvance() const;
     bool menuAvailable() const;

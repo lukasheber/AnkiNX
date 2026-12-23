@@ -17,9 +17,11 @@ use typst::diag::FileResult;
 use typst::foundations::Bytes;
 use typst::foundations::Datetime;
 use typst::foundations::Duration;
+use typst::introspection::Tag;
 use typst::layout::Abs;
 use typst::layout::Frame;
 use typst::layout::FrameItem;
+use typst::math::EquationElem;
 use typst::syntax::FileId;
 use typst::syntax::RootedPath;
 use typst::syntax::Source;
@@ -34,7 +36,7 @@ use typst::World;
 use typst_layout::PagedDocument;
 
 /// Bump when the output changes, to invalidate cached SVGs.
-const RENDER_VERSION: u32 = 3;
+const RENDER_VERSION: u32 = 4;
 /// Typst text size for rendering. Large, so the SVG's intrinsic size is big
 /// enough for a sharp raster; the HTML scales it back with `em` sizes.
 const FONT_PT: f64 = 40.0;
@@ -203,26 +205,23 @@ impl MathRenderer {
     }
 }
 
-/// The baseline of the equation on the page: the largest group that has its
-/// own baseline (the equation's frame), in page coordinates.
+/// The baseline of the equation on the page, in page coordinates: an inline
+/// equation's start tag stands on it. (A formula made of a single piece, such
+/// as a root or `x^2`, has no frame of its own to ask.)
 fn equation_baseline(frame: &Frame) -> Option<Abs> {
-    fn walk(frame: &Frame, y: Abs, best: &mut Option<(f64, Abs)>) {
-        for (pos, item) in frame.items() {
-            if let FrameItem::Group(group) = item {
-                let f = &group.frame;
-                if f.has_baseline() {
-                    let area = f.size().x.to_pt() * f.size().y.to_pt();
-                    if best.map_or(true, |(a, _)| area > a) {
-                        *best = Some((area, y + pos.y + f.baseline()));
-                    }
+    let mut found = None;
+    for (pos, item) in frame.items() {
+        match item {
+            FrameItem::Tag(Tag::Start(elem, _)) if elem.is::<EquationElem>() => found = Some(pos.y),
+            FrameItem::Group(group) => {
+                if let Some(y) = equation_baseline(&group.frame) {
+                    found = Some(pos.y + y);
                 }
-                walk(f, y + pos.y, best);
             }
+            _ => {}
         }
     }
-    let mut best = None;
-    walk(frame, Abs::zero(), &mut best);
-    best.map(|(_, baseline)| baseline)
+    found
 }
 
 /// The next `\(` or `\[`: (position, delimiter).
@@ -268,13 +267,14 @@ fn image_html(r: &Rendered, display: bool, latex: &str) -> String {
     let alt = latex.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;");
     let img = format!(
         // Lowered by the formula's depth, its baseline sits on the text's.
-        // (Lengths need patches/litehtml/0006.)
+        // (Lengths need patches/litehtml/0006. On its own line there is no
+        // text to match.)
         "<img class=\"ankinx-math\" src=\"{}\" alt=\"{alt}\" \
          style=\"width: {:.3}em; height: {:.3}em; vertical-align: -{:.3}em\">",
         r.file.display(),
         r.width,
         r.height,
-        r.depth
+        if display { 0.0 } else { r.depth }
     );
     if display {
         format!("<div class=\"ankinx-math-display\" style=\"text-align: center; margin: 0.5em 0\">{img}</div>")
@@ -321,6 +321,24 @@ mod tests {
         let flat = renderer.render(r"a + b", false, "#000000").unwrap();
         assert!(tall.height > flat.height * 1.4, "tall {} vs flat {}", tall.height, flat.height);
         assert!(tall.depth > 0.2, "limits reach below the baseline: {}", tall.depth);
+    }
+
+    /// Every formula stands on the text's line, alone or beside others.
+    #[test]
+    fn formulas_stand_on_the_baseline() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut renderer = MathRenderer::new(dir.path().to_path_buf());
+        let mut depth = |latex: &str| renderer.render(latex, false, "#000000").unwrap().depth;
+        // Letters without a tail: only the margin is below the line.
+        let margin = MARGIN_PT / FONT_PT;
+        for flat in ["x", "x^2", r"\hat{x}"] {
+            assert!((depth(flat) - margin).abs() < 0.02, "{flat}: {}", depth(flat));
+        }
+        // The same thing, with something flat beside it.
+        for deep in [r"\sqrt{2}", r"\frac{a}{b}", "g", r"\int_0^1", r"\begin{matrix}a\\b\end{matrix}", r"\left(\frac{a}{b}\right)"] {
+            let (alone, beside) = (depth(deep), depth(&format!("{deep}+x")));
+            assert!(alone > margin + 0.03 && (alone - beside).abs() < 0.01, "{deep}: {alone} alone, {beside} beside");
+        }
     }
 
     /// mhchem, which MiTeX lacks, is expanded first.

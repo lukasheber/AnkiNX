@@ -1915,6 +1915,8 @@ impl State {
             },
             "forecast": forecast,
             "heatmap": heatmap,
+            // (the days start at this hour: the heatmap's dates follow it)
+            "rollover_hour": g.rollover_hour,
             // [young passed, young failed, mature passed, mature failed]
             "retention": {
                 "today": period(retention.today),
@@ -1991,7 +1993,13 @@ impl State {
             .ok_or_else(|| ApiError::new("no_card", "the card no longer exists"))?;
         let render = col.render_existing_card(cid, false, false).map_err(err)?;
         let (answer, a_av) = extract_av_tags(render.answer().into_owned(), false, &tr);
-        let answer = native_hints(&play_links(&answer, "a"));
+        let mut answer = native_hints(&play_links(&answer, "a"));
+        // Image Occlusion: the shapes, as next_card's.
+        let mut occlusions = Value::Null;
+        if let Some(a) = crate::occlusion::extract(&answer) {
+            answer = a.html;
+            occlusions = json!({ "answer": a.shapes });
+        }
         let typing = prepare_type_answer(col, &card, &answer, &tr).map_err(err)?.1;
         let mut answer = compare_type_answer(col, &answer, typing.as_ref(), "").map_err(err)?;
         let night = args.get("night_mode").and_then(Value::as_bool).unwrap_or(false);
@@ -2008,6 +2016,7 @@ impl State {
         }
         Ok(json!({
             "answer": answer,
+            "occlusions": occlusions,
             "answer_av": av_json(&a_av),
             "css": render.css,
             "body_class": body_class,
