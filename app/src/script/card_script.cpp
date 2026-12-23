@@ -411,15 +411,36 @@ CardScript::~CardScript()
 
 bool CardScript::wanted(const std::string& html)
 {
-    if (html.find("<script") != std::string::npos)
+    // As browsers read them: in any case, and an attribute (onclick="...")
+    // after any white space, a quote or a slash, with spaces around its "="
+    // (then its value is quoted, or a text's "one = 1" would do).
+    auto lower = [&](size_t i) { return i < html.size() ? (char)std::tolower((unsigned char)html[i]) : '\0'; };
+    auto space = [&](size_t i) { return i < html.size() && std::isspace((unsigned char)html[i]); };
+    auto is    = [&](size_t at, const char* word) {
+        for (; *word; word++, at++)
+            if (lower(at) != *word)
+                return false;
         return true;
-    // An on...= attribute, e.g. onclick="...".
-    for (size_t at = html.find(" on"); at != std::string::npos; at = html.find(" on", at + 3))
+    };
+    for (size_t at = 0; at < html.size(); at++)
     {
+        if (html[at] == '<' && is(at, "<script"))
+            return true;
+        if (!(space(at) || html[at] == '"' || html[at] == '\'' || html[at] == '/') || !is(at + 1, "on"))
+            continue;
         size_t i = at + 3;
         while (i < html.size() && std::isalpha((unsigned char)html[i]))
             i++;
-        if (i > at + 3 && i < html.size() && html[i] == '=')
+        if (i == at + 3)
+            continue;
+        bool spaced = space(i);
+        while (space(i))
+            i++;
+        if (i >= html.size() || html[i] != '=')
+            continue;
+        for (i++; spaced && space(i);)
+            i++;
+        if (!spaced || (i < html.size() && (html[i] == '"' || html[i] == '\'')))
             return true;
     }
     return false;

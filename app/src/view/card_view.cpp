@@ -24,6 +24,8 @@
 #include <hb.h>
 
 #include "util/controls.hpp"
+#include "util/downscale.hpp"
+#include "util/orientation.hpp"
 #include "view/rtl_text.hpp"
 #include "view/shaping.hpp"
 
@@ -467,7 +469,7 @@ class NvgContainer : public document_container
         std::vector<int> frames;
         std::vector<int> frameEnds;
         // SVG: the document, rasterised again at the size it is drawn
-        // (texWidth x texHeight pixels now).
+        // (texWidth x texHeight pixels now; also a picture's, made smaller).
         std::shared_ptr<lunasvg::Document> svg;
         int texWidth  = 0;
         int texHeight = 0;
@@ -520,6 +522,23 @@ class NvgContainer : public document_container
         return animated;
     }
 
+    // A decoded picture (null: it wasn't one) as a texture, laid out at its own
+    // size. Photos have many times the screen's pixels, and a few of them
+    // filled the console's graphics memory.
+    void uploadPicture(Image& img, const uint8_t* pixels, int w, int h, int orientation = 1)
+    {
+        if (!pixels)
+            return;
+        img.width    = orientation >= 5 ? h : w;
+        img.height   = orientation >= 5 ? w : h;
+        auto smaller = downscaleRgba(pixels, w, h, 2048);
+        if (!smaller.empty())
+            pixels = smaller.data();
+        auto upright = uprightRgba(pixels, w, h, orientation);
+        img.id       = nvgCreateImageRGBA(vg, w, h, 0, upright.empty() ? pixels : upright.data());
+        img.texWidth = w, img.texHeight = h;
+    }
+
     // PNG, JPEG, GIF (animated too), BMP via NanoVG's stb_image; WebP via
     // libwebp; SVG (including Anki's LaTeX SVGs) via lunasvg.
     // `path` is only used to recognise SVG by extension.
@@ -532,13 +551,8 @@ class NvgContainer : public document_container
         {
             int w = 0, h = 0;
             uint8_t* pixels = WebPDecodeRGBA((const uint8_t*)data.data(), data.size(), &w, &h);
-            if (pixels)
-            {
-                img.id = nvgCreateImageRGBA(vg, w, h, 0, pixels);
-                img.width  = w;
-                img.height = h;
-                WebPFree(pixels);
-            }
+            uploadPicture(img, pixels, w, h);
+            WebPFree(pixels);
         }
         else if (isSvg(path, data))
         {
@@ -560,9 +574,10 @@ class NvgContainer : public document_container
         }
         else
         {
-            img.id = nvgCreateImageMem(vg, 0, (unsigned char*)data.data(), (int)data.size());
-            if (img.id > 0)
-                nvgImageSize(vg, img.id, &img.width, &img.height);
+            int w = 0, h = 0, comp = 0;
+            stbi_uc* pixels = stbi_load_from_memory((const stbi_uc*)data.data(), (int)data.size(), &w, &h, &comp, 4);
+            uploadPicture(img, pixels, w, h, jpegOrientation(data));
+            stbi_image_free(pixels);
         }
         if (img.id <= 0)
             img = Image();
@@ -1265,7 +1280,7 @@ class NvgContainer : public document_container
         else
             brls::Logger::info("card image {}: found in {} ms, read and decoded in {} ms, {}x{}, texture {}x{} id {}",
                                src, ms(start, found), ms(found, done), img.width, img.height,
-                               img.svg ? img.texWidth : img.width, img.svg ? img.texHeight : img.height, img.id);
+                               img.texWidth ? img.texWidth : img.width, img.texHeight ? img.texHeight : img.height, img.id);
     }
 
     void get_image_size(const char* src, const char*, size& sz) override

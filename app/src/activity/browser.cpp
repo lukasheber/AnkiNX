@@ -88,6 +88,14 @@ void BrowserActivity::onResume()
         load();
 }
 
+// Another preview opened while the cards were read: its focus isn't taken, nor
+// the rows deleted under it. They are read again on the way back.
+bool BrowserActivity::onTop()
+{
+    loaded = true;
+    return brls::Application::getActivitiesStack().back() == this;
+}
+
 void BrowserActivity::load()
 {
     searchCell->setDetailText(search.empty() ? "ankinx/browser/everything"_i18n : search);
@@ -96,7 +104,7 @@ void BrowserActivity::load()
         {
             anki::json result = anki::call("browse", { { "search", query } });
             brls::sync([this, token, result] {
-                if (*token)
+                if (*token && onTop())
                     fill(result);
             });
         }
@@ -105,7 +113,7 @@ void BrowserActivity::load()
             // An invalid search: Anki's message says what is wrong.
             std::string text = e.what();
             brls::sync([this, token, text] {
-                if (!*token)
+                if (!*token || !onTop())
                     return;
                 brls::Application::giveFocus(searchCell); // before deleting the rows
                 results->clearViews();

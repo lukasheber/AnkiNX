@@ -124,6 +124,8 @@ void poll()
         total    = s.value("total", (uint64_t)0);
         if (!s.value("done", false))
             return poll();
+        if (!running)
+            return; // its dialog saw it first, and said so
         running           = false;
         std::string error = s["error"].is_string() ? s["error"].get<std::string>() : "";
         if (!error.empty())
@@ -188,6 +190,8 @@ void watch(brls::Dialog* dialog, brls::Label* label, std::shared_ptr<bool> open)
         *open             = false;
         dialogShown       = false;
         std::string error = s["error"].is_string() ? s["error"].get<std::string>() : "";
+        running           = false;
+        ready             = error.empty();
         dialog->close([error] {
             sync_flow::showMessage(error.empty() ? brls::getStr("ankinx/update/downloaded", current.latest)
                                                  : "ankinx/update/failed"_i18n + "\n\n" + error);
