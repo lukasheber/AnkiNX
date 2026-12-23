@@ -896,6 +896,49 @@ void canvas()
     check(has(svg, "<image width=\"7\" height=\"5\"") && has(svg, "href=\"data:image/png;base64,") &&
               has(svg, "<linearGradient id=") && has(svg, "stop-color=\"rgb(0,0,255)\""),
           "drawImage from the media folder and a linear gradient", svg);
+    // Each on an emptied canvas (200x60 now).
+    auto drawn = [&s](const std::string& code) {
+        s.eval("g.resetTransform(); g.clearRect(0, 0, c.width, c.height); g.beginPath(); " + code);
+        return canvasSvg(s.html(), "cv");
+    };
+    auto count = [](const std::string& text, const std::string& part) {
+        int n = 0;
+        for (size_t at = text.find(part); at != std::string::npos; at = text.find(part, at + part.size()))
+            n++;
+        return n;
+    };
+    svg = drawn("g.arc(50, 30, 20, 0, Math.PI * 2, true); g.stroke();");
+    check(count(svg, "C") == 4, "a circle drawn counterclockwise is whole", svg);
+    svg = drawn("g.arc(50, 30, 20, 0, -Math.PI * 2); g.stroke();");
+    check(count(svg, "C") == 4, "and one with a negative end", svg);
+    svg = drawn("g.arc(50, 30, 20, 1, 1); g.stroke();");
+    check(!has(svg, "C70") && count(svg, "C") == 1, "an arc of no length stays one", svg);
+    svg = drawn("g.arc(50, 30, 20, 0, Math.PI / 2, true); g.stroke();");
+    check(count(svg, "C") == 3, "three quarters, the other way round", svg);
+
+    svg = drawn("g.scale(0.025, 0.0375); g.drawImage(img, 0, 0);");
+    check(has(svg, "matrix(0.025 0 0 0.0375 0 0)"), "a picture made much smaller keeps its proportions", svg);
+    svg = drawn("g.fillStyle = grad; g.textAlign = 'start'; g.fillText('Hi', 30, 40);");
+    check(has(svg, "gradientTransform=\"matrix(1 0 0 1 -30 -40)\""), "a gradient on text stays where it is on the canvas", svg);
+    svg = drawn("for (var i = 0; i < 50; i++) { g.fillStyle = '#fff'; g.fillRect(0, 0, 200, 60); g.fillStyle = 'red'; g.fillRect(i, 0, 5, 5); }");
+    check(count(svg, "<path") == 2 && has(svg, "M49 0"), "a repainted background replaces the frames before it", svg);
+    svg = drawn("g.fillStyle = 'red'; g.fillRect(0, 0, 5, 5); g.fillStyle = 'rgba(0,0,0,0.1)'; g.fillRect(0, 0, 200, 60);");
+    check(count(svg, "<path") == 2, "a see-through one doesn't", svg);
+    svg = drawn("g.lineCap = 'round'; g.setLineDash([4, 2]); g.stroke(new Path2D('M0 0L9 9')); g.setLineDash([]);");
+    check(has(svg, "stroke-linecap=\"round\"") && has(svg, "stroke-dasharray=\"4 2\""), "a Path2D is stroked in the line's style", svg);
+
+    svg = drawn("var photo = new Image(); photo.src = '_photo.jpg'; g.drawImage(photo, 0, 0);"
+                "document.getElementById('out').textContent = photo.naturalWidth + 'x' + photo.naturalHeight;");
+    check(innerOf(s.html(), "id=\"out\"") == "30x40" && has(svg, "<image width=\"40\" height=\"30\"") &&
+              has(svg, "transform=\"matrix(0 1 -1 0 30 0)\""),
+          "a phone's photo is drawn upright", svg);
+    svg = drawn("var inline = new Image(); inline.src = 'data:image/svg+xml,' + encodeURIComponent("
+                "'<svg stroke-width=\"2\" viewBox=\"0 0 24 12\"></svg>'); g.drawImage(inline, 0, 0);"
+                "var gif = new Image(); gif.src = 'data:image/gif;base64,R0lGODlhAwACAAAAACw=';"
+                "document.getElementById('out').textContent = inline.naturalWidth + 'x' + inline.naturalHeight + ' ' +"
+                " gif.naturalWidth + 'x' + gif.naturalHeight;");
+    check(innerOf(s.html(), "id=\"out\"") == "24x12 3x2" && has(svg, "<image width=\"24\" height=\"12\""),
+          "pictures written into the card (data: URIs) have a size and are drawn", s.html());
     check(s.lastError().empty(), "no errors drawing on a canvas", s.lastError());
 }
 
@@ -921,6 +964,11 @@ int main(int argc, char** argv)
     writeFile(media + "/_style.css", ".from-media { color: blue }");
     // A PNG header only: 7 x 5 (enough for natural sizes).
     writeFile(media + "/_dot.png", std::string("\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x07\0\0\0\x05\x08\x06\0\0\0", 29));
+    // A JPEG's headers: 40 x 30, taken with the phone upright (Exif orientation 6).
+    writeFile(media + "/_photo.jpg", std::string("\xff\xd8\xff\xe1\0\x22" "Exif\0\0MM\0*\0\0\0\x08\0\x01"
+                                                 "\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0"
+                                                 "\xff\xc0\0\x0b\x08\0\x1e\0\x28\x01\x01\x11\0\xff\xd9",
+                                                 2 + 2 + 0x22 + 2 + 11 + 2));
 
     basics();
     dom();

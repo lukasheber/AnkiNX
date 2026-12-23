@@ -67,6 +67,9 @@ interrupted saves and syncing between two devices.
 - Card buttons whose code reads `event` without being given it did nothing.
 - A chemical formula written without braces (`\ce H`) no longer keeps the
   others in the same expression from being drawn.
+- Drawings made by a card's own code (canvas): full circles drawn the other way
+  round were missing, pictures made much smaller came out in the wrong size,
+  and colour gradients on text were shifted.
 
 ## 0.12.12 (2026-12-22)
 
