@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Manage the patched crates in switch/vendor (see switch/vendor.lst).
 #
-#   vendor.sh apply [dir...]  Recreate vendor dirs from pristine crates.io sources
+#   vendor.sh apply [dir...]  Recreate vendor dirs from pristine sources (crates.io, or GitHub)
 #                             + switch/patches/<dir>.patch (destroys local edits).
 #   vendor.sh save  [dir...]  Regenerate switch/patches/<dir>.patch from the
 #                             current vendor dir (run after editing vendor code).
@@ -15,9 +15,17 @@ mkdir -p "$PRISTINE" "$SW/patches"
 
 entries() { grep -vE '^\s*(#|$)' "$SW/vendor.lst"; }
 
-pristine() { # name version -> path of unpacked upstream source
-    local name=$1 ver=$2 dst="$PRISTINE/$1-$2"
-    if [[ ! -d "$dst" ]]; then
+pristine() { # name version [github] -> path of unpacked upstream source
+    local name=$1 ver=$2 git=${3:-} dst="$PRISTINE/$1-$2"
+    if [[ ! -d "$dst" && -n "$git" ]]; then # owner/repo/folder, at the tag <version>
+        local owner repo folder tmp
+        IFS=/ read -r owner repo folder <<< "$git"
+        tmp=$(mktemp -d)
+        curl -sSfL "https://codeload.github.com/$owner/$repo/tar.gz/refs/tags/$ver" |
+            tar -xz -C "$tmp" --strip-components=1
+        mv "$tmp/$folder" "$dst"
+        rm -rf "$tmp"
+    elif [[ ! -d "$dst" ]]; then
         curl -sSfL "https://static.crates.io/crates/$name/$name-$ver.crate" | tar -xz -C "$PRISTINE"
     fi
     echo "$dst"
@@ -31,7 +39,7 @@ selected() { # filter manifest by dir names given on the command line
 
 save_one() {
     local name=$1 ver=$2 dir=$3 src out
-    src=$(pristine "$name" "$ver")
+    src=$(pristine "$name" "$ver" "${4:-}")
     out="$SW/patches/$dir.patch"
     # Paths relative to the crate root; ignore cargo metadata files.
     (cd "$PRISTINE" && diff -ruN --exclude=.cargo-ok --exclude=.cargo_vcs_info.json \
@@ -44,7 +52,7 @@ save_one() {
 
 apply_one() {
     local name=$1 ver=$2 dir=$3 src
-    src=$(pristine "$name" "$ver")
+    src=$(pristine "$name" "$ver" "${4:-}")
     rm -rf "$SW/vendor/$dir"
     cp -r "$src" "$SW/vendor/$dir"
     if [[ -s "$SW/patches/$dir.patch" ]]; then
@@ -55,12 +63,12 @@ apply_one() {
 
 cmd=${1:-}; shift || true
 case "$cmd" in
-    apply) selected "$@" | while read -r n v d; do apply_one "$n" "$v" "$d"; done ;;
-    save)  selected "$@" | while read -r n v d; do save_one "$n" "$v" "$d"; done ;;
+    apply) selected "$@" | while read -r n v d g; do apply_one "$n" "$v" "$d" "$g"; done ;;
+    save)  selected "$@" | while read -r n v d g; do save_one "$n" "$v" "$d" "$g"; done ;;
     port)
         d=$1 newver=$2
-        read -r n _ _ < <(entries | awk -v d="$d" '$3 == d')
-        sed -i "s/^\($n\s\+\)[0-9.]\+\(\s\+$d\)$/\1$newver\2/" "$SW/vendor.lst"
-        apply_one "$n" "$newver" "$d" ;;
+        read -r n _ _ g < <(entries | awk -v d="$d" '$3 == d')
+        sed -i "s/^\($n\s\+\)[0-9.]\+\(\s\+$d\)\b/\1$newver\2/" "$SW/vendor.lst"
+        apply_one "$n" "$newver" "$d" "$g" ;;
     *) sed -n '2,10p' "$0"; exit 1 ;;
 esac

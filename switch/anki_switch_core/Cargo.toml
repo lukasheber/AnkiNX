@@ -68,6 +68,10 @@ getrandom04 = { package = "getrandom", path = "../vendor/getrandom-0.4" }
 ring = { path = "../vendor/ring" }
 stacker = { path = "../vendor/stacker" }
 
+# A parser panic on some malformed formulas (`x^\over`), which would close the app.
+[patch."https://github.com/mitex-rs/mitex"]
+mitex-parser = { path = "../vendor/mitex-parser" }
+
 [profile.release]
 panic = "abort"
 debug = false
