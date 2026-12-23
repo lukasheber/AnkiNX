@@ -168,6 +168,12 @@ changes below stay: the old models never read show times.
   after the deck options were saved, until the collection was reopened (in
   every edition release so far). Saving them now clears those scores.
 
+0.13.11-fsrs7 (the same fork commit):
+
+- `Collection::rwkv_offline_stop`: closing the app ends a replay under way
+  (a flag `rwkv/bulk.rs` checks between pieces of work) and joins its
+  thread. A worker left running crashed once the app's code was gone.
+
 In the core (`switch/anki_switch_core/src/rwkv.rs`): after a collection
 opens (and after a full sync), if presets use RWKV (set on the desktop:
 AnkiNX never turns it on), RWKV starts with the bundled models after checking
