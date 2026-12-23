@@ -93,8 +93,10 @@ mod horizon {
     static ENDED: AtomicU64 = AtomicU64::new(0);
     /// A worker's stack: rayon's default (libnx's own is 128 KiB).
     const STACK: usize = 2 << 20;
-    /// How long the exit waits for a worker busy with a job.
-    const STOP_WAIT: Duration = Duration::from_secs(2);
+    /// How long the exit waits for a worker busy with a job. They are asked to
+    /// end first, so this is only reached when something is stuck: a worker
+    /// left running crashes once the app's code is gone.
+    const STOP_WAIT: Duration = Duration::from_secs(10);
 
     /// A worker on a thread of our own (not std's, whose JoinHandle can't
     /// take a thread that ended in pthread_exit).
@@ -124,8 +126,8 @@ mod horizon {
 
     /// Each worker ends its own thread (a job ending in pthread_exit, which
     /// skips the rest of rayon's loop: the pool is never used again), then
-    /// the ended ones are joined. One still busy after STOP_WAIT (a replay
-    /// left halfway) is left running, as before.
+    /// the ended ones are joined. One still busy after STOP_WAIT
+    /// is left running.
     pub(super) fn stop() {
         let workers = std::mem::take(&mut *WORKERS.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         if workers.is_empty() {
