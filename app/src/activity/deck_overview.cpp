@@ -366,7 +366,8 @@ void DeckOverviewActivity::filteredAction(const std::string& action)
 
 void DeckOverviewActivity::study()
 {
-    if (!loaded)
+    // (nor while the filtered deck is being rebuilt, emptied or deleted)
+    if (!loaded || working)
         return;
     brls::Application::pushActivity(new ReviewerActivity(deckId, deckName));
 }

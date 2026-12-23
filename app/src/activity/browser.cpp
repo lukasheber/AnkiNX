@@ -4,6 +4,7 @@
 #include "util/audio.hpp"
 #include "util/card_document.hpp"
 #include "util/keyboard.hpp"
+#include "util/occlusions.hpp"
 #include "view/card_view.hpp"
 
 #include <cstdlib>
@@ -228,6 +229,7 @@ void PreviewActivity::onContentAvailable()
                 mediaDir = dir;
                 answerAv = card["answer_av"];
                 view->setMediaDir(dir);
+                view->setOcclusions(occlusionsFor(card, "answer"));
                 view->setHtml(card_document::build(card.value("answer", ""), card.value("css", ""),
                                                    card.value("body_class", "card")));
             });

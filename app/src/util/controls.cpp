@@ -17,7 +17,6 @@ namespace
 {
 
 constexpr ControllerButton UNBOUND = brls::_BUTTON_MAX;
-constexpr size_t ACTIONS           = (size_t)Action::_Count;
 using Bindings                     = std::array<ControllerButton, ACTIONS>;
 
 // Defaults (docs/ux-plan.md). Order follows enum Action.
@@ -256,18 +255,10 @@ ControllerButton binding(Layout layout, Action action) { return bindingsFor(layo
 
 Action setBinding(Layout layout, Action action, ControllerButton button)
 {
-    Bindings b             = bindingsFor(layout);
-    ControllerButton old   = b[(size_t)action];
-    Action swapped         = Action::_Count;
-    for (size_t i = 0; i < ACTIONS; i++)
-        if (b[i] == button && (Action)i != action)
-        {
-            b[i]    = old;
-            swapped = (Action)i;
-        }
-    b[(size_t)action] = button;
+    Bindings b   = bindingsFor(layout);
+    Action moved = bindButton(b, action, button, UNBOUND);
     storeBindings(layout, b);
-    return swapped;
+    return moved;
 }
 
 void resetBindings(Layout layout)

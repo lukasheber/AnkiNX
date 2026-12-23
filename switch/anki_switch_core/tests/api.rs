@@ -401,6 +401,7 @@ fn study_flow() {
         let stats = ok("stats", args);
         assert_eq!(stats["today"]["answers"], 3, "{stats}");
         assert_eq!(stats["heatmap"].as_array().unwrap().last(), Some(&json!(3)));
+        assert_eq!(stats["rollover_hour"], 4, "the heatmap's dates follow it");
         assert_eq!(stats["forecast"].as_array().unwrap().len(), 31);
         let due_later: u64 = stats["forecast"].as_array().unwrap().iter().map(|n| n.as_u64().unwrap()).sum();
         assert_eq!(due_later, 3, "{stats}");
@@ -615,6 +616,10 @@ fn study_flow() {
     let html = card["question"].as_str().unwrap();
     assert!(html.contains("#ankinx-io\""), "{html}");
     assert!(!html.contains("<canvas"), "{html}");
+    // The browser's preview: the answer side, with the same masks.
+    let preview = ok("preview_card", json!({ "card_id": card["card_id"] }));
+    assert_eq!(preview["occlusions"]["answer"], io["answer"], "{preview}");
+    assert!(preview["answer"].as_str().unwrap().contains("#ankinx-io\""), "{preview}");
     ok("shutdown", json!({}));
 
     // Custom scheduling, set on a computer (deck options > Advanced): the

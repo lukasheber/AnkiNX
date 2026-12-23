@@ -49,6 +49,7 @@ class ReviewerActivity : public brls::Activity
     void revealHint(const std::string& id);
     void revealAllHints();
     void showDone();
+    void dropCard();
     void showError(const std::string& message);
     void updateCounts(const anki::json& counts, const std::string& queue);
     void setBar(bool answerSide);
@@ -92,6 +93,7 @@ class ReviewerActivity : public brls::Activity
     void startTimer();
     void tickTimer(int generation);
     void scheduleAdvance();
+    void advanceOnTop(int generation);
     void advance();
     bool canAutoAdvance() const;
     bool menuAvailable() const;

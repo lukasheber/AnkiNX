@@ -338,7 +338,12 @@ void StatsView::drawHeatmap(NVGcontext* vg, float x, float y, float width, float
 
     // Weeks as columns, weekdays as rows (Sunday on top), today last; the
     // chosen day outlined, with its date and reviews under it.
+    // As Anki's calendar: until the hour a day starts at (deck options), it is
+    // still the day before.
     std::time_t now = std::time(nullptr);
+    int startsAt    = data.value("rollover_hour", 0);
+    if (std::localtime(&now)->tm_hour < startsAt)
+        now -= startsAt * 3600;
     int todayWeekday = std::localtime(&now)->tm_wday;
     int first        = ((todayWeekday - (int)(days.size() - 1)) % 7 + 7) % 7; // weekday of the oldest day
     int columns      = (first + (int)days.size() + 6) / 7;

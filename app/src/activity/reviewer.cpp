@@ -5,6 +5,7 @@
 #include "util/card_document.hpp"
 #include "util/controls.hpp"
 #include "util/keyboard.hpp"
+#include "util/occlusions.hpp"
 #include "util/rumble.hpp"
 #include "util/settings.hpp"
 #include "util/update.hpp"
@@ -175,44 +176,6 @@ th, td { padding: 6px 14px; text-align: left; }
 .nightMode .revlog td { border-bottom-color: #444444; }
 p { text-align: center; color: #888888; }
 )CSS";
-
-// Image Occlusion shapes of one side, from next_card's "occlusions".
-std::vector<Occlusion> occlusionsFor(const anki::json& card, const char* side)
-{
-    std::vector<Occlusion> out;
-    const anki::json& all = card["occlusions"];
-    if (!all.is_object() || !all[side].is_array())
-        return out;
-    for (const auto& j : all[side])
-    {
-        Occlusion s;
-        std::string state = j.value("state", "active");
-        s.state = state == "inactive" ? Occlusion::State::Inactive
-                  : state == "highlight" ? Occlusion::State::Highlight
-                                         : Occlusion::State::Active;
-        std::string kind = j.value("shape", "rect");
-        s.kind = kind == "ellipse" ? Occlusion::Kind::Ellipse
-                 : kind == "polygon" ? Occlusion::Kind::Polygon
-                 : kind == "text"    ? Occlusion::Kind::Text
-                                     : Occlusion::Kind::Rect;
-        s.occludeInactive = j.value("occlude_inactive", false);
-        s.left     = j.value("left", 0.0f);
-        s.top      = j.value("top", 0.0f);
-        s.width    = j.value("width", 0.0f);
-        s.height   = j.value("height", 0.0f);
-        s.rx       = j.value("rx", 0.0f);
-        s.ry       = j.value("ry", 0.0f);
-        s.angle    = j.value("angle", 0.0f);
-        s.text     = j.value("text", "");
-        s.scale    = j.value("scale", 1.0f);
-        s.fontSize = j.value("font_size", 0.0f);
-        s.fill     = j.value("fill", "");
-        for (const auto& p : j.value("points", anki::json::array()))
-            s.points.emplace_back(p[0].get<float>(), p[1].get<float>());
-        out.push_back(std::move(s));
-    }
-    return out;
-}
 
 } // namespace
 
@@ -646,13 +609,15 @@ void ReviewerActivity::openCardMenu()
     for (const Item& item : items)
         names.push_back(item.first);
     auto* dropdown = new brls::Dropdown("ankinx/review/card_menu"_i18n, names,
-                                        [this, items, token = alive](int selected) {
+                                        [this, items, cardId, token = alive](int selected) {
                                             if (selected < 0 || selected >= (int)items.size())
                                                 return;
                                             // After the menu has closed: some items open
                                             // another menu or the keyboard.
-                                            brls::sync([token, action = items[selected].second] {
-                                                if (*token)
+                                            // (for the card it was opened on: a card's
+                                            // script can show another meanwhile)
+                                            brls::sync([this, token, cardId, action = items[selected].second] {
+                                                if (*token && card.value("card_id", (int64_t)0) == cardId)
                                                     action();
                                             });
                                         },
@@ -695,12 +660,14 @@ void ReviewerActivity::cardAction(const std::string& action, anki::json args, co
     args["card_id"]  = card["card_id"];
     args["action"]   = action;
     bool staysShown  = action == "flag" || action == "toggle_mark";
+    State before     = state;
     if (!staysShown)
     {
         state = State::Loading;
+        ++loadGeneration; // (no "Loading" over a card that may stay)
         audio::stop();
     }
-    brls::async([this, args, done, staysShown, token = alive] {
+    brls::async([this, args, done, staysShown, before, token = alive] {
         try
         {
             anki::json result = anki::call("card_action", args);
@@ -728,11 +695,15 @@ void ReviewerActivity::cardAction(const std::string& action, anki::json args, co
         catch (const anki::Error& e)
         {
             std::string text = e.what();
-            onUi(token, [this, text, staysShown] {
+            onUi(token, [this, text, staysShown, before] {
+                // (e.g. a due date that isn't one: the card stays, to try again)
+                brls::Application::notify(text);
                 if (staysShown)
-                    brls::Application::notify(text);
-                else
-                    showError(text);
+                    return;
+                state = before;
+                if (timerLabel->getVisibility() == brls::Visibility::VISIBLE)
+                    tickTimer(++timerGeneration);
+                scheduleAdvance();
             });
         }
     });
@@ -1244,9 +1215,19 @@ void ReviewerActivity::playAudio(const anki::json& tags)
         audio::play(paths);
 }
 
+// The shown card has gone: so has its page. (a timer of its scripts would draw
+// it again over the finished screen, which its styles also changed)
+void ReviewerActivity::dropCard()
+{
+    script.reset();
+    scriptGeneration++;
+    shownBody.clear();
+}
+
 void ReviewerActivity::showDone()
 {
     state = State::Done;
+    dropCard();
     updateCounts(card["counts"], "");
     std::string body = "<div style=\"text-align:center; margin-top:100px; font-size:26px\">" +
                        escapeHtml("ankinx/review/congrats"_i18n) + "</div>";
@@ -1269,6 +1250,7 @@ void ReviewerActivity::showDone()
 // just answered (whose buttons would look usable).
 void ReviewerActivity::showLoading()
 {
+    dropCard();
     std::string body = "<div style=\"text-align:center; margin-top:140px; font-size:24px\">" +
                        escapeHtml("ankinx/review/loading"_i18n) + "</div>";
     ++timerGeneration;
@@ -1351,11 +1333,27 @@ void ReviewerActivity::scheduleAdvance()
         }
         brls::delay((long)(secs * 1000), [this, token, generation] {
             if (*token && generation == advanceGeneration)
-                advance();
+                advanceOnTop(generation);
         });
     };
     // Give the side's audio a moment to start before checking it.
     brls::delay(100, [poll] { (*poll)(); });
+}
+
+// Not under a menu, the keyboard or the card's information: the card they are
+// for would change behind them. Back on the card, its time starts again.
+void ReviewerActivity::advanceOnTop(int generation)
+{
+    if (brls::Application::getActivitiesStack().back() == this)
+        return advance();
+    brls::delay(300, [this, token = alive, generation] {
+        if (!*token || generation != advanceGeneration)
+            return;
+        if (brls::Application::getActivitiesStack().back() == this)
+            scheduleAdvance();
+        else
+            advanceOnTop(generation);
+    });
 }
 
 void ReviewerActivity::advance()

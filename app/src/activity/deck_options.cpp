@@ -1052,7 +1052,8 @@ void DeckOptionsActivity::showOptimized(const anki::json& result)
     std::string outcome = result.value("outcome", "");
     if (outcome == "cancelled")
         return;
-    std::string health = result["health"].is_string() ? result["health"].get<std::string>() : "";
+    // (only with an outcome of the optimizer: not with an error or no reviews)
+    std::string health = result.contains("health") && result["health"].is_string() ? result["health"].get<std::string>() : "";
     if (outcome != "changed")
     {
         // "Already optimal", "no reviews" (Anki's texts), or an error; with

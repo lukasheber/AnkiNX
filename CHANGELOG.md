@@ -32,6 +32,12 @@ interrupted saves and syncing between two devices.
 - **Leeches are announced every time.** A leech that lapsed enough to be
   suspended again disappeared without a word. AnkiNX now says so each time,
   as Anki does.
+- **Auto advance waits for you.** With the card menu, the keyboard or a card's
+  information open, the cards kept changing behind it, so "Suspend card"
+  could reach another card and a typed answer could be lost. The time now
+  starts again when you are back on the card.
+- **A mistyped due date no longer ends the session.** AnkiNX says what is
+  wrong and the card stays, to try again.
 
 ### Syncing and your data
 
@@ -50,6 +56,11 @@ interrupted saves and syncing between two devices.
 - A finished update is no longer announced twice.
 - Opening another card from the browser right after leaving one no longer
   moves the focus away.
+- The statistics' heatmap was a day ahead between midnight and the hour your
+  day starts at in Anki.
+- A card with a running timer could come back over the "finished" screen.
+- The browser's preview shows image occlusion cards with their masks.
+- With one Joy-Con, changing a button could leave two answers on the same one.
 
 ## 0.12.12 (2026-12-22)
 
