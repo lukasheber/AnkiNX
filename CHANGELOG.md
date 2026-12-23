@@ -8,6 +8,43 @@ features are still arriving). The version lives in `VERSION`: the `.nro`
 How to release: update `VERSION` and the crate version, add a section here,
 build, then commit and tag (`git tag v0.2.0`).
 
+## Unreleased
+
+A round of fixes for problems found by testing AnkiNX harder: broken cards,
+interrupted saves and syncing between two devices.
+
+### Studying
+
+- **No more crash on some malformed formulas.** A formula such as `x^\over`
+  closed the app each time its card came up. It is now shown as text.
+- **Photos the right way up.** Pictures taken with a phone could appear
+  sideways. They are now turned as in Anki.
+- **Large photos.** They take much less graphics memory, so decks full of
+  them are safer to study.
+- **More card buttons work.** Buttons written with `onClick` (with a capital
+  C), or with the handler on a new line, did nothing.
+- **Leeches are announced every time.** A leech that lapsed enough to be
+  suspended again disappeared without a word. AnkiNX now says so each time,
+  as Anki does.
+
+### Syncing and your data
+
+- **The right streak after a sync.** Reviews from other devices left the
+  streak on the deck list out of date until the next day.
+- **Settings survive a power cut.** Settings, your login, the profile list
+  and Memory Forest's memory are saved so that a crash or an empty battery
+  at that moment can't erase them.
+- **Interrupted downloads are finished.** If the console turned off just as a
+  downloaded or restored collection was taking the old one's place, the next
+  start opened an empty collection. It now completes the change.
+- **Half-written backups are cleaned up.**
+
+### Smaller fixes
+
+- A finished update is no longer announced twice.
+- Opening another card from the browser right after leaving one no longer
+  moves the focus away.
+
 ## 0.13.11-fsrs7 (2026-12-22, experimental)
 
 Deck options, redone for the controller: everything in sections, help on X,

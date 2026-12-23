@@ -35,12 +35,40 @@ for (const name of ["HTMLAudioElement", "HTMLVideoElement"])
     }
 const HTMLDocumentProto = Object.getPrototypeOf(linkedom.parseHTML("").document);
 const createElement = HTMLDocumentProto.createElement;
+let inSvg = false; // the element created last
 HTMLDocumentProto.createElement = function (localName, options) {
+    inSvg = false;
     const element = createElement.call(this, localName, options);
     const Class = Object.getPrototypeOf(element) === linkedom.HTMLElement.prototype && linkedom[TAG_CLASSES[String(localName).toLowerCase()]];
     if (Class) Object.setPrototypeOf(element, Class.prototype);
     return element;
 };
+
+const createElementNS = HTMLDocumentProto.createElementNS;
+HTMLDocumentProto.createElementNS = function (...args) {
+    const element = createElementNS.apply(this, args);
+    inSvg = "ownerSVGElement" in element;
+    return element;
+};
+
+// HTML attribute names have no case ("onClick" is onclick), SVG's do
+// ("viewBox"). linkedom keeps every name as written. Its parser creates each
+// element, then its attributes, with these.
+const createAttribute = HTMLDocumentProto.createAttribute;
+HTMLDocumentProto.createAttribute = function (name) {
+    return createAttribute.call(this, inSvg ? name : String(name).toLowerCase());
+};
+function attributeName(element, name) {
+    name = String(name);
+    if (!/[A-Z]/.test(name) || "ownerSVGElement" in element) return name;
+    return Object.getPrototypeOf(element.ownerDocument) === HTMLDocumentProto ? name.toLowerCase() : name;
+}
+for (const name of ["getAttribute", "getAttributeNode", "hasAttribute", "removeAttribute", "toggleAttribute", "setAttribute"]) {
+    const original = linkedom.Element.prototype[name];
+    linkedom.Element.prototype[name] = function (attribute, ...rest) {
+        return original.call(this, attributeName(this, attribute), ...rest);
+    };
+}
 
 // A new attribute goes after the element's others, as in browsers (linkedom
 // puts it first; the order shows in outerHTML and element.attributes).
@@ -61,7 +89,7 @@ function moveToEnd(attribute) {
 for (const name of ["setAttribute", "setAttributeNode"]) {
     const original = linkedom.Element.prototype[name];
     linkedom.Element.prototype[name] = function (first, ...rest) {
-        const attrName = name === "setAttribute" ? String(first) : first.name;
+        const attrName = name === "setAttribute" ? attributeName(this, first) : first.name;
         const had = this.getAttributeNode(attrName);
         const result = original.call(this, first, ...rest);
         const now = this.getAttributeNode(attrName);

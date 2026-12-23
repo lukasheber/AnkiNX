@@ -2574,7 +2574,6 @@ dependencies = [
 [[package]]
 name = "mitex-parser"
 version = "0.2.7"
-source = "git+https://github.com/mitex-rs/mitex?tag=0.2.7#51f7210e026ab05d037125247e92d4d023d8a80d"
 dependencies = [
  "mitex-glob",
  "mitex-lexer",

@@ -337,6 +337,48 @@ mod tests {
         }
     }
 
+    /// A panic closes the app on the console: malformed formulas are left as
+    /// text, never that. FUZZ=60000 (a minute) tries more of them.
+    #[test]
+    fn malformed_maths_never_panics() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut renderer = MathRenderer::new(dir.path().to_path_buf());
+        // (panicked in MiTeX: switch/patches/mitex-parser.patch)
+        for latex in [r"x^\over", r"a_ \atop b", r"a+b^\choose c", r"\frac{a}{b}_\brace", r"{&^\limits", r"x^{\over}"] {
+            renderer.render(latex, false, "#000000");
+        }
+        assert!(renderer.render(r"{a \over b}^{c \over d}", false, "#000000").is_some());
+
+        let n: u64 = std::env::var("FUZZ").ok().and_then(|v| v.parse().ok()).unwrap_or(500);
+        const T: &[&str] = &[
+            "\\frac", "{", "}", "{a}", "{b}", "^", "_", "x", "2", "\\sqrt", "[3]", "[", "]", "\\left(", "\\right)",
+            "\\left", "\\right", "\\begin{matrix}", "\\end{matrix}", "&", "\\\\", "\\begin{cases}", "\\end{cases}",
+            "\\begin{aligned}", "\\end{aligned}", "\\begin{array}{cc}", "\\begin{array}", "\\end{array}", "\\text{",
+            "\\text{hi}", "\\mathrm{", "\\ce{", "\\ce{H2O}", "\\ce{->[", "\\ce{(", "\\ce{SO4^2-}", "\\pu{",
+            "\\pu{25 kJ/mol}", "\\int", "\\limits", "\\sum", "\\alpha", "\\unknown", "\\", "$", "#", "\"", "'", "%",
+            "~", "\\,", "\\color{red}", "\\color", "\\overset{a}{b}", "\\underbrace{x}", "\\operatorname{f}", "é",
+            "漢", "😀", " ", "\n", "/", "|", "\\|", "\\{", "\\}", "<", ">", "\\displaystyle", "\\newcommand{\\a}{b}",
+            "\\a", "\\def\\b#1{#1}", "\\b{c}", "\\hline", "\\tag{1}", "\\label{x}", "\\ref{x}", "\\over", "\\atop",
+            "\\choose", "\\binom{n}{k}", "\\binom", "\\vec", "\\hat{", "\\not", "\\not=", "\\middle|",
+            "\\begin{foo}", "\\end{foo}", "\\begin", "\\end", "1e999", "\\hspace{1em}", "\\rule{1em}{1em}",
+            "\\kern", "\\raise", "\\verb|x|", "@", "`", "*", "//", "/*", "\\u{0}", "\u{0}", "\u{202e}",
+        ];
+        let mut seed = 0x1234_5678_9abc_def1u64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for _ in 0..n {
+            let len = 1 + next() % 12;
+            let latex: String = (0..len).map(|_| T[(next() % T.len() as u64) as usize]).collect();
+            let display = next() % 2 == 0;
+            let render = std::panic::AssertUnwindSafe(|| renderer.render(&latex, display, "#000000").is_some());
+            assert!(std::panic::catch_unwind(render).is_ok(), "{latex:?}");
+        }
+    }
+
     #[test]
     fn latex_text_strips_html() {
         assert_eq!(latex_text("a &lt; b<br>c&amp;d"), "a < b c&d");

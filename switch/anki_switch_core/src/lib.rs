@@ -8,6 +8,7 @@ pub mod forest;
 mod deck_help;
 mod display_order;
 mod easy_days;
+mod files;
 mod math;
 mod mhchem;
 mod occlusion;

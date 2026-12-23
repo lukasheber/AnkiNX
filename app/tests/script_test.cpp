@@ -270,6 +270,22 @@ void basics()
     check(CardScript::wanted("<b onclick=\"x()\">a</b>") && CardScript::wanted("<script>1</script>") &&
               !CardScript::wanted("<p>plain, with \"on\" = text</p>"),
           "scripts detected only where present");
+    check(CardScript::wanted("<b\nonclick=\"x()\">a</b>") && CardScript::wanted("<b\tonclick='x()'>a</b>") &&
+              CardScript::wanted("<b class=\"c\"onclick=\"x()\">a</b>") && CardScript::wanted("<b OnClick = \"x()\">a</b>") &&
+              CardScript::wanted("<SCRIPT>1</SCRIPT>") && !CardScript::wanted("<p>\nonly one = 1, on = 2</p>"),
+          "scripts detected however they are written");
+    {
+        CardScript s(runtime, media);
+        show(s, "<div id=\"out\"></div><b id=\"a\"\nOnClick = \"this.textContent = 'tapped'\">a</b><SCRIPT>document.getElementById('a').title = 't'</SCRIPT>");
+        check(has(s.html(), "title=\"t\""), "a script in capitals runs", s.html());
+        check(out(s, "(() => { const a = document.getElementById('a'); a.setAttribute('onClick', a.getAttribute('ONCLICK'));"
+                     " document.body.insertAdjacentHTML('beforeend', '<svg id=v viewBox=\"0 0 1 1\"><path pathLength=2></path></svg><i ID=i></i>');"
+                     " const v = document.getElementById('v');"
+                     " return [a.attributes.length, v.getAttribute('viewBox'), v.firstChild.hasAttribute('pathLength'),"
+                     " document.getElementById('i').hasAttribute('Id')].join() })()") == "3,0 0 1 1,true,true",
+              "attribute names have no case in HTML, and keep it in SVG", s.html());
+        check(s.tap(serialOf(s.html(), "id=\"a\""), 1, 1) && has(s.html(), "tapped"), "and so does such a handler", s.html());
+    }
 }
 
 void dom()
@@ -881,7 +897,7 @@ int main(int argc, char** argv)
     writeFile(media + "/_mod.js", "export const m = 'module';");
     writeFile(media + "/_style.css", ".from-media { color: blue }");
     // A PNG header only: 7 x 5 (enough for natural sizes).
-    writeFile(media + "/_dot.png", std::string("\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x07\0\0\0\x05\x08\x06\0\0\0", 33));
+    writeFile(media + "/_dot.png", std::string("\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x07\0\0\0\x05\x08\x06\0\0\0", 29));
 
     basics();
     dom();

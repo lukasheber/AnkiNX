@@ -1,5 +1,7 @@
-# Upstream crates carried with Nintendo Switch (libnx) patches.
-# <crate> <version> <vendor dir>        patch: switch/patches/<vendor dir>.patch
+# Upstream crates carried with our patches: for the Nintendo Switch (libnx), and
+# mitex-parser for a crash on malformed formulas.
+# <crate> <version> <vendor dir> [owner/repo/folder on GitHub, if not on crates.io]
+#                                       patch: switch/patches/<vendor dir>.patch
 libc        0.2.191  libc
 mio         1.2.4    mio
 tokio       1.53.3   tokio
@@ -8,3 +10,4 @@ getrandom   0.3.3    getrandom-0.3
 getrandom   0.4.2    getrandom-0.4
 ring        0.17.14  ring
 stacker     0.1.25   stacker
+mitex-parser 0.2.7   mitex-parser   mitex-rs/mitex/crates/mitex-parser

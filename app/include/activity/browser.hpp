@@ -24,6 +24,7 @@ class BrowserActivity : public brls::Activity
 
   private:
     void load();
+    bool onTop();
     void fill(const anki::json& result);
 
     std::string search;
