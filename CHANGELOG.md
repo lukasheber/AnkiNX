@@ -42,6 +42,14 @@ interrupted saves and syncing between two devices.
 - **Template scripts are left alone.** AnkiNX looked for formulas in a
   template's own code too, which broke many that work with brackets, such as
   those that add furigana. Only the text of a card is searched now, as in Anki.
+- **Lists as written.** Lists lettered a, b, c or with Roman numerals, and
+  items given their own number, were all counted 1, 2, 3.
+- **Repeated background pictures** are tiled instead of smeared, and text set
+  in capitals includes accented and Cyrillic letters.
+- **No more crash on the whiteboard.** Going to the next card with a button
+  while still drawing closed the app.
+- **Pictures that arrive while you study.** A picture still being downloaded
+  stayed missing until you left the deck.
 - **More card buttons work.** Buttons written with `onClick` (with a capital
   C), or with the handler on a new line, did nothing.
 - **Leeches are announced every time.** A leech that lapsed enough to be

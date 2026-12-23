@@ -31,6 +31,9 @@
 #include "util/downscale.hpp"
 #include "util/inline_svg.hpp"
 #include "util/orientation.hpp"
+#include "util/sync_flow.hpp"
+#include "util/text_case.hpp"
+#include "util/tiles.hpp"
 #include "view/rtl_text.hpp"
 #include "view/shaping.hpp"
 
@@ -450,6 +453,8 @@ class NvgContainer : public document_container
     NVGcontext* vg = nullptr;
     std::string mediaDir;
     std::vector<FontFace> fontFaces; // the current document's @font-face rules
+    position visible;                // the part of the document on screen
+    int transforms = 0;              // the transforms being drawn in
 
     void clearImages()
     {
@@ -781,9 +786,13 @@ class NvgContainer : public document_container
     bool mediaFileExists(const std::string& path) const
     {
         auto it = mediaFiles.find(path);
-        if (it == mediaFiles.end())
-            it = mediaFiles.emplace(path, fileExists(path)).first;
-        return it->second;
+        if (it != mediaFiles.end())
+            return it->second;
+        bool exists = fileExists(path);
+        // (while media is downloading, a file missing now may come later)
+        if (exists || !sync_flow::mediaSyncing())
+            mediaFiles.emplace(path, exists);
+        return exists;
     }
     mutable std::map<std::string, bool> mediaFiles;
 
@@ -1397,14 +1406,44 @@ class NvgContainer : public document_container
         // taller than the line, or an inline SVG, must not be.
         if (url.empty() || (url[0] != '/' && url.rfind("data:image/svg", 0) != 0))
             nvgIntersectScissor(vg, c.x, c.y, c.width, c.height);
-        NVGpaint paint = nvgImagePattern(vg, o.x, o.y, o.width, o.height, 0, it->second.current(), 1.0f);
-        nvgBeginPath(vg);
         if (layer.repeat == background_repeat_no_repeat)
+        {
+            nvgBeginPath(vg);
             roundedRect(vg, o, layer.border_radius);
+            nvgFillPaint(vg, nvgImagePattern(vg, o.x, o.y, o.width, o.height, 0, it->second.current(), 1.0f));
+            nvgFill(vg);
+        }
         else
-            roundedRect(vg, layer.border_box, layer.border_radius);
-        nvgFillPaint(vg, paint);
-        nvgFill(vg);
+        {
+            // A background picture, again and again: the copies on screen, each
+            // cut at whole pixels of it, so that no line shows between two.
+            float xf[6];
+            nvgCurrentTransform(vg, xf);
+            bool straight = xf[1] == 0 && xf[2] == 0 && xf[0] > 0 && xf[3] > 0;
+            auto snapped  = [&](float at, int axis) {
+                float s = xf[axis * 3], move = xf[4 + axis];
+                return straight ? (std::round(at * s + move) - move) / s : at;
+            };
+            // (inside a transform what is on screen is not known: all of them)
+            float top = c.y, bottom = c.y + c.height;
+            if (transforms == 0)
+                top = std::max(top, visible.y.value()), bottom = std::min(bottom, (visible.y + visible.height).value());
+            bool acrossX = layer.repeat != background_repeat_repeat_y, acrossY = layer.repeat != background_repeat_repeat_x;
+            for (const Tile& across : tiles(o.x, o.width, c.x, c.x + c.width, acrossX))
+                for (const Tile& down : tiles(o.y, o.height, top, bottom, acrossY))
+                {
+                    float x0 = snapped(across.from, 0), x1 = snapped(across.to, 0);
+                    float y0 = snapped(down.from, 1), y1 = snapped(down.to, 1);
+                    nvgSave(vg);
+                    nvgIntersectScissor(vg, x0, y0, x1 - x0, y1 - y0);
+                    nvgBeginPath(vg);
+                    roundedRect(vg, layer.border_box, layer.border_radius);
+                    nvgFillPaint(vg, nvgImagePattern(vg, across.from, down.from, across.to - across.from, down.to - down.from, 0,
+                                                     it->second.current(), 1.0f));
+                    nvgFill(vg);
+                    nvgRestore(vg);
+                }
+        }
         nvgRestore(vg);
         if (isOccludedImage(url))
             drawOcclusions(o);
@@ -1615,13 +1654,12 @@ class NvgContainer : public document_container
 
     void transform_text(std::string& text, text_transform tt) override
     {
-        // ASCII only; good enough for the occasional uppercase heading.
         if (tt == text_transform_uppercase)
-            std::transform(text.begin(), text.end(), text.begin(), ::toupper);
+            text = withCase(text, TextCase::Upper);
         else if (tt == text_transform_lowercase)
-            std::transform(text.begin(), text.end(), text.begin(), ::tolower);
-        else if (tt == text_transform_capitalize && !text.empty())
-            text[0] = (char)std::toupper((unsigned char)text[0]);
+            text = withCase(text, TextCase::Lower);
+        else if (tt == text_transform_capitalize)
+            text = withCase(text, TextCase::Capitalize);
     }
 
     void import_css(std::string&, const std::string&, std::string&) override { }
@@ -1683,6 +1721,7 @@ class NvgContainer : public document_container
     void begin_transform(uint_ptr, const element::ptr& el, const position& box) override
     {
         nvgSave(vg);
+        transforms++;
         float fontSize = el->css().get_font_size();
         float ox = box.x + box.width / 2, oy = box.y + box.height / 2;
         int axis = 0;
@@ -1753,7 +1792,11 @@ class NvgContainer : public document_container
         nvgTranslate(vg, -ox, -oy);
     }
 
-    void end_transform(uint_ptr, const element::ptr&) override { nvgRestore(vg); }
+    void end_transform(uint_ptr, const element::ptr&) override
+    {
+        nvgRestore(vg);
+        transforms--;
+    }
 
     void get_viewport(position& viewport) const override
     {
@@ -1839,7 +1882,8 @@ CardView::CardView()
         [this](brls::PanGestureStatus status, brls::Sound*) {
             if (whiteboard)
             {
-                if (!strokeOpen)
+                // (none: a new card cleared the drawing under the finger)
+                if (!strokeOpen || strokes.empty())
                     strokes.push_back({ { status.startPosition.x - this->getX(),
                                           status.startPosition.y - this->getY() } });
                 strokes.back().push_back({ status.position.x - this->getX(), status.position.y - this->getY() });
@@ -2368,6 +2412,7 @@ void CardView::draw(NVGcontext* vg, float x, float y, float width, float height,
     nvgTranslate(vg, x, y - scroll);
     nvgScale(vg, scale(), scale());
     position clip(0, scroll / scale(), width / scale(), height / scale());
+    container->visible = clip;
     document->draw(0, 0, 0, &clip);
     drawFocus(vg);
     nvgRestore(vg);

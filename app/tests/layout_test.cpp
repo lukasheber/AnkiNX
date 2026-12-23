@@ -16,6 +16,8 @@
 
 #include "util/card_document.hpp"
 #include "util/inline_svg.hpp"
+#include "util/text_case.hpp"
+#include "util/tiles.hpp"
 
 using namespace litehtml;
 
@@ -183,10 +185,67 @@ static void textColours()
           "unless the SVG sets one");
 }
 
+// The markers of a list, in order down the page.
+static std::string markers(const std::string& list)
+{
+    Container container;
+    auto doc = document::createFromString(list, &container);
+    doc->render(800);
+    position clip(0, 0, 800, 600);
+    doc->draw(1, 0, 0, &clip);
+    std::map<float, std::string> found;
+    for (const auto& [text, baseline] : container.textBaseline)
+        if (text.back() == '.')
+            found[baseline] = text;
+    std::string all;
+    for (const auto& [_, text] : found)
+        all += text;
+    return all;
+}
+
+static void lists()
+{
+    const std::string items = "<li>x</li><li>y</li><li>z</li></ol>";
+    check(markers("<ol>" + items) == "1.2.3.", "a list is numbered");
+    check(markers("<ol type=\"a\">" + items) == "a.b.c." && markers("<ol type=\"A\" start=\"3\">" + items) == "C.D.E.", "with letters");
+    check(markers("<ol type=\"i\">" + items) == "i.ii.iii." && markers("<ol type=\"I\">" + items) == "I.II.III.", "Roman numerals");
+    check(markers("<ol type=\"a\" style=\"list-style-type: decimal\">" + items) == "1.2.3.", "the style attribute goes first");
+    check(markers("<ol><li>x</li><li value=\"7\">y</li><li>z</li></ol>") == "1.7.8.", "from an item's own number on");
+    check(markers("<ol reversed>" + items) == "3.2.1." && markers("<ol reversed start=\"9\">" + items) == "9.8.7.", "and backwards");
+}
+
+static void capitals()
+{
+    check(withCase("straße élan день σας a1", TextCase::Upper) == "STRASSE ÉLAN ДЕНЬ ΣΑΣ A1", "capitals in any alphabet");
+    check(withCase("ÉLAN ДЕНЬ", TextCase::Lower) == "élan день", "small letters too");
+    check(withCase("élan", TextCase::Capitalize) == "Élan" && withCase("“día”", TextCase::Capitalize) == "“Día”" &&
+              withCase("1st", TextCase::Capitalize) == "1st" && withCase("日本", TextCase::Capitalize) == "日本",
+          "the first letter only");
+    check(withCase("a\xff\xc3", TextCase::Upper) == "A\xff\xc3", "what isn't UTF-8 stays as it is");
+}
+
+static void tiling()
+{
+    auto shown = [](const std::vector<Tile>& all) {
+        std::string out;
+        for (const Tile& t : all)
+            out += std::to_string((int)t.from) + "-" + std::to_string((int)t.to) + " ";
+        return out;
+    };
+    check(shown(tiles(5, 10, 0, 30, true)) == "-5-5 5-15 15-25 25-35 ", "copies to both sides of the first");
+    check(shown(tiles(0, 10, 1000, 1015, true)) == "1000-1010 1010-1020 ", "only those on screen");
+    check(shown(tiles(5, 10, 0, 30, false)) == "5-15 " && tiles(5, 10, 20, 30, false).empty(), "one where it doesn't repeat");
+    check(shown(tiles(0, 1, 0, 800, true)) == "0-800 ", "a strip one pixel wide is stretched");
+    check(tiles(0, 3, 0, 1e9f, true).size() <= 400 && tiles(0, 0, 0, 10, true).empty(), "never too many");
+}
+
 int main()
 {
     nightMode();
     textColours();
+    lists();
+    capitals();
+    tiling();
     check(is(place("").below, 0), "a picture stands on the baseline");
     check(is(place("vertical-align: -10px").below, 10), "lowered by a length");
     check(is(place("vertical-align: -0.5em").below, 10), "by one in em");
