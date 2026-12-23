@@ -224,5 +224,33 @@ fn rwkv_presets_from_the_desktop_run_on_the_console() {
     assert_eq!(status["reason"], "failed", "{status}");
     ok("select_deck", deck);
     assert!(ok("next_card", json!({}))["card_id"].is_i64(), "FSRS schedules the RWKV preset");
+
+    // RWKV chosen while the collection is open (Deck options, or a preset a
+    // sync brings): it starts at once, not at the next opening.
+    ok("set_deck_options", json!({ "deck_id": 1, "values": { "scheduler": "fsrs-7" } }));
+    ok("shutdown", json!({}));
+    ok("init", json!({ "base_dir": base, "langs": ["en"], "rwkv_models": models() }));
+    ok("open", json!({}));
+    let status = ok("rwkv_status", json!({}));
+    assert_eq!((status["state"].as_str(), status["reason"].as_str()), (Some("off"), Some("not_used")), "{status}");
+    ok("set_deck_options", json!({ "deck_id": 1, "values": { "scheduler": "rwkv-instant", "due_dates": "fsrs-7" } }));
+    let status = ok("rwkv_status", json!({}));
+    assert_eq!(status["state"], "loading", "RWKV chosen: {status}");
+    wait_ready();
+    ok("select_deck", json!({ "deck_id": 1 }));
+    assert!(ok("next_card", json!({}))["rwkv_instant"].is_object(), "RWKV-Instant orders the deck");
+    // RWKV-Curve for the due dates too: another model, which the one for
+    // RWKV-Instant alone can't stand in for.
+    ok("set_deck_options", json!({ "deck_id": 1, "values": { "due_dates": "rwkv-curve" } }));
+    let status = ok("rwkv_status", json!({}));
+    assert_eq!(status["state"], "loading", "RWKV-Curve added: {status}");
+    wait_ready();
+    // Other options, and using less of RWKV, leave it as it is.
+    let starts = || std::fs::read_to_string(base.join("core.log")).unwrap_or_default().matches("RWKV: starting").count();
+    let before = starts();
+    ok("set_deck_options", json!({ "deck_id": 1, "values": { "reviews_per_day": 500 } }));
+    ok("set_deck_options", json!({ "deck_id": 1, "values": { "due_dates": "fsrs-7" } }));
+    assert_eq!(ok("rwkv_status", json!({}))["state"], "ready");
+    assert_eq!(starts(), before, "RWKV started again for nothing");
     ok("close", json!({}));
 }

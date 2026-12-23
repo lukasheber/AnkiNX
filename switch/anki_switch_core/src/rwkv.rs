@@ -86,6 +86,11 @@ impl Presets {
     pub fn any(&self) -> bool {
         self.curve || self.instant
     }
+
+    /// Whether these need a kind of RWKV that `running` doesn't have.
+    pub fn need_more_than(&self, running: Presets) -> bool {
+        (self.curve && !running.curve) || (self.instant && !running.instant)
+    }
 }
 
 pub fn presets(col: &mut Collection) -> Result<Presets> {
@@ -213,6 +218,8 @@ pub enum Off {
 /// RWKV while the collection is open: started, then ready (or not).
 pub struct Run {
     started: Instant,
+    /// The kinds the presets used when it started: the models depend on them.
+    presets: Presets,
     collection: PathBuf,
     size: Size,
     /// When it was ready (logged once).
@@ -298,6 +305,7 @@ pub fn start(
             );
             Ok(Run {
                 started,
+                presets,
                 collection: collection.into(),
                 size,
                 ready_after: None,
@@ -313,6 +321,10 @@ pub fn start(
 }
 
 impl Run {
+    pub fn presets(&self) -> Presets {
+        self.presets
+    }
+
     /// Where loading the model state is (cheap: it doesn't score), logged
     /// when it changes: every 10% of a replay, and once when ready, with the
     /// time it took, the memory and the state file.

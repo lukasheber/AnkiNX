@@ -62,6 +62,15 @@ interrupted saves and syncing between two devices.
 - The browser's preview shows image occlusion cards with their masks.
 - With one Joy-Con, changing a button could leave two answers on the same one.
 
+### RWKV
+
+- **RWKV starts as soon as a deck uses it.** After choosing an RWKV scheduler
+  in Deck options, or syncing a preset that uses one, FSRS kept scheduling the
+  deck until AnkiNX was opened again. The same happened when RWKV-Curve was
+  added to a deck that used only RWKV-Instant.
+- The notice that RWKV can't run on this console no longer comes back after
+  every sync.
+
 ## 0.13.11-fsrs7 (2026-12-22, experimental)
 
 Deck options, redone for the controller: everything in sections, help on X,

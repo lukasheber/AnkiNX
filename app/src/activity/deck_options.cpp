@@ -1696,19 +1696,33 @@ void DeckOptionsActivity::save(std::vector<anki::json> steps, std::string done)
             easyDaysChanged = true;
     }
     brls::async([this, steps, done, token = alive] {
-        std::string error;
+        std::string error, rwkv;
         try
         {
             for (const anki::json& args : steps)
+            {
                 anki::call("set_deck_options", args);
+                // An RWKV scheduler chosen: it starts at once, if it can.
+                for (const char* key : { "scheduler", "due_dates" })
+                    if (args.contains("values") && args["values"].contains(key) &&
+                        args["values"][key].get<std::string>().rfind("rwkv", 0) == 0)
+                    {
+                        anki::json status = anki::call("rwkv_status");
+                        rwkv = status.value("state", "") == "off" ? status.value("reason", "") : status.value("state", "");
+                    }
+            }
         }
         catch (const anki::Error& e)
         {
             error = e.kind == "args" ? t("invalid") : std::string(e.what());
         }
-        brls::sync([this, token, error, done] {
+        brls::sync([this, token, error, done, rwkv] {
+            if (rwkv == "loading")
+                followRwkvLoad();
             if (!*token)
                 return;
+            if (error.empty() && (rwkv == "memory" || rwkv == "failed"))
+                app::notify(rwkv == "memory" ? "ankinx/decks/rwkv_off_memory"_i18n : "ankinx/decks/rwkv_off"_i18n);
             if (!error.empty())
                 brls::Application::notify(error);
             else if (!done.empty())

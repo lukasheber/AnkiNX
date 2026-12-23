@@ -181,6 +181,9 @@ class DeckPickerActivity : public brls::Activity
     bool rwkvWatching = false;
     bool rwkvLoading  = false;
     bool rwkvQuiet    = false;
+    // What was said of RWKV not running, and for which profile: said once,
+    // not after every sync.
+    std::string rwkvTold;
     void watchRwkv(bool quiet = false);
     void pollRwkv();
 };

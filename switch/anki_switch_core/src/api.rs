@@ -445,7 +445,7 @@ struct State {
     /// `apply_optimized`) or another one starts: (deck, preset, outcome).
     optimized: Option<(DeckId, DeckConfigId, crate::optimize::Outcome)>,
     /// The RWKV models (romfs:/rwkv on the console), if the app has them,
-    /// and the size to run (`init`'s `rwkv_size`: "tiny", the default, or "small").
+    /// and the size to run (`init`'s `rwkv_size`: "small", the default, or "tiny").
     rwkv_models: Option<PathBuf>,
     rwkv_size: crate::rwkv::ModelSize,
     /// RWKV's "one model for both schedulers" (`init`'s `rwkv_single_model`; off).
@@ -629,7 +629,11 @@ pub fn call(cmd: &str, args: &str) -> ApiResult {
         "browse" => state.browse(&args),
         "preview_card" => state.preview_card(&args),
         "deck_options" => state.deck_options(&args),
-        "set_deck_options" => state.set_deck_options(&args),
+        "set_deck_options" => {
+            let saved = state.set_deck_options(&args)?;
+            state.follow_rwkv_presets();
+            Ok(saved)
+        }
         "custom_study_defaults" => state.custom_study_defaults(&args),
         "custom_study" => state.custom_study(&args),
         "filtered_deck" => state.filtered_deck(&args),
@@ -1108,10 +1112,6 @@ impl State {
     /// presets set to it on the desktop (src/rwkv.rs). Neither stops the
     /// collection from opening.
     fn after_open(&mut self) {
-        let collection = self.base.join(COLLECTION_FILE);
-        let models = self.rwkv_models.clone();
-        let size = self.rwkv_size;
-        let single = self.rwkv_single_model;
         let Some(col) = self.col.as_mut() else {
             return;
         };
@@ -1121,6 +1121,19 @@ impl State {
             Ok(repaired) => tracing::info!(repaired, ms = started.elapsed().as_millis() as u64, "FSRS states repaired"),
             Err(e) => tracing::warn!(error = ?e, "repairing FSRS states on open failed"),
         }
+        self.start_rwkv();
+    }
+
+    /// Start RWKV (again) for the open collection, with this console's model
+    /// choice and the kinds of RWKV its presets use now.
+    fn start_rwkv(&mut self) {
+        let collection = self.base.join(COLLECTION_FILE);
+        let models = self.rwkv_models.clone();
+        let size = self.rwkv_size;
+        let single = self.rwkv_single_model;
+        let Some(col) = self.col.as_mut() else {
+            return;
+        };
         let started = match models {
             Some(models) => crate::rwkv::start(col, &collection, &models, size, single),
             None => Err(crate::rwkv::Off::Failed("this build has no RWKV models".into())),
@@ -1130,6 +1143,25 @@ impl State {
         // than wait for scores (they wait since fork build 122).
         col.set_rwkv_instant_unavailable(started.is_err());
         self.rwkv = Some(started);
+    }
+
+    /// The presets may have changed (Deck options, a sync): RWKV starts, or
+    /// starts again, when one now uses a kind of it that isn't running. (Where
+    /// it can't run, that stays so until the collection is opened again.)
+    fn follow_rwkv_presets(&mut self) {
+        let running = match &self.rwkv {
+            Some(Ok(run)) => run.presets(),
+            Some(Err(crate::rwkv::Off::NotUsed)) => crate::rwkv::Presets::default(),
+            _ => return,
+        };
+        let Some(col) = self.col.as_mut() else {
+            return;
+        };
+        match crate::rwkv::presets(col) {
+            Ok(now) if now.need_more_than(running) => self.start_rwkv(),
+            Ok(_) => {}
+            Err(e) => tracing::warn!(error = ?e, "RWKV: presets not read"),
+        }
     }
 
     /// Close cleanly, making a backup if one is due. Safe to call when closed.
@@ -2574,6 +2606,7 @@ impl State {
         self.synced = true;
         self.daily = None; // (reviews of other days may have come)
         if required == "none" {
+            self.follow_rwkv_presets();
             self.start_media_sync()?;
         }
         Ok(json!({ "required": required, "server_message": output.server_message }))
@@ -3018,21 +3051,17 @@ impl State {
         if size == self.rwkv_size && single == self.rwkv_single_model {
             return Ok(json!({ "changed": false }));
         }
+        self.collect_optimize();
+        if self.optimizing.is_some() {
+            self.col()?; // (busy: nothing changed yet)
+        }
         self.rwkv_size = size;
         self.rwkv_single_model = single;
         tracing::info!(model_size = ?size, single_model = single, "RWKV: model changed");
         if self.col.is_none() {
             return Ok(json!({ "changed": true })); // (applied when it opens)
         }
-        let collection = self.base.join(COLLECTION_FILE);
-        let models = self.rwkv_models.clone();
-        let col = self.col()?;
-        let started = match models {
-            Some(models) => crate::rwkv::start(col, &collection, &models, size, single),
-            None => Err(crate::rwkv::Off::Failed("this build has no RWKV models".into())),
-        };
-        col.set_rwkv_instant_unavailable(started.is_err());
-        self.rwkv = Some(started);
+        self.start_rwkv();
         Ok(json!({ "changed": true }))
     }
 

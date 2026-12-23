@@ -738,12 +738,16 @@ void DeckPickerActivity::pollRwkv()
                     // No notice: studying an RWKV deck waits for this on its
                     // own (the study screen's wait moves on by itself), and a
                     // sync reloads the state each time.
+                    rwkvTold.clear();
                     refresh();
                 }
                 else if (state == "off" && status.value("reason", "") != "not_used")
                 {
                     // Presets set to RWKV, but it can't run here: FSRS
                     // schedules them, as on clients without RWKV.
+                    std::string told = profile + "/" + status.value("reason", "");
+                    if (std::exchange(rwkvTold, told) == told)
+                        return;
                     app::notify(status.value("reason", "") == "memory" ? "ankinx/decks/rwkv_off_memory"_i18n
                                                                                        : "ankinx/decks/rwkv_off"_i18n);
                 }
