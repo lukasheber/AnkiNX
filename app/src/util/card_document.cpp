@@ -2,7 +2,6 @@
 
 #include <borealis.hpp>
 
-#include "anki/api.hpp"
 #include "util/inline_svg.hpp"
 #include "util/ruby.hpp"
 
@@ -61,28 +60,29 @@ input[type=button], input[type=submit], input[type=reset] { display: inline-bloc
 // The card a few steps lighter than the screen behind it (#2d2d2d), as the
 // white card stands on the light grey: a raised surface, its edge visible.
 const char* NIGHT_CSS = R"CSS(
-.card.nightMode { color: #e6e6e6; background-color: #3a3a3a; }
-.nightMode a { color: #8ab4f8; }
-.nightMode button { background-color: #4a4a4a; color: #e6e6e6; border-color: #666666; }
-.nightMode input[type=checkbox], .nightMode input[type=radio] { background-color: #686868; }
-.nightMode input[type=checkbox][checked], .nightMode input[type=radio][checked] { background-color: #42a5f5; }
-.nightMode input[type=text], .nightMode input:not([type]), .nightMode textarea, .nightMode select {
+body.nightMode { color: #e6e6e6; background-color: #3a3a3a; }
+a, .replay-button { color: #8ab4f8; }
+button { background-color: #4a4a4a; color: #e6e6e6; border-color: #666666; }
+input[type=checkbox], input[type=radio] { background-color: #686868; }
+input[type=checkbox][checked], input[type=radio][checked] { background-color: #42a5f5; }
+input[type=text], input:not([type]), textarea, select {
     background-color: #4a4a4a; color: #e6e6e6; border-color: #666666; }
 )CSS";
 
 bool nightMode() { return brls::Application::getThemeVariant() == brls::ThemeVariant::DARK; }
 
-std::string build(const std::string& body, const std::string& css, const std::string& bodyClass)
+std::string build(const std::string& body, const std::string& css, const std::string& bodyClass, bool night)
 {
     std::string html = "<html><head><style>";
     html += BASE_CSS;
-    html += "</style><style>";
+    html += "</style>";
+    if (night)
+        html += std::string("<style>") + NIGHT_CSS + "</style>";
+    html += "<style>";
     html += css;
     html += "</style>";
-    if (nightMode())
-        html += std::string("<style>") + NIGHT_CSS + "</style>";
     html += "</head><body class=\"" + bodyClass + "\">";
-    html += layoutRuby(inlineSvgToImages(body, anki::dataDir() + "/cache/svg"));
+    html += layoutRuby(inlineSvgToImages(body));
     html += "</body></html>";
     return html;
 }

@@ -1,0 +1,82 @@
+An <img> asks the container what its picture is called, given the element: AnkiNX
+draws formulas and inline SVG in the colour of the text around them, which is
+the element's `color`. (Asked again when laid out and drawn: the app adjusts
+colours once the styles are computed.)
+
+diff -ru a/include/litehtml/document_container.h b/include/litehtml/document_container.h
+--- a/include/litehtml/document_container.h	2026-12-23 09:06:05.246124200 -0300
++++ b/include/litehtml/document_container.h	2026-12-23 12:10:58.251375861 -0300
+@@ -43,6 +43,8 @@
+         virtual pixel_t            get_default_font_size() const                                                    = 0;
+         virtual const char*        get_default_font_name() const                                                    = 0;
+         virtual void               draw_list_marker(litehtml::uint_ptr hdc, const litehtml::list_marker& marker)    = 0;
++        // The name `el`, an <img> with this src, has its picture loaded and drawn by.
++        virtual std::string image_source(const element& /*el*/, const std::string& src) { return src; }
+         virtual void               load_image(const char* src, const char* baseurl, bool redraw_on_ready)           = 0;
+         virtual void               get_image_size(const char* src, const char* baseurl, litehtml::size& sz)         = 0;
+         virtual void draw_image(litehtml::uint_ptr hdc, const background_layer& layer, const std::string& url,
+diff -ru a/include/litehtml/el_image.h b/include/litehtml/el_image.h
+--- a/include/litehtml/el_image.h	2026-12-23 09:06:02.000000000 -0300
++++ b/include/litehtml/el_image.h	2026-12-23 12:10:58.248922495 -0300
+@@ -11,6 +11,9 @@
+     class el_image : public html_tag
+     {
+         std::string m_src;
++        std::string m_shown; // what the container knows it by
++
++        const std::string& source();
+ 
+       public:
+         el_image(const document::ptr& doc);
+diff -ru a/src/el_image.cpp b/src/el_image.cpp
+--- a/src/el_image.cpp	2026-12-23 09:06:02.000000000 -0300
++++ b/src/el_image.cpp	2026-12-23 12:10:58.251182830 -0300
+@@ -8,9 +8,22 @@
+     m_css.set_display(display_inline_block);
+ }
+ 
++// The container may name the picture by the element's styles too, which can
++// change after compute_styles().
++const std::string& litehtml::el_image::source()
++{
++    std::string now = m_src.empty() ? m_src : get_document()->container()->image_source(*this, m_src);
++    if(now != m_shown)
++    {
++        m_shown = now;
++        get_document()->container()->load_image(m_shown.c_str(), nullptr, true);
++    }
++    return m_shown;
++}
++
+ void litehtml::el_image::get_content_size(size& sz, pixel_t /*max_width*/)
+ {
+-    get_document()->container()->get_image_size(m_src.c_str(), nullptr, sz);
++    get_document()->container()->get_image_size(source().c_str(), nullptr, sz);
+ }
+ 
+ bool litehtml::el_image::is_replaced() const
+@@ -59,7 +72,7 @@
+             layer.repeat      = background_repeat_no_repeat;
+             layer.border_radius =
+                 css().get_borders().radius.calc_percents(layer.border_box.width, layer.border_box.height);
+-            get_document()->container()->draw_image(hdc, layer, m_src, {});
++            get_document()->container()->draw_image(hdc, layer, source(), {});
+         }
+     }
+ }
+@@ -70,12 +83,13 @@
+ 
+     if(!m_src.empty())
+     {
++        m_shown = get_document()->container()->image_source(*this, m_src);
+         if(!css().get_height().is_predefined() && !css().get_width().is_predefined())
+         {
+-            get_document()->container()->load_image(m_src.c_str(), nullptr, true);
++            get_document()->container()->load_image(m_shown.c_str(), nullptr, true);
+         } else
+         {
+-            get_document()->container()->load_image(m_src.c_str(), nullptr, false);
++            get_document()->container()->load_image(m_shown.c_str(), nullptr, false);
+         }
+     }
+ }

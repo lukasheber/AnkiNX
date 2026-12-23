@@ -11,7 +11,12 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::Hash;
 use std::hash::Hasher;
 use std::path::PathBuf;
+use std::sync::LazyLock;
 
+use mitex::CommandSpec;
+use mitex::JsonCommandSpec;
+use regex::Captures;
+use regex::Regex;
 use typst::diag::FileError;
 use typst::diag::FileResult;
 use typst::foundations::Bytes;
@@ -36,7 +41,11 @@ use typst::World;
 use typst_layout::PagedDocument;
 
 /// Bump when the output changes, to invalidate cached SVGs.
-const RENDER_VERSION: u32 = 4;
+const RENDER_VERSION: u32 = 5;
+/// The colour formulas are typeset in, for what follows the text's: written as
+/// `currentColor` in the SVG, which the app draws in the colour of the text
+/// around it. (No formula sets this one itself: `\color{black}` stays black.)
+const INK: &str = "#010203";
 /// Typst text size for rendering. Large, so the SVG's intrinsic size is big
 /// enough for a sharp raster; the HTML scales it back with `em` sizes.
 const FONT_PT: f64 = 40.0;
@@ -49,11 +58,20 @@ static FONTS: [&[u8]; 2] = [
     include_bytes!("../assets/fonts/NewCMMath-Regular.otf"),
     include_bytes!("../assets/fonts/NewCM10-Regular.otf"),
 ];
-static MITEX_FILES: [(&str, &str); 3] = [
+static MITEX_FILES: [(&str, &str); 4] = [
     ("mitex/mod.typ", include_str!("../assets/mitex/mod.typ")),
     ("mitex/prelude.typ", include_str!("../assets/mitex/prelude.typ")),
+    ("mitex/extra.typ", include_str!("../assets/mitex/extra.typ")),
     ("mitex/latex/standard.typ", include_str!("../assets/mitex/latex/standard.typ")),
 ];
+
+/// The LaTeX commands MiTeX converts, as those files define them (its own
+/// table is of an older version; see assets/mitex/README.md).
+static COMMANDS: LazyLock<CommandSpec> = LazyLock::new(|| {
+    let table = include_str!("../assets/mitex/commands.json");
+    let commands = serde_json::from_str(table).expect("a table of commands (command_table_is_current)");
+    JsonCommandSpec { commands }.into()
+});
 
 fn file_id(path: &str) -> FileId {
     FileId::new(RootedPath::new(VirtualRoot::Project, VirtualPath::new(path).expect("valid path")))
@@ -130,8 +148,7 @@ impl MathRenderer {
     /// Replace `\(...\)` and `\[...\]` in a card side's text with images (not
     /// in its scripts, code or attributes, as MathJax). Formulas
     /// that fail to convert are left as they are, as MathJax shows its input.
-    /// `color` is the text colour, e.g. "#000000".
-    pub fn render_html(&mut self, html: &str, color: &str) -> String {
+    pub fn render_html(&mut self, html: &str) -> String {
         if !html.contains("\\(") && !html.contains("\\[") {
             return html.to_string();
         }
@@ -160,7 +177,7 @@ impl MathRenderer {
                 continue;
             };
             let latex = latex_text(&html[body..end]);
-            if let Some(r) = self.render(&latex, display, color) {
+            if let Some(r) = self.render(&latex, display) {
                 out.push_str(&html[copied..at]);
                 out.push_str(&image_html(&r, display, &latex));
                 copied = end + close.len();
@@ -171,9 +188,9 @@ impl MathRenderer {
         out
     }
 
-    fn render(&mut self, latex: &str, display: bool, color: &str) -> Option<Rendered> {
+    fn render(&mut self, latex: &str, display: bool) -> Option<Rendered> {
         let mut hasher = DefaultHasher::new();
-        (RENDER_VERSION, latex, display, color).hash(&mut hasher);
+        (RENDER_VERSION, latex, display).hash(&mut hasher);
         let key = format!("{:016x}", hasher.finish());
         let file = self.cache.join(format!("{key}.svg"));
         let meta = self.cache.join(format!("{key}.size"));
@@ -185,13 +202,13 @@ impl MathRenderer {
             }
         }
 
-        let code = mitex::convert_math(&crate::mhchem::expand(latex), None).ok()?;
+        let code = mitex::convert_math(&prepared(latex), Some(COMMANDS.clone())).ok()?;
         self.world.main = Source::new(
             file_id("main.typ"),
             format!(
                 "#import \"mitex/mod.typ\": mitex-scope\n\
                  #set page(width: auto, height: auto, margin: {MARGIN_PT}pt, fill: none)\n\
-                 #set text(size: {FONT_PT}pt, fill: rgb(\"{color}\"), top-edge: \"bounds\", bottom-edge: \"bounds\")\n\
+                 #set text(size: {FONT_PT}pt, fill: rgb(\"{INK}\"), top-edge: \"bounds\", bottom-edge: \"bounds\")\n\
                  #math.equation(block: {display}, eval(\"$\" + {code:?} + \"$\", scope: mitex-scope))\n"
             ),
         );
@@ -201,7 +218,7 @@ impl MathRenderer {
         let page = document.pages().first()?;
         let size = page.frame.size();
         let baseline = equation_baseline(&page.frame).unwrap_or(size.y - Abs::pt(MARGIN_PT));
-        let svg = typst_svg::svg(page, &Default::default());
+        let svg = typst_svg::svg(page, &Default::default()).replace(INK, "currentColor");
 
         let em = |abs: Abs| abs.to_pt() / FONT_PT;
         let rendered = Rendered {
@@ -219,6 +236,45 @@ impl MathRenderer {
         .ok()?;
         Some(rendered)
     }
+}
+
+/// The formula with what MiTeX can't read rewritten: mhchem's commands, the
+/// space asked for after a line break (`\\[4pt]`) and TeX's own way to ask for
+/// some (`\hskip 1em`), whose lengths it would print; colours by any name CSS
+/// has; and `\def`.
+fn prepared(latex: &str) -> String {
+    const LENGTH: &str = r"-?[\d.]+\s*(?:em|ex|pt|px|cm|mm|in|mu|pc)";
+    static BREAK: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(&format!(r"\\\\(\*|\s*\[\s*{LENGTH}\s*\])")).unwrap());
+    static SKIP: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(&format!(r"\\(?:hskip|mskip|kern|mkern)\s*({LENGTH})")).unwrap());
+    static COLOR: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\\(color|textcolor|colorbox)\s*\{([^{}]*)\}").unwrap());
+    static BBOX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\bbox\s*\[([^\[\]]*)\]").unwrap());
+    static DEF: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\\def\s*(\\[A-Za-z]+)\s*((?:#\d)*)\s*\{").unwrap());
+
+    let hex = |name: &str| {
+        let color = name.trim().parse::<svgtypes::Color>().ok()?;
+        Some(format!("{:02X}{:02X}{:02X}", color.red, color.green, color.blue))
+    };
+    let latex = crate::mhchem::expand(latex);
+    let latex = BREAK.replace_all(&latex, r"\\ ");
+    let latex = SKIP.replace_all(&latex, r"\hspace{$1}");
+    let latex = COLOR.replace_all(&latex, |c: &Captures| match hex(&c[2]) {
+        Some(color) => format!(r"\{}[HTML]{{{color}}}", &c[1]),
+        None => c[0].to_string(),
+    });
+    let latex = BBOX.replace_all(&latex, |c: &Captures| match c[1].split(',').find_map(hex) {
+        Some(color) => format!(r"\colorbox[HTML]{{{color}}}"),
+        None if c[1].contains("border") => r"\boxed".to_string(),
+        None => r"\bbox".to_string(),
+    });
+    DEF.replace_all(&latex, |c: &Captures| match c[2].matches('#').count() {
+        0 => format!(r"\newcommand{{{}}}{{", &c[1]),
+        n => format!(r"\newcommand{{{}}}[{n}]{{", &c[1]),
+    })
+    .into_owned()
 }
 
 /// The baseline of the equation on the page, in page coordinates: an inline
@@ -361,7 +417,7 @@ fn image_html(r: &Rendered, display: bool, latex: &str) -> String {
         // Lowered by the formula's depth, its baseline sits on the text's.
         // (Lengths need patches/litehtml/0006. On its own line there is no
         // text to match.)
-        "<img class=\"ankinx-math\" src=\"{}\" alt=\"{alt}\" \
+        "<img class=\"ankinx-math\" data-ankinx-ink=\"\" src=\"{}\" alt=\"{alt}\" \
          style=\"width: {:.3}em; height: {:.3}em; vertical-align: -{:.3}em\">",
         r.file.display(),
         r.width,
@@ -384,7 +440,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut renderer = MathRenderer::new(dir.path().to_path_buf());
         let html = r"Solve \(x^2 &lt; 4\) and \[\frac{a}{b}\] then \(x";
-        let out = renderer.render_html(html, "#000000");
+        let out = renderer.render_html(html);
         assert_eq!(out.matches("class=\"ankinx-math\"").count(), 2, "{out}");
         assert!(out.contains("ankinx-math-display"), "{out}");
         assert!(out.starts_with("Solve <img"), "{out}");
@@ -396,7 +452,7 @@ mod tests {
             .count();
         assert_eq!(svgs, 2);
         // Second render comes from the cache, identical.
-        assert_eq!(renderer.render_html(html, "#000000"), out);
+        assert_eq!(renderer.render_html(html), out);
         // Inline maths sits on the baseline: some depth, less than its height.
         let style = out.split("vertical-align: -").nth(1).unwrap();
         let depth: f64 = style.split("em").next().unwrap().parse().unwrap();
@@ -421,11 +477,10 @@ mod tests {
             r"<div>\(a</div><div>b\)</div>",
             r"\(a<script>'\)'</script>",
         ] {
-            assert_eq!(renderer.render_html(same, "#000000"), same);
+            assert_eq!(renderer.render_html(same), same);
         }
         let out = renderer.render_html(
             r"<script>/\(a\)/</script>1 < 2 \(x\) <b>\(y<br>+<i>z</i>\)</b> <div>\( oops</div><p>\[w\]</p>",
-            "#000000",
         );
         assert!(out.starts_with(r"<script>/\(a\)/</script>1 < 2 <img"), "{out}");
         assert_eq!(out.matches("class=\"ankinx-math\"").count(), 3, "{out}");
@@ -438,8 +493,8 @@ mod tests {
     fn tall_inline_maths_is_not_cropped() {
         let dir = tempfile::tempdir().unwrap();
         let mut renderer = MathRenderer::new(dir.path().to_path_buf());
-        let tall = renderer.render(r"\int_0^\infty e^{-x^2}dx", false, "#000000").unwrap();
-        let flat = renderer.render(r"a + b", false, "#000000").unwrap();
+        let tall = renderer.render(r"\int_0^\infty e^{-x^2}dx", false).unwrap();
+        let flat = renderer.render(r"a + b", false).unwrap();
         assert!(tall.height > flat.height * 1.4, "tall {} vs flat {}", tall.height, flat.height);
         assert!(tall.depth > 0.2, "limits reach below the baseline: {}", tall.depth);
     }
@@ -449,7 +504,7 @@ mod tests {
     fn formulas_stand_on_the_baseline() {
         let dir = tempfile::tempdir().unwrap();
         let mut renderer = MathRenderer::new(dir.path().to_path_buf());
-        let mut depth = |latex: &str| renderer.render(latex, false, "#000000").unwrap().depth;
+        let mut depth = |latex: &str| renderer.render(latex, false).unwrap().depth;
         // Letters without a tail: only the margin is below the line.
         let margin = MARGIN_PT / FONT_PT;
         for flat in ["x", "x^2", r"\hat{x}"] {
@@ -462,15 +517,173 @@ mod tests {
         }
     }
 
+    /// The formula takes the text's colour; what it colours itself doesn't.
+    #[test]
+    fn formulas_have_the_texts_colour() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut renderer = MathRenderer::new(dir.path().to_path_buf());
+        let mut svg = |latex: &str| std::fs::read_to_string(renderer.render(latex, false).unwrap().file).unwrap();
+        let plain = svg(r"\frac{a}{\sqrt{b}}");
+        assert!(plain.contains("fill=\"currentColor\"") && plain.contains("stroke=\"currentColor\""), "{plain}");
+        assert!(!plain.contains("fill=\"#0"), "{plain}");
+        let red = svg(r"a + \color{red}{b}");
+        assert!(red.contains("currentColor") && red.contains("fill=\"#ff"), "{red}");
+    }
+
+    /// commands.json is what the definitions say (WRITE_COMMANDS=1 writes it).
+    #[test]
+    fn command_table_is_current() {
+        use typst::introspection::Introspector;
+        let dir = tempfile::tempdir().unwrap();
+        let mut renderer = MathRenderer::new(dir.path().to_path_buf());
+        renderer.world.main = Source::new(
+            file_id("main.typ"),
+            "#import \"mitex/mod.typ\": packages\n#metadata(packages.map(p => p.spec.commands).sum()) <table>".into(),
+        );
+        let document = typst::compile::<PagedDocument>(&renderer.world).output.unwrap();
+        let label = typst::foundations::Label::new(typst::utils::PicoStr::intern("table")).unwrap();
+        let found = document.introspector().query_label(label).unwrap().clone();
+        let value = found.into_packed::<typst::introspection::MetadataElem>().unwrap().value.clone();
+        let table: std::collections::BTreeMap<String, serde_json::Value> =
+            serde_json::from_value(serde_json::to_value(value).unwrap()).unwrap();
+        let lines: Vec<String> =
+            table.iter().map(|(name, item)| format!("{}: {item}", serde_json::to_string(name).unwrap())).collect();
+        let text = format!("{{\n{}\n}}\n", lines.join(",\n"));
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/mitex/commands.json");
+        if std::env::var_os("WRITE_COMMANDS").is_some() {
+            std::fs::write(path, text).unwrap();
+        } else {
+            assert!(std::fs::read_to_string(path).unwrap() == text, "make commands.json again: assets/mitex/README.md");
+        }
+    }
+
+    /// What is rewritten before MiTeX reads it.
+    #[test]
+    fn prepared_for_mitex() {
+        for (latex, expected) in [
+            (r"a\\[4pt] b\\[-1.5 em]c\\*d", r"a\\  b\\ c\\ d"),
+            (r"a\\[b]", r"a\\[b]"),
+            (r"\hskip 1em\kern-2pt x\mkern18mu", r"\hspace{1em}\hspace{-2pt} x\hspace{18mu}"),
+            (r"\color{DarkGreen}{x}\textcolor{#0f0}{y}", r"\color[HTML]{006400}{x}\textcolor[HTML]{00FF00}{y}"),
+            (r"\color[rgb]{0,1,0} x \color{nonsense} y", r"\color[rgb]{0,1,0} x \color{nonsense} y"),
+            (r"\bbox[5px, yellow]{x}\bbox[border: 1px solid]{y}\bbox[3pt]{z}", r"\colorbox[HTML]{FFFF00}{x}\boxed{y}\bbox{z}"),
+            (r"\def\R{\mathbb{R}}\def\f#1#2{#1}", r"\newcommand{\R}{\mathbb{R}}\newcommand{\f}[2]{#1}"),
+        ] {
+            assert_eq!(prepared(latex), expected);
+        }
+    }
+
+    /// The formula's size in `em`: (width, height).
+    fn size(renderer: &mut MathRenderer, latex: &str) -> (f64, f64) {
+        let r = renderer.render(latex, true).unwrap_or_else(|| panic!("{latex}"));
+        (r.width, r.height)
+    }
+
+    /// Tables and the like are laid out, not only drawn somehow.
+    #[test]
+    fn layouts() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut renderer = MathRenderer::new(dir.path().to_path_buf());
+        let mut size = |latex: &str| size(&mut renderer, latex);
+        // The columns of `cases` and the equations of `align` are set apart.
+        let one = size(r"\begin{cases}a\\b\end{cases}").0;
+        assert!(size(r"\begin{cases}a & x\\b & y\end{cases}").0 > one + 1.3);
+        assert!(size(r"\begin{align}a&=b&c&=d\end{align}").0 > size(r"\begin{alignat}{2}a&=b&c&=d\end{alignat}").0 + 1.3);
+        // A row is a row, with and without others; its lines take room only outside.
+        let row = size(r"\begin{array}{cc|c}1&2&3\end{array}");
+        assert!(row.0 > 2.0 && row.1 < 1.5, "{row:?}");
+        let table = size(r"\begin{array}{c|c}p&q\\\hline r&s\end{array}");
+        let framed = size(r"\begin{array}{|c|c|}\hline p&q\\\hline r&s\\\hline\end{array}");
+        assert!(framed.0 > table.0 + 0.6 && framed.0 < table.0 + 1.2, "{table:?} {framed:?}");
+        assert!(framed.1 > table.1 && framed.1 < table.1 + 1.0, "{table:?} {framed:?}");
+        // `\atop` puts one above the other.
+        assert!(size(r"{abc \atop def}").0 < size("abcdef").0 * 0.7);
+        // Arrows are as long as their text, which may be under them too.
+        assert!(size(r"\xrightarrow{abcdefghi}").0 > size(r"\xrightarrow{a}").0 + 1.5);
+        assert!(size(r"\xrightarrow[b]{a}").1 > size(r"\xrightarrow{a}").1 + 0.3);
+        // Bars grow with what they enclose.
+        assert!(size(r"\left\lVert\frac{a}{b}\right\rVert").1 > size(r"\frac{a}{b}").1 - 0.1);
+        // Within the text a table's cells are the text's size, not a fraction's.
+        let mut inline = |latex: &str| renderer.render(latex, false).unwrap().width;
+        assert!(inline(r"\begin{matrix}abcdef\\x\end{matrix}") > inline("abcdef") - 0.1);
+        assert!(inline(r"\begin{smallmatrix}abcdef\\x\end{smallmatrix}") < inline("abcdef") - 0.5);
+    }
+
+    /// Colours by any of CSS's names, and backgrounds.
+    #[test]
+    fn colours() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut renderer = MathRenderer::new(dir.path().to_path_buf());
+        let mut svg = |latex: &str| std::fs::read_to_string(renderer.render(latex, false).unwrap().file).unwrap();
+        for (latex, color) in [
+            (r"\color{red}{b}", "#ff0000"),
+            (r"{\color{darkviolet} b}", "#9400d3"),
+            (r"\textcolor{#f80}{b}", "#ff8800"),
+            (r"\color[RGB]{1,20,255}{b}", "#0114ff"),
+            (r"\bbox[lightblue]{b}", "#add8e6"),
+            (r"\colorbox{yellow}{$b$}", "#ffff00"),
+        ] {
+            let drawn = svg(latex);
+            assert!(drawn.contains(&format!("fill=\"{color}\"")), "{latex}: {drawn}");
+        }
+        let boxed = svg(r"\boxed{b}");
+        assert!(boxed.contains("stroke=\"currentColor\""), "{boxed}");
+    }
+
+    /// Every command and environment there is a definition for is drawn: none
+    /// names something Typst doesn't have (any more).
+    #[test]
+    fn every_command_renders() {
+        use mitex::ArgPattern;
+        use mitex::ArgShape;
+        use mitex::CommandSpecItem;
+        let dir = tempfile::tempdir().unwrap();
+        let mut renderer = MathRenderer::new(dir.path().to_path_buf());
+        let terms = |pattern: &ArgPattern| match pattern {
+            ArgPattern::None | ArgPattern::Greedy => 0,
+            ArgPattern::FixedLenTerm { len } => *len as usize,
+            ArgPattern::RangeLenTerm { min, .. } => *min as usize,
+            ArgPattern::Glob { pattern } => pattern.0.matches('t').count(),
+        };
+        let mut failed = Vec::new();
+        // (LaTeX documents' own: MathJax has none of these)
+        let documents = [
+            "bottomrule", "cite", "figure", "includegraphics", "item", "midrule", "table", "tabular", "textwidth", "toprule",
+        ];
+        for (name, item) in COMMANDS.items().filter(|(name, _)| !documents.contains(name)) {
+            let latex = match item {
+                CommandSpecItem::Cmd(cmd) => match &cmd.args {
+                    ArgShape::Right { pattern } => format!("\\{name}{} y", "{x}".repeat(terms(pattern))),
+                    ArgShape::Left1 => format!("\\sum\\{name}_a^b"),
+                    ArgShape::InfixGreedy => format!("{{a \\{name} b}}"),
+                },
+                CommandSpecItem::Env(env) => {
+                    format!("\\begin{{{name}}}{} a & b \\\\ c & d \\end{{{name}}}", "{c}".repeat(terms(&env.args)))
+                }
+            };
+            if renderer.render(&latex, false).is_none() {
+                let why = match mitex::convert_math(&prepared(&latex), Some(COMMANDS.clone())) {
+                    Err(e) => e,
+                    Ok(code) => format!("{code} {:?}", typst::compile::<PagedDocument>(&renderer.world).output.err().map(|e| e[0].message.clone())),
+                };
+                failed.push(format!("{latex}   {why}"));
+            }
+        }
+        failed.sort();
+        assert!(failed.is_empty(), "{} fail:\n{}", failed.len(), failed.join("\n"));
+    }
+
     /// mhchem, which MiTeX lacks, is expanded first.
     #[test]
     fn renders_chemistry() {
         let dir = tempfile::tempdir().unwrap();
         let mut renderer = MathRenderer::new(dir.path().to_path_buf());
         for latex in [r"\ce{2H2 + O2 -> 2H2O}", r"\ce{N2 + 3H2 <=>[Fe] 2NH3}", r"\ce{SO4^2- + Ba^2+ -> BaSO4 v}",
-            r"\ce{CuSO4*5H2O}", r"\pu{25 kJ/mol}"]
+            r"\ce{CuSO4*5H2O}", r"\pu{25 kJ/mol}", r"\ce{CaCO3 ->[\Delta][high heat] CaO + CO2 ^}", r"\ce{HC#C-CH=O}",
+            r"\ce{^{227}_{90}Th+}", r"\ce{A <=>[{[Ag+]}] B}", r"\ce{A <--> 1/2 B}", r"\ce{A\bond{...}B}",
+            r"\ce{NO2^.}", r"\ce{{Gluconic acid} + X_{$x$}}", r"\pu{1.2e-3 mol*L-1}", r"\pu{25 °C}", r"\pu{5 µm}", r"\pu{25%}"]
         {
-            assert!(renderer.render(latex, false, "#000000").is_some(), "{latex}");
+            assert!(renderer.render(latex, false).is_some(), "{latex}");
         }
     }
 
@@ -482,9 +695,9 @@ mod tests {
         let mut renderer = MathRenderer::new(dir.path().to_path_buf());
         // (panicked in MiTeX: switch/patches/mitex-parser.patch)
         for latex in [r"x^\over", r"a_ \atop b", r"a+b^\choose c", r"\frac{a}{b}_\brace", r"{&^\limits", r"x^{\over}"] {
-            renderer.render(latex, false, "#000000");
+            renderer.render(latex, false);
         }
-        assert!(renderer.render(r"{a \over b}^{c \over d}", false, "#000000").is_some());
+        assert!(renderer.render(r"{a \over b}^{c \over d}", false).is_some());
 
         let n: u64 = std::env::var("FUZZ").ok().and_then(|v| v.parse().ok()).unwrap_or(500);
         const T: &[&str] = &[
@@ -511,7 +724,7 @@ mod tests {
             let len = 1 + next() % 12;
             let latex: String = (0..len).map(|_| T[(next() % T.len() as u64) as usize]).collect();
             let display = next() % 2 == 0;
-            let render = std::panic::AssertUnwindSafe(|| renderer.render(&latex, display, "#000000").is_some());
+            let render = std::panic::AssertUnwindSafe(|| renderer.render(&latex, display).is_some());
             assert!(std::panic::catch_unwind(render).is_ok(), "{latex:?}");
         }
     }

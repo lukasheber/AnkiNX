@@ -1848,7 +1848,7 @@ impl State {
             let math = self
                 .math
                 .get_or_insert_with(|| crate::math::MathRenderer::new(base.join(MATH_CACHE)));
-            answer = math.render_html(&answer, if night { "#e6e6e6" } else { "#000000" });
+            answer = math.render_html(&answer);
         }
         let mut body_class = format!("card card{}", card.template_idx() + 1);
         if night {
@@ -1964,10 +1964,8 @@ impl State {
             let math = self
                 .math
                 .get_or_insert_with(|| crate::math::MathRenderer::new(base.join(MATH_CACHE)));
-            // The reviewer's text colour (see the app's NIGHT_CSS).
-            let color = if night { "#e6e6e6" } else { "#000000" };
-            question = math.render_html(&question, color);
-            answer = math.render_html(&answer, color);
+            question = math.render_html(&question);
+            answer = math.render_html(&answer);
         }
         // Until something is typed, the answer compares against nothing, as in
         // Anki when Show Answer is pressed with an empty box.
