@@ -24,6 +24,24 @@ static std::string jpeg(int orientation, bool little)
     return "\xFF\xD8" + jfif + "\xFF\xE1" + std::string { 0, (char)(exif.size() + 2) } + exif + "\xFF\xDA";
 }
 
+static void memory()
+{
+    const size_t total = 512u << 20;
+    check(pictureLongest(4032, 3024, total) == 2048, "a photo is as sharp as the screen can show");
+    check(pictureLongest(300, 200, 2u << 20) == 2048, "a small picture stays whole when memory is short");
+    // Any number of photos: smaller and smaller, down to 64 pixels (16 KB).
+    size_t used = 0;
+    int sharp   = 0;
+    for (int i = 0; i < 2000; i++)
+    {
+        const int longest = pictureLongest(4000, 4000, total - std::min(total, used));
+        sharp += longest == 2048;
+        used += (size_t)longest * longest * 4;
+    }
+    check(sharp >= 20, "the first photos on a card are sharp");
+    check(used <= total + total / 10, "2000 photos stay near the memory set aside");
+}
+
 static void orientations()
 {
     bool read = true;
@@ -60,6 +78,7 @@ static void orientations()
 int main()
 {
     orientations();
+    memory();
     {
         std::vector<uint8_t> small(8 * 4 * 4, 7);
         int w = 8, h = 4;

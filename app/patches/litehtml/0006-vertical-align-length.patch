@@ -1,0 +1,178 @@
+vertical-align with a length ("vertical-align: -0.838ex", as MathJax and
+Wikipedia place their formulas) was dropped, leaving the picture on the
+baseline: litehtml only knows the keywords. It now raises the box by that
+much, inside the line's height. An inline picture also stands on the baseline
+with its bottom margin's edge rather than its own (CSS 2.2, 10.8.1).
+
+diff --git a/include/litehtml/css_properties.h b/include/litehtml/css_properties.h
+index 16da8ee..5700ff0 100755
+--- a/include/litehtml/css_properties.h
++++ b/include/litehtml/css_properties.h
+@@ -42,6 +42,7 @@ namespace litehtml
+         box_sizing            m_box_sizing     = box_sizing_content_box;
+         css_length            m_z_index        = 0;
+         vertical_align        m_vertical_align = va_baseline;
++        css_length            m_css_vertical_align;
+         element_float         m_float          = float_none;
+         element_clear         m_clear          = clear_none;
+         css_margins           m_css_margins;
+@@ -151,6 +152,8 @@ namespace litehtml
+ 
+         vertical_align get_vertical_align() const;
+         void           set_vertical_align(vertical_align mVerticalAlign);
++        // How far `vertical-align: <length>` raises the box above the baseline.
++        pixel_t        vertical_align_raise() const;
+ 
+         element_float get_float() const;
+         void          set_float(element_float mFloat);
+@@ -372,6 +375,13 @@ namespace litehtml
+         return m_vertical_align;
+     }
+ 
++    inline pixel_t css_properties::vertical_align_raise() const
++    {
++        return m_css_vertical_align.is_predefined()
++                   ? 0_px
++                   : m_css_vertical_align.calc_percent(m_line_height.computed_value);
++    }
++
+     inline void css_properties::set_vertical_align(vertical_align mVerticalAlign)
+     {
+         m_vertical_align = mVerticalAlign;
+diff --git a/include/litehtml/line_box.h b/include/litehtml/line_box.h
+index 4fb279c..06302ac 100755
+--- a/include/litehtml/line_box.h
++++ b/include/litehtml/line_box.h
+@@ -259,7 +259,7 @@ namespace litehtml
+         bool           have_last_space() const;
+         bool           is_break_only() const;
+         static pixel_t calc_va_baseline(const va_context& current, vertical_align va, const font_metrics& new_font,
+-                                        pixel_t top, pixel_t bottom);
++                                        pixel_t top, pixel_t bottom, pixel_t raise);
+     };
+ } // namespace litehtml
+ 
+diff --git a/include/litehtml/render_image.h b/include/litehtml/render_image.h
+index cd1ee3d..ba5d5e0 100755
+--- a/include/litehtml/render_image.h
++++ b/include/litehtml/render_image.h
+@@ -18,6 +18,12 @@ namespace litehtml
+         {
+         }
+ 
++        // An inline picture stands on the text's baseline with its bottom margin's edge (CSS 2.2, 10.8.1).
++        pixel_t get_last_baseline() override
++        {
++            return height();
++        }
++
+         std::shared_ptr<render_item> clone() override
+         {
+             return std::make_shared<render_item_image>(src_el());
+diff --git a/src/css_properties.cpp b/src/css_properties.cpp
+index e698bee..d6a0c07 100755
+--- a/src/css_properties.cpp
++++ b/src/css_properties.cpp
+@@ -28,8 +28,11 @@ void litehtml::css_properties::compute(const html_tag* el, const document::ptr&
+     m_overflow = static_cast<overflow>(el->get_property<int>(_overflow_, false, overflow_visible, offset(m_overflow)));
+     m_text_align =
+         static_cast<text_align>(el->get_property<int>(_text_align_, true, text_align_left, offset(m_text_align)));
+-    m_vertical_align = static_cast<vertical_align>(
+-        el->get_property<int>(_vertical_align_, false, va_baseline, offset(m_vertical_align)));
++    m_css_vertical_align = el->get_property<css_length>(
++        _vertical_align_, false, css_length::predef_value(va_baseline), offset(m_css_vertical_align));
++    // A length raises the box from the baseline (vertical_align_raise()).
++    m_vertical_align = m_css_vertical_align.is_predefined() ? static_cast<vertical_align>(m_css_vertical_align.predef())
++                                                            : va_baseline;
+     m_text_transform = static_cast<text_transform>(
+         el->get_property<int>(_text_transform_, true, text_transform_none, offset(m_text_transform)));
+     m_white_space =
+@@ -301,6 +304,7 @@ void litehtml::css_properties::compute(const html_tag* el, const document::ptr&
+ 
+     m_css_text_indent = el->get_property<css_length>(_text_indent_, true, 0, offset(m_css_text_indent));
+     doc->cvt_units(m_css_text_indent, m_font_metrics, 0_px);
++    doc->cvt_units(m_css_vertical_align, m_font_metrics, 0_px);
+ 
+     m_line_height.css_value =
+         el->get_property<css_length>(_line_height_, true, normal, offset(m_line_height.css_value));
+diff --git a/src/line_box.cpp b/src/line_box.cpp
+index f7130af..eafea20 100755
+--- a/src/line_box.cpp
++++ b/src/line_box.cpp
+@@ -198,7 +198,8 @@ void litehtml::line_box::add_item(std::unique_ptr<line_box_item> item)
+ }
+ 
+ litehtml::pixel_t litehtml::line_box::calc_va_baseline(const va_context& current, vertical_align va,
+-                                                       const font_metrics& new_font, pixel_t top, pixel_t bottom)
++                                                       const font_metrics& new_font, pixel_t top, pixel_t bottom,
++                                                       pixel_t raise)
+ {
+     switch(va)
+     {
+@@ -217,7 +218,7 @@ litehtml::pixel_t litehtml::line_box::calc_va_baseline(const va_context& current
+     case va_top:
+         return top + new_font.height - new_font.base_line();
+     default:
+-        return current.baseline;
++        return current.baseline - raise;
+     }
+ }
+ 
+@@ -600,13 +601,15 @@ std::list<std::unique_ptr<litehtml::line_box_item>> litehtml::line_box::finish(
+             {
+                 current_context.baseline = calc_va_baseline(
+                     current_context, lbi->get_el()->css().get_vertical_align(), lbi->get_el()->css().get_font_metrics(),
+-                    current_context.start_lbi->top(), current_context.start_lbi->bottom());
++                    current_context.start_lbi->top(), current_context.start_lbi->bottom(),
++                    lbi->get_el()->css().vertical_align_raise());
+             } else
+             {
+                 current_context.start_lbi = nullptr;
+                 current_context.baseline  = calc_va_baseline(current_context, lbi->get_el()->css().get_vertical_align(),
+                                                              lbi->get_el()->css().get_font_metrics(),
+-                                                             line_max_height.top, line_max_height.bottom);
++                                                             line_max_height.top, line_max_height.bottom,
++                                                             lbi->get_el()->css().vertical_align_raise());
+             }
+             current_context.fm          = lbi->get_el()->css().get_font_metrics();
+             current_context.line_height = lbi->get_el()->css().line_height().computed_value;
+@@ -650,7 +653,7 @@ std::list<std::unique_ptr<litehtml::line_box_item>> litehtml::line_box::finish(
+             default:
+                 bl = calc_va_baseline(current_context, lbi->get_el()->css().get_vertical_align(),
+                                       lbi->get_el()->css().get_font_metrics(), line_max_height.top,
+-                                      line_max_height.bottom);
++                                      line_max_height.bottom, lbi->get_el()->css().vertical_align_raise());
+                 break;
+             }
+         }
+diff --git a/src/style.cpp b/src/style.cpp
+index 0eb5f41..69a22e8 100755
+--- a/src/style.cpp
++++ b/src/style.cpp
+@@ -36,7 +36,6 @@ namespace litehtml
+         {_box_sizing_,             box_sizing_strings                  },
+ 
+         {_text_align_,             text_align_strings                  },
+-        {_vertical_align_,         vertical_align_strings              },
+         {_text_transform_,         text_transform_strings              },
+         {_white_space_,            white_space_strings                 },
+ 
+@@ -221,7 +220,6 @@ namespace litehtml
+         case _overflow_:
+ 
+         case _text_align_:
+-        case _vertical_align_:
+         case _text_transform_:
+         case _white_space_:
+ 
+@@ -264,6 +262,10 @@ namespace litehtml
+         case _text_indent_:
+             return add_length_property(name, val, css_values(), f_length_percentage, important);
+ 
++        // <keyword> | <length-percentage>  https://developer.mozilla.org/en-US/docs/Web/CSS/vertical-align#formal_syntax
++        case _vertical_align_:
++            return add_length_property(name, val, vertical_align_strings, f_length_percentage, important);
++
+         // <length-percentage [0,∞]>  https://developer.mozilla.org/en-US/docs/Web/CSS/padding-left
+         case _padding_left_:
+         case _padding_right_:

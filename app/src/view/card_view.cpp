@@ -23,6 +23,9 @@
 #include <borealis/extern/nanovg/stb_image.h> // compiled into NanoVG (nanovg.c)
 #include <hb.h>
 
+#ifdef __SWITCH__
+#include <switch.h>
+#endif
 #include "util/controls.hpp"
 #include "util/downscale.hpp"
 #include "util/orientation.hpp"
@@ -474,6 +477,9 @@ class NvgContainer : public document_container
         int texWidth  = 0;
         int texHeight = 0;
 
+        // What its textures take.
+        size_t bytes() const { return (size_t)texWidth * texHeight * 4 * (1 + frames.size()); }
+
         // The texture to draw now.
         int current() const
         {
@@ -498,7 +504,8 @@ class NvgContainer : public document_container
         int w = 0, h = 0, count = 0, comp = 0;
         stbi_uc* pixels = stbi_load_gif_from_memory((const stbi_uc*)data.data(), (int)data.size(), &delays, &w, &h,
                                                     &count, &comp, 4);
-        bool animated = pixels && count > 1 && (size_t)w * h * 4 * count <= (64u << 20);
+        bool animated = pixels && count > 1 &&
+                        (size_t)w * h * 4 * count <= std::min<size_t>(64u << 20, pictureMemoryLeft() / 2);
         if (animated)
         {
             const size_t frameSize = (size_t)w * h * 4;
@@ -514,12 +521,34 @@ class NvgContainer : public document_container
                 end += delays && delays[i] > 10 ? delays[i] : 100;
                 img.frameEnds.push_back(end);
             }
-            img.width  = w;
-            img.height = h;
+            img.width    = w;
+            img.height   = h;
+            img.texWidth = w, img.texHeight = h;
         }
         stbi_image_free(pixels);
         free(delays);
         return animated;
+    }
+
+    // What the card's pictures may still take of the memory set aside for
+    // them: half a gigabyte, or a sixth of what the console gave the app when
+    // that is less (opened from the album).
+    size_t pictureMemoryLeft() const
+    {
+        static const size_t total = [] {
+            size_t most = 512u << 20;
+#ifdef __SWITCH__
+            u64 memory = 0;
+            if (R_SUCCEEDED(svcGetInfo(&memory, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0)))
+                most = std::min<size_t>(most, memory / 6);
+#endif
+            return most;
+        }();
+        size_t used = 0;
+        for (const auto& [src, img] : images)
+            if (usedImages.count(src)) // (the last card's go when the layout ends)
+                used += img.bytes();
+        return total - std::min(total, used);
     }
 
     // A decoded picture (null: it wasn't one) as a texture, laid out at its own
@@ -531,7 +560,7 @@ class NvgContainer : public document_container
             return;
         img.width    = orientation >= 5 ? h : w;
         img.height   = orientation >= 5 ? w : h;
-        auto smaller = downscaleRgba(pixels, w, h, 2048);
+        auto smaller = downscaleRgba(pixels, w, h, pictureLongest(w, h, pictureMemoryLeft()));
         if (!smaller.empty())
             pixels = smaller.data();
         auto upright = uprightRgba(pixels, w, h, orientation);

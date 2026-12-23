@@ -52,3 +52,21 @@ inline std::vector<uint8_t> downscaleRgba(const uint8_t* pixels, int& w, int& h,
     h = toH;
     return out;
 }
+
+// How many pixels long a picture (w x h) may be, with `left` bytes to spend on
+// it and on all that follow: one takes an eighth of them at most. The first
+// thirty photos or so are as sharp as the screen can show, the next ones less
+// and less, and no number of them takes everything: with no graphics memory
+// left the screen stops being drawn.
+inline int pictureLongest(int w, int h, size_t left)
+{
+    int longest = 2048;
+    while (longest > 64)
+    {
+        const double scale = std::min(1.0, (double)longest / std::max({ w, h, 1 }));
+        if (w * scale * h * scale * 4 * 8 <= (double)left)
+            break;
+        longest /= 2;
+    }
+    return longest;
+}

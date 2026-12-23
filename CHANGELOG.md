@@ -19,8 +19,11 @@ interrupted saves and syncing between two devices.
   closed the app each time its card came up. It is now shown as text.
 - **Photos the right way up.** Pictures taken with a phone could appear
   sideways. They are now turned as in Anki.
-- **Large photos.** They take much less graphics memory, so decks full of
-  them are safer to study.
+- **Large photos.** They take much less graphics memory, and a card with very
+  many of them shows the later ones less sharp instead of using all of it.
+- **Formulas on the line.** Formulas in the middle of a sentence sat a little
+  too high. They now stand on the text's line, and so do formula pictures
+  copied from Wikipedia.
 - **More card buttons work.** Buttons written with `onClick` (with a capital
   C), or with the handler on a new line, did nothing.
 - **Leeches are announced every time.** A leech that lapsed enough to be
