@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <borealis.hpp>
+#include <cstdio>
 #include <fstream>
 #include <iterator>
 
@@ -17,9 +18,15 @@ std::string path() { return anki::dataDir() + "/settings.json"; }
 anki::json& values()
 {
     static anki::json loaded = [] {
-        std::ifstream file(path());
-        anki::json v = anki::json::parse(file, nullptr, false);
-        return v.is_object() ? v : anki::json::object();
+        // (the new one, if the console went off while it was taking its place)
+        for (const std::string& name : { path(), path() + ".new" })
+        {
+            std::ifstream file(name);
+            anki::json v = anki::json::parse(file, nullptr, false);
+            if (v.is_object())
+                return v;
+        }
+        return anki::json::object();
     }();
     return loaded;
 }
@@ -63,11 +70,15 @@ anki::json& slot(const std::string& key)
     return mine[key];
 }
 
+// Written beside the file, then put in its place: the console can go off at
+// any moment, and a file cut short would lose every setting.
 void save()
 {
-    std::ofstream file(path(), std::ios::trunc);
+    std::string fresh = path() + ".new";
+    std::ofstream file(fresh, std::ios::trunc);
     file << values().dump(2);
-    if (!file)
+    file.close();
+    if (!file || std::rename(fresh.c_str(), path().c_str()) != 0)
         brls::Logger::error("settings: cannot write {}", path());
 }
 

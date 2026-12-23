@@ -27,6 +27,7 @@ use anki::prelude::*;
 use anki::scheduler::answering::CardAnswer;
 use anki::scheduler::answering::Rating;
 use anki::scheduler::states::SchedulingStates;
+use anki::services::SchedulerService;
 use anki::storage::SchemaVersion;
 use anki::sync::collection::normal::SyncActionRequired;
 use anki::sync::collection::protocol::EmptyInput;
@@ -665,10 +666,7 @@ fn init(slot: &mut Option<State>, args: &Value) -> ApiResult {
         return state.status();
     }
     let root = PathBuf::from(str_arg(args, "base_dir")?);
-    let mut profiles: Profiles = std::fs::read(root.join(PROFILES_FILE))
-        .ok()
-        .and_then(|data| serde_json::from_slice(&data).ok())
-        .unwrap_or_default();
+    let mut profiles: Profiles = crate::files::read_json(&root.join(PROFILES_FILE)).unwrap_or_default();
     let others = profile_ids(&root);
     if !others.contains(&profiles.current) {
         profiles.current.clear(); // its folder is gone (deleted on a computer)
@@ -788,9 +786,7 @@ fn remove_tree(dir: &Path) -> std::io::Result<()> {
 }
 
 fn saved_login(dir: &Path) -> Option<SavedLogin> {
-    std::fs::read(dir.join(SYNC_FILE))
-        .ok()
-        .and_then(|data| serde_json::from_slice(&data).ok())
+    crate::files::read_json(&dir.join(SYNC_FILE))
 }
 
 /// Anki's `Collection::full_download` (rslib/src/sync/collection/download.rs),
@@ -860,6 +856,28 @@ fn restore_colpkg(colpkg: &Path, col_path: &Path) -> Result<()> {
         return Err(e);
     }
     std::fs::rename(&temp, col_path).map_err(io)
+}
+
+/// A download or a restored backup replaces the collection in two steps on
+/// Horizon (the old file goes, the new one takes its name). If the console
+/// went off between them, finish: opening would make an empty collection.
+/// With the collection there, what an interrupted one left is only in the way.
+fn recover_collection(col_path: &Path) {
+    let missing = !col_path.exists();
+    for temp in ["download", "restore"].map(|ext| col_path.with_extension(ext)) {
+        if !temp.exists() {
+            continue;
+        }
+        if missing && !col_path.exists() {
+            // (whole, or it isn't the one that was to take its place)
+            let checked = CollectionBuilder::new(&temp).set_check_integrity(true).build();
+            if checked.and_then(|col| col.close(None)).is_ok() {
+                let _ = std::fs::rename(&temp, col_path);
+            }
+        } else {
+            let _ = std::fs::remove_file(&temp);
+        }
+    }
 }
 
 /// Run `sql` on the database at `path` with a short-lived SQLite connection.
@@ -1001,6 +1019,7 @@ impl State {
     fn open(&mut self) -> ApiResult {
         self.collect_optimize();
         if self.col.is_none() && self.optimizing.is_none() {
+            recover_collection(&self.base.join(COLLECTION_FILE));
             self.col = Some(self.builder().build().map_err(|e| self.err(e))?);
         }
         self.status()
@@ -1035,6 +1054,7 @@ impl State {
         // either: it writes through a temp file it keeps open (see
         // full_download). The collection is closed first, then packaged.
         col.close(Some(SchemaVersion::V18)).map_err(|e| self.err(e))?;
+        remove_partial_backups(&backups);
         // Never over an existing backup (two in the same second: one taken
         // before restoring another).
         let stamp = chrono::Local::now().format("backup-%Y-%m-%d-%H.%M.%S").to_string();
@@ -1061,7 +1081,7 @@ impl State {
 
     fn save_profiles(&self) -> std::result::Result<(), ApiError> {
         let path = self.root.join(PROFILES_FILE);
-        std::fs::write(&path, serde_json::to_vec_pretty(&self.profiles).unwrap())
+        crate::files::write(&path, &serde_json::to_vec_pretty(&self.profiles).unwrap())
             .map_err(|e| ApiError::new("io", format!("{}: {e}", path.display())))
     }
 
@@ -2097,21 +2117,10 @@ impl State {
         let err = |e| ApiError::anki(e, &tr);
         let col = self.col()?;
         // Anki tags a note "leech" (and may suspend the card) when a lapse
-        // reaches the deck's threshold; the reviewer tells the user.
-        let note_id = col
-            .storage
-            .get_card(shown.card_id)
-            .map_err(err)?
-            .map(|card| card.note_id());
-        let was_leech = match note_id {
-            Some(nid) => note_has_tag(col, nid, "leech").map_err(err)?,
-            None => false,
-        };
+        // reaches the deck's threshold, and again every half threshold after
+        // it; the reviewer tells the user each time, as Anki's does.
+        let leech = SchedulerService::state_is_leech(col, answer.new_state.into()).map_err(err)?.val;
         col.answer_card(&mut answer).map_err(err)?;
-        let leech = match note_id {
-            Some(nid) => !was_leech && note_has_tag(col, nid, "leech").map_err(err)?,
-            None => false,
-        };
         let suspended = col
             .storage
             .get_card(shown.card_id)
@@ -2300,9 +2309,8 @@ impl State {
         let path = self.base.join(SYNC_FILE);
         let io = |e: std::io::Error| ApiError::new("io", format!("{}: {e}", path.display()));
         match &login {
-            Some(l) => std::fs::write(&path, serde_json::to_vec(l).unwrap()).map_err(io)?,
-            None if path.exists() => std::fs::remove_file(&path).map_err(io)?,
-            None => {}
+            Some(l) => crate::files::write(&path, &serde_json::to_vec(l).unwrap()).map_err(io)?,
+            None => crate::files::remove(&path).map_err(io)?,
         }
         self.login = login;
         Ok(())
@@ -2348,6 +2356,7 @@ impl State {
             SyncActionRequired::FullSyncRequired { .. } => "full_sync",
         };
         self.synced = true;
+        self.daily = None; // (reviews of other days may have come)
         if required == "none" {
             self.start_media_sync()?;
         }
@@ -2384,6 +2393,7 @@ impl State {
         self.col = Some(builder.build().map_err(|e| self.err(e))?);
         result.map_err(|e| self.err(e))?;
         self.synced = true;
+        self.daily = None;
         self.start_media_sync()?;
         Ok(json!({}))
     }
@@ -2754,15 +2764,12 @@ impl State {
 
     /// What Memory Forest remembers between days (FOREST_STATE_FILE).
     fn forest_memory(&self) -> Value {
-        std::fs::read(self.base.join(FOREST_STATE_FILE))
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_else(|| json!({}))
+        crate::files::read_json(&self.base.join(FOREST_STATE_FILE)).unwrap_or_else(|| json!({}))
     }
 
     fn save_forest_memory(&self, memory: &Value) -> std::result::Result<(), ApiError> {
         let path = self.base.join(FOREST_STATE_FILE);
-        std::fs::write(&path, serde_json::to_vec_pretty(memory).unwrap())
+        crate::files::write(&path, &serde_json::to_vec_pretty(memory).unwrap())
             .map_err(|e| ApiError::new("io", format!("{}: {e}", path.display())))
     }
 
@@ -2888,6 +2895,16 @@ fn prune_backups(backups: &std::path::Path, keep: usize) {
     let excess = names.len().saturating_sub(keep);
     for name in &names[..excess] {
         let _ = std::fs::remove_file(backups.join(name));
+    }
+}
+
+/// Remove what backups cut off while being written left (none is being written).
+fn remove_partial_backups(backups: &std::path::Path) {
+    for entry in std::fs::read_dir(backups).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with("backup-") && name.ends_with(".colpkg.part") {
+            let _ = std::fs::remove_file(entry.path());
+        }
     }
 }
 
