@@ -874,7 +874,22 @@ void ReviewerActivity::afterScript()
             else if (command.rfind("alert:", 0) == 0)
                 brls::Application::notify(command.substr(6));
             else if (command.rfind("play:", 0) == 0)
-                audio::play({ mediaDir + "/" + command.substr(5) });
+            {
+                // "play:<number>:<file>": the page is told when it stops
+                // (later: a sound can stop inside the page's own tap)
+                size_t colon = command.find(':', 5);
+                if (colon == std::string::npos)
+                    return;
+                int play = std::atoi(command.c_str() + 5);
+                audio::play({ mediaDir + "/" + command.substr(colon + 1) }, [this, token, generation, play](bool atEnd) {
+                    brls::sync([this, token, generation, play, atEnd] {
+                        if (!*token || !script || generation != scriptGeneration)
+                            return;
+                        script->played(play, atEnd);
+                        afterScript();
+                    });
+                });
+            }
             else if (command == "stop")
                 audio::stop();
             else if (command.rfind("keyboard:", 0) == 0)

@@ -3,7 +3,11 @@
 
 namespace audio
 {
-void play(const std::vector<std::string>&) { }
+void play(const std::vector<std::string>&, std::function<void(bool)> stopped)
+{
+    if (stopped)
+        stopped(false);
+}
 void stop() { }
 bool playing() { return false; }
 void shutdown() { }

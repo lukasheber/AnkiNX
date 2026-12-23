@@ -16,7 +16,10 @@ pub fn expand(latex: &str) -> Cow<'_, str> {
     while let Some(at) = find_command(rest) {
         let (name, after) = (&rest[at + 1..at + 3], &rest[at + 3..]);
         let Some((arg, tail)) = braced(after.trim_start()) else {
-            break;
+            // (no braces: left as it is, the ones after it still count)
+            out.push_str(&rest[..at + 3]);
+            rest = after;
+            continue;
         };
         out.push_str(&rest[..at]);
         out.push('{');
@@ -257,6 +260,8 @@ mod tests {
         assert_eq!(expand(r"\ce{CuSO4*5H2O}"), r"{\mathrm{Cu}\mathrm{S}\mathrm{O}_{4}\cdot 5\mathrm{H}_{2}\mathrm{O}}");
         assert_eq!(expand(r"\ce{CO2 ^}"), r"{\mathrm{C}\mathrm{O}_{2}\uparrow}");
         assert_eq!(expand(r"x = \pu{25 kJ/mol}"), r"x = {25\ \mathrm{kJ/mol}}");
+        // One without braces doesn't stop the next.
+        assert_eq!(expand(r"\ce H, \ce{O2}"), r"\ce H, {\mathrm{O}_{2}}");
         // Other commands are left alone.
         assert_eq!(expand(r"\cedilla{c}"), r"\cedilla{c}");
     }

@@ -419,7 +419,49 @@ void scripts()
     std::string commands;
     for (const auto& c : u.takeCommands())
         commands += c + ";";
-    check(commands == "updateToolbar;ease3;play:_a.mp3;alert:hi;link:playsound:q:0;", "commands to the reviewer", commands);
+    check(commands == "updateToolbar;ease3;play:1:_a.mp3;alert:hi;link:playsound:q:0;", "commands to the reviewer", commands);
+
+    // A play button that asks paused, and sounds that follow one another.
+    CardScript p(runtime, media);
+    show(p, "<div id=\"out\"></div><script>var log = [], a = new Audio('_a.mp3'), b = new Audio('_b.mp3');"
+            "function flip() { a.paused ? a.play() : a.pause(); }"
+            "a.onended = () => { log.push('ended ' + a.paused + ' ' + a.ended); b.play(); };"
+            "b.addEventListener('pause', () => log.push('b paused')); b.addEventListener('ended', () => log.push('b ended'));</script>");
+    auto sent = [&] {
+        std::string out;
+        for (const auto& c : p.takeCommands())
+            if (c.rfind("play:", 0) == 0 || c == "stop")
+                out += c + ";";
+        return out;
+    };
+    auto logged = [&] {
+        p.eval("document.getElementById('out').textContent = log.join(','); log = [];");
+        return innerOf(p.html(), "id=\"out\"");
+    };
+    p.eval("flip()");
+    p.eval("flip()");
+    p.eval("flip()");
+    check(sent() == "play:1:_a.mp3;stop;play:2:_a.mp3;", "play, pause, play");
+    p.played(1, false);
+    p.eval("log.push(a.paused)");
+    check(logged() == "false", "the end of an earlier play changes nothing");
+    p.played(2, true);
+    std::string after = logged();
+    check(after == "ended true true" && sent() == "play:3:_b.mp3;", "a sound that ends: paused, ended, and the next plays", after);
+    p.eval("flip()");
+    check(sent() == "play:4:_a.mp3;", "one press plays it again");
+    p.played(3, false);
+    after = logged();
+    check(after == "b paused", "a sound cut short pauses, without ending", after);
+
+    // window.event, for functions a handler calls without passing it.
+    CardScript e(runtime, media);
+    html = show(e, "<div id=\"out\"></div><button id=\"b\" onclick=\"tell()\">x</button><script>"
+                   "function tell() { document.getElementById('out').textContent = event.type + ' ' + event.target.id; }</script>");
+    e.eval("document.getElementById('b').click();");
+    check(innerOf(e.html(), "id=\"out\"") == "click b", "window.event while a handler runs", e.html());
+    e.eval("document.getElementById('out').textContent = String(window.event);");
+    check(innerOf(e.html(), "id=\"out\"") == "undefined", "and not after", e.html());
 }
 
 void forms()

@@ -90,6 +90,9 @@ class CardScript
     void typed(int serial, const std::string& text);
     // A key pressed (keydown, keyup) on the focused element.
     bool key(const std::string& key, const std::string& code, int keyCode);
+    // The sound of a "play:<number>:<file>" command has stopped: at its end,
+    // or because something else plays.
+    void played(int play, bool atEnd);
     // Run code in the page (the app's own changes, e.g. hints).
     void eval(const std::string& code);
 
@@ -100,7 +103,7 @@ class CardScript
 
     // Commands the page sent the reviewer since the last call: "ans",
     // "ease1".."ease4" (Anki's pycmd), "link:<url>", "alert:<text>",
-    // "play:<file>", "stop".
+    // "play:<number>:<file>", "stop".
     std::vector<std::string> takeCommands();
 
     // Last error message, for the log and diagnostics.

@@ -61,6 +61,12 @@ interrupted saves and syncing between two devices.
 - A card with a running timer could come back over the "finished" screen.
 - The browser's preview shows image occlusion cards with their masks.
 - With one Joy-Con, changing a button could leave two answers on the same one.
+- Card templates with their own play button: a second press plays the sound
+  again once it has ended (it took two), and what a template does at the end
+  of a sound now happens.
+- Card buttons whose code reads `event` without being given it did nothing.
+- A chemical formula written without braces (`\ce H`) no longer keeps the
+  others in the same expression from being drawn.
 
 ## 0.12.12 (2026-12-22)
 

@@ -6,7 +6,9 @@
 #include <borealis.hpp>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
+#include <utility>
 
 extern "C"
 {
@@ -37,6 +39,7 @@ Mix_Music* music   = nullptr;
 Mix_Chunk* chunk   = nullptr;
 std::shared_ptr<std::vector<int16_t>> pcm; // backing store of `chunk`
 std::deque<std::string> queue;
+std::function<void(bool)> stopped; // play()'s
 // Bumped by stop()/play(): decodes that finish late for an old queue are
 // dropped, and so are "finished" notices of a sound that has been replaced
 // (read on SDL's audio thread, hence atomic).
@@ -72,6 +75,13 @@ bool ensureInit()
     av_log_set_level(AV_LOG_ERROR);
     available = true;
     return true;
+}
+
+void tellStopped(bool atEnd)
+{
+    // (it may play something else)
+    if (auto tell = std::exchange(stopped, nullptr))
+        tell(atEnd);
 }
 
 void freeCurrent()
@@ -174,7 +184,7 @@ static void playNextFromQueue()
 {
     freeCurrent();
     if (queue.empty())
-        return;
+        return tellStopped(true);
     std::string path = queue.front();
     queue.pop_front();
 
@@ -207,11 +217,16 @@ static void playNextFromQueue()
     });
 }
 
-void play(const std::vector<std::string>& paths)
+void play(const std::vector<std::string>& paths, std::function<void(bool)> whenStopped)
 {
     if (!ensureInit())
+    {
+        if (whenStopped)
+            whenStopped(false);
         return;
+    }
     stop();
+    stopped = std::move(whenStopped);
     queue.assign(paths.begin(), paths.end());
     playNextFromQueue();
 }
@@ -237,6 +252,7 @@ void stop()
         Mix_ChannelFinished([](int) { onFinished(); });
     }
     freeCurrent();
+    tellStopped(false);
 }
 
 void shutdown()
