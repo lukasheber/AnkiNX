@@ -27,6 +27,9 @@ interrupted saves and syncing between two devices.
 - **Formulas on the line.** Formulas in the middle of a sentence sat a little
   too high. They now stand on the text's line, and so do formula pictures
   copied from Wikipedia.
+- **Template scripts are left alone.** AnkiNX looked for formulas in a
+  template's own code too, which broke many that work with brackets, such as
+  those that add furigana. Only the text of a card is searched now, as in Anki.
 - **More card buttons work.** Buttons written with `onClick` (with a capital
   C), or with the handler on a new line, did nothing.
 - **Leeches are announced every time.** A leech that lapsed enough to be

@@ -127,31 +127,47 @@ impl MathRenderer {
         }
     }
 
-    /// Replace `\(...\)` and `\[...\]` in a card side with images. Formulas
+    /// Replace `\(...\)` and `\[...\]` in a card side's text with images (not
+    /// in its scripts, code or attributes, as MathJax). Formulas
     /// that fail to convert are left as they are, as MathJax shows its input.
     /// `color` is the text colour, e.g. "#000000".
     pub fn render_html(&mut self, html: &str, color: &str) -> String {
         if !html.contains("\\(") && !html.contains("\\[") {
             return html.to_string();
         }
+        // (the same places in both: only ASCII letters change)
+        let lower = html.to_ascii_lowercase();
         let mut out = String::with_capacity(html.len());
-        let mut rest = html;
-        while let Some((start, open)) = next_open(rest) {
-            let close = if open == "\\(" { "\\)" } else { "\\]" };
-            let body_start = start + open.len();
-            let Some(len) = rest[body_start..].find(close) else {
-                break;
-            };
-            let latex = latex_text(&rest[body_start..body_start + len]);
-            let display = open == "\\[";
-            out.push_str(&rest[..start]);
-            match self.render(&latex, display, color) {
-                Some(r) => out.push_str(&image_html(&r, display, &latex)),
-                None => out.push_str(&rest[start..body_start + len + close.len()]),
+        let mut copied = 0;
+        let mut at = 0;
+        while let Some(found) = html[at..].find(['<', '\\']) {
+            at += found;
+            if html.as_bytes()[at] == b'<' {
+                at = after_element(&lower, at);
+                continue;
             }
-            rest = &rest[body_start + len + close.len()..];
+            let (close, display) = match html.as_bytes().get(at + 1) {
+                Some(b'(') => ("\\)", false),
+                Some(b'[') => ("\\]", true),
+                _ => {
+                    at += 1;
+                    continue;
+                }
+            };
+            let body = at + 2;
+            let Some(end) = formula_end(&lower, body, close) else {
+                at = body;
+                continue;
+            };
+            let latex = latex_text(&html[body..end]);
+            if let Some(r) = self.render(&latex, display, color) {
+                out.push_str(&html[copied..at]);
+                out.push_str(&image_html(&r, display, &latex));
+                copied = end + close.len();
+            }
+            at = end + close.len();
         }
-        out.push_str(rest);
+        out.push_str(&html[copied..]);
         out
     }
 
@@ -224,14 +240,90 @@ fn equation_baseline(frame: &Frame) -> Option<Abs> {
     found
 }
 
-/// The next `\(` or `\[`: (position, delimiter).
-fn next_open(html: &str) -> Option<(usize, &'static str)> {
-    let inline = html.find("\\(").map(|i| (i, "\\("));
-    let display = html.find("\\[").map(|i| (i, "\\["));
-    match (inline, display) {
-        (Some(a), Some(b)) => Some(if a.0 < b.0 { a } else { b }),
-        (a, b) => a.or(b),
+/// Elements whose text is not the card's (MathJax's skipHtmlTags).
+const NOT_TEXT: [&str; 8] = ["script", "noscript", "style", "textarea", "pre", "code", "annotation", "annotation-xml"];
+/// Elements a formula may contain: line breaks, and formatting the editor
+/// leaves in one. At any other its opening `\(` was only text.
+const IN_FORMULA: [&str; 17] = [
+    "br", "wbr", "b", "strong", "i", "em", "u", "s", "span", "font", "sub", "sup", "small", "big", "mark", "a", "img",
+];
+
+/// The name of the tag at `at` (a `<`), if it is one: as in browsers, only
+/// before a letter or `/`. "" for comments and the like.
+fn tag_name(lower: &str, at: usize) -> Option<&str> {
+    let rest = &lower[at + 1..];
+    let rest = rest.strip_prefix('/').unwrap_or(rest);
+    if rest.starts_with(['!', '?']) {
+        return Some("");
     }
+    if !rest.starts_with(|c: char| c.is_ascii_lowercase()) {
+        return None;
+    }
+    let end = rest.find(|c: char| c.is_ascii_whitespace() || c == '>' || c == '/').unwrap_or(rest.len());
+    Some(&rest[..end])
+}
+
+/// The end of the tag or comment at `at`. (A `>` in a quoted value is text.)
+fn tag_end(lower: &str, at: usize) -> usize {
+    if lower[at..].starts_with("<!--") {
+        return lower[at + 4..].find("-->").map_or(lower.len(), |i| at + 4 + i + 3);
+    }
+    let mut quote = None;
+    let mut value = false; // after a `=`
+    for (i, c) in lower[at..].bytes().enumerate() {
+        match (quote, c) {
+            (Some(q), _) => {
+                if c == q {
+                    quote = None;
+                }
+            }
+            (None, b'>') => return at + i + 1,
+            (None, b'"' | b'\'') if value => quote = Some(c),
+            _ => {}
+        }
+        value = c == b'=' || (value && c.is_ascii_whitespace());
+    }
+    lower.len()
+}
+
+/// Where to read on after the `<` at `at`: past the tag, or past the whole
+/// element if its content isn't text.
+fn after_element(lower: &str, at: usize) -> usize {
+    let Some(name) = tag_name(lower, at) else {
+        return at + 1;
+    };
+    let mut end = tag_end(lower, at);
+    if lower[at..].starts_with("</") || !NOT_TEXT.contains(&name) {
+        return end;
+    }
+    while let Some(i) = lower[end..].find("</") {
+        end += i;
+        if tag_name(lower, end) == Some(name) {
+            return tag_end(lower, end);
+        }
+        end += 2;
+    }
+    lower.len()
+}
+
+/// Where the formula whose text starts at `at` ends (its `close`).
+fn formula_end(lower: &str, mut at: usize, close: &str) -> Option<usize> {
+    while let Some(found) = lower[at..].find(['<', '\\']) {
+        at += found;
+        if lower[at..].starts_with(close) {
+            return Some(at);
+        }
+        if lower.as_bytes()[at] == b'\\' {
+            at += 1;
+            continue;
+        }
+        at = match tag_name(lower, at) {
+            None => at + 1,
+            Some(name) if name.is_empty() || IN_FORMULA.contains(&name) => tag_end(lower, at),
+            Some(_) => return None,
+        };
+    }
+    None
 }
 
 /// The TeX source as MathJax reads it from the card's HTML: tags dropped
@@ -309,6 +401,35 @@ mod tests {
         let style = out.split("vertical-align: -").nth(1).unwrap();
         let depth: f64 = style.split("em").next().unwrap().parse().unwrap();
         assert!(depth > 0.0 && depth < 1.0, "{depth}");
+    }
+
+    /// Only the card's text has formulas, as MathJax has it: templates' scripts
+    /// are full of regular expressions that look like one.
+    #[test]
+    fn only_text_is_maths() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut renderer = MathRenderer::new(dir.path().to_path_buf());
+        for same in [
+            r#"<script>s = s.replace(/ ?([^ >]+?)\[(.+?)\]/g, "<ruby>$1</ruby>").replace(/\(.*?\)/g, "")</script>"#,
+            r"<SCRIPT type='text/x'>if (a<b) x = /\(a\)/</SCRIPT >",
+            r#"<style>a::before { content: "\(x\)" }</style>"#,
+            r"<pre class=c>grep '\(a\)'</pre><code>\[b\]</code><textarea>\(c\)</textarea>",
+            r#"<a title="a > \(b\)" onclick="go(/\(c\)/)">x</a>"#,
+            r"<!-- \(a\) <b> -->",
+            r"<script>/\(a\)/",
+            // Opened in one paragraph, closed in another.
+            r"<div>\(a</div><div>b\)</div>",
+            r"\(a<script>'\)'</script>",
+        ] {
+            assert_eq!(renderer.render_html(same, "#000000"), same);
+        }
+        let out = renderer.render_html(
+            r"<script>/\(a\)/</script>1 < 2 \(x\) <b>\(y<br>+<i>z</i>\)</b> <div>\( oops</div><p>\[w\]</p>",
+            "#000000",
+        );
+        assert!(out.starts_with(r"<script>/\(a\)/</script>1 < 2 <img"), "{out}");
+        assert_eq!(out.matches("class=\"ankinx-math\"").count(), 3, "{out}");
+        assert!(out.contains(r"<div>\( oops</div><p><div class="), "{out}");
     }
 
     /// Inline formulas taller than a text line (an integral with limits) must
