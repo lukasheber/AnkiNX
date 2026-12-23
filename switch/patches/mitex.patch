@@ -1,0 +1,125 @@
+diff -ruN a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -1,29 +1,14 @@
+ [package]
+ name = "mitex"
+ description = "MiTeX is a TeX2Typst converter."
+-authors.workspace = true
+-version.workspace = true
+-license.workspace = true
+-edition.workspace = true
+-homepage.workspace = true
+-repository.workspace = true
+-
+-[[bench]]
+-name = "convert_large_projects"
+-harness = false
++authors = ["Myriad-Dreamin <camiyoru@gmail.com>", "OrangeX4 <orangex4@qq.com>", "mgt <mgt@oi-wiki.org>"]
++version = "0.2.7"
++license = "Apache-2.0"
++edition = "2021"
++homepage = "https://github.com/mitex-rs/mitex"
++repository = "https://github.com/mitex-rs/mitex"
+ 
+ [dependencies]
+-
+-mitex-parser.workspace = true
+-mitex-spec-gen.workspace = true
+-rowan.workspace = true
+-
+-[dev-dependencies]
+-insta.workspace = true
+-divan.workspace = true
+-serde.workspace = true
+-serde_json.workspace = true
+-
+-# todo: add lints in when we resolves all the warnings
+-# [lints]
+-# workspace = true
++mitex-parser = { git = "https://github.com/mitex-rs/mitex", tag = "0.2.7" }
++mitex-spec-gen = { git = "https://github.com/mitex-rs/mitex", tag = "0.2.7" }
++rowan = "0.15.15"
+diff -ruN a/src/converter.rs b/src/converter.rs
+--- a/src/converter.rs
++++ b/src/converter.rs
+@@ -45,6 +45,10 @@
+     label: Option<String>,
+     // skip the space at the beginning of the line
+     skip_next_space: bool,
++    // math environments: how many `&` the row has so far, and whether every
++    // second one sets the next equation apart (align does, alignat doesn't)
++    columns: usize,
++    set_apart: bool,
+ }
+ 
+ impl Converter {
+@@ -55,6 +59,8 @@
+             indent: 0,
+             label: None,
+             skip_next_space: true,
++            columns: 0,
++            set_apart: false,
+         }
+     }
+ 
+@@ -246,9 +252,21 @@
+             }
+             TokenAmpersand => match self.env {
+                 LaTeXEnv::Matrix => f.write_str("zws ,")?,
++                // (typst sets nothing between columns, LaTeX a quad; each
++                // is aligned left)
++                LaTeXEnv::Cases => f.write_str("& quad &")?,
++                LaTeXEnv::Math => {
++                    self.columns += 1;
++                    let apart = self.set_apart && self.columns % 2 == 0;
++                    f.write_str(if apart { "& quad quad " } else { "&" })?
++                }
+                 _ => f.write_str("&")?,
+             },
+             ItemNewLine => match self.env {
++                LaTeXEnv::Math => {
++                    self.columns = 0;
++                    f.write_str("\\ ")?
++                }
+                 LaTeXEnv::Matrix => f.write_str("zws ;")?,
+                 LaTeXEnv::Cases => f.write_str(",")?,
+                 LaTeXEnv::MathCurlyGroup => {}
+@@ -896,6 +914,9 @@
+             let with_dollar = matches!(self.mode, LaTeXMode::Text) && is_math_env;
+             let prev = self.enter_env(env_kind);
+             let prev_mode = self.enter_mode(LaTeXMode::Math);
++            let prev_columns = std::mem::replace(&mut self.columns, 0);
++            let apart = !name.starts_with("alignat") && !name.starts_with("alignedat");
++            let prev_apart = std::mem::replace(&mut self.set_apart, apart);
+             if with_dollar {
+                 f.write_str("$ ")?;
+             }
+@@ -925,6 +946,8 @@
+             f.write_char(')')?;
+ 
+             self.exit_env(prev);
++            self.columns = prev_columns;
++            self.set_apart = prev_apart;
+ 
+             if with_dollar {
+                 f.write_str(" $")?;
+@@ -1215,7 +1238,8 @@
+     spec: Option<CommandSpec>,
+     do_parse: fn(input: &str, spec: CommandSpec) -> SyntaxNode,
+ ) -> Result<String, String> {
+-    let node = do_parse(input, spec.unwrap_or_else(|| DEFAULT_SPEC.clone()));
++    let spec = spec.unwrap_or_else(|| DEFAULT_SPEC.clone());
++    let node = do_parse(input, spec.clone());
+     // println!("{:#?}", node);
+     // println!("{:#?}", node.text());
+     let mut output = String::new();
+@@ -1224,7 +1248,7 @@
+     let repr = TypstRepr {
+         elem: LatexSyntaxElem::Node(node),
+         mode,
+-        spec: DEFAULT_SPEC.clone(),
++        spec,
+         error: err.clone(),
+     };
+     core::fmt::write(&mut output, format_args!("{}", repr)).map_err(|_| err.borrow().to_owned())?;

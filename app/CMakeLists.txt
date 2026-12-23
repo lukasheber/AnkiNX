@@ -146,10 +146,13 @@ if (PLATFORM_DESKTOP)
     add_executable(bindings_test tests/bindings_test.cpp)
     set_target_properties(bindings_test PROPERTIES CXX_STANDARD 17)
     target_include_directories(bindings_test PRIVATE include)
-    # litehtml's placing of formulas on the text line (patches/litehtml/0006)
-    add_executable(layout_test tests/layout_test.cpp)
+    # litehtml's placing of formulas on the text line (patches/litehtml/0006),
+    # and the page a card is laid out in
+    add_executable(layout_test tests/layout_test.cpp src/util/card_document.cpp src/util/inline_svg.cpp
+        src/util/ruby.cpp src/util/html_tree.cpp)
     set_target_properties(layout_test PROPERTIES CXX_STANDARD 17)
-    target_link_libraries(layout_test PRIVATE litehtml gumbo)
+    target_include_directories(layout_test PRIVATE include)
+    target_link_libraries(layout_test PRIVATE quickjs borealis litehtml gumbo lunasvg::lunasvg ${CMAKE_THREAD_LIBS_INIT})
     # borealis' background task queue (patches/borealis/0003)
     add_executable(async_test tests/async_test.cpp)
     set_target_properties(async_test PROPERTIES CXX_STANDARD 17)

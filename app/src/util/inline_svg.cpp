@@ -3,9 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
-#include <fstream>
-#include <functional>
-#include <sys/stat.h>
+#include <cstring>
 
 namespace
 {
@@ -73,11 +71,23 @@ std::string cssLength(const std::string& value)
     return number ? value + "px" : value;
 }
 
-void makeDirs(const std::string& path)
+// Text as the payload of a data: URI inside an attribute.
+std::string escapeUri(const std::string& s)
 {
-    for (size_t at = path.find('/', 1); at != std::string::npos; at = path.find('/', at + 1))
-        mkdir(path.substr(0, at).c_str(), 0777);
-    mkdir(path.c_str(), 0777);
+    std::string out;
+    out.reserve(s.size() + s.size() / 4);
+    for (char c : s)
+    {
+        if ((unsigned char)c > ' ' && !std::strchr("%\"'<>&#", c))
+        {
+            out += c;
+            continue;
+        }
+        char hex[4];
+        std::snprintf(hex, sizeof hex, "%%%02X", (unsigned char)c);
+        out += hex;
+    }
+    return out;
 }
 
 std::string escapeAttr(const std::string& s)
@@ -88,7 +98,7 @@ std::string escapeAttr(const std::string& s)
     return out;
 }
 
-std::string toImage(const std::string& svg, const std::string& cacheDir)
+std::string toImage(const std::string& svg)
 {
     size_t tagEnd    = svg.find('>');
     std::string tag  = svg.substr(0, tagEnd + 1);
@@ -96,16 +106,6 @@ std::string toImage(const std::string& svg, const std::string& cacheDir)
     // lunasvg needs the SVG namespace; inline SVG in HTML may omit it.
     if (findCaseless(tag, "xmlns=", 0) == std::string::npos)
         body.insert(4, " xmlns=\"http://www.w3.org/2000/svg\"");
-
-    char name[32];
-    std::snprintf(name, sizeof name, "%016zx.svg", std::hash<std::string> {}(body));
-    std::string path = cacheDir + "/" + name;
-    struct stat st;
-    if (stat(path.c_str(), &st) != 0)
-    {
-        makeDirs(cacheDir);
-        std::ofstream(path, std::ios::binary) << body;
-    }
 
     std::string style;
     if (std::string w = cssLength(attribute(tag, "width")); !w.empty())
@@ -116,7 +116,9 @@ std::string toImage(const std::string& svg, const std::string& cacheDir)
         style = "width: 1em; height: 1em; ";
     style += attribute(tag, "style");
 
-    std::string img = "<img src=\"" + path + "\" style=\"" + escapeAttr(style) + "\"";
+    std::string img = "<img src=\"data:image/svg+xml," + escapeUri(body) + "\" style=\"" + escapeAttr(style) + "\"";
+    if (findCaseless(svg, "currentcolor", 0) != std::string::npos)
+        img += " data-ankinx-ink=\"\"";
     for (const char* keep : { "id", "class", "data-ankinx-node" })
         if (std::string v = attribute(tag, keep); !v.empty())
             img += std::string(" ") + keep + "=\"" + escapeAttr(v) + "\"";
@@ -125,7 +127,7 @@ std::string toImage(const std::string& svg, const std::string& cacheDir)
 
 } // namespace
 
-std::string inlineSvgToImages(const std::string& html, const std::string& cacheDir)
+std::string inlineSvgToImages(const std::string& html)
 {
     if (findCaseless(html, "<svg", 0) == std::string::npos)
         return html;
@@ -180,7 +182,7 @@ std::string inlineSvgToImages(const std::string& html, const std::string& cacheD
             }
             if (end != std::string::npos)
             {
-                out += toImage(html.substr(lt, end + 1 - lt), cacheDir);
+                out += toImage(html.substr(lt, end + 1 - lt));
                 i = end + 1;
                 continue;
             }
@@ -189,4 +191,21 @@ std::string inlineSvgToImages(const std::string& html, const std::string& cacheD
         i = lt + 1;
     }
     return out;
+}
+
+std::string svgInColor(std::string svg, const std::string& color)
+{
+    // (lunasvg knows the keyword in this case only)
+    const std::string keyword = "currentColor";
+    for (size_t at = findCaseless(svg, "currentcolor", 0); at != std::string::npos;
+         at        = findCaseless(svg, "currentcolor", at + keyword.size()))
+        svg.replace(at, keyword.size(), keyword);
+    size_t root = findCaseless(svg, "<svg", 0);
+    while (root != std::string::npos && !startsWithTag(svg, root, "svg"))
+        root = findCaseless(svg, "<svg", root + 1);
+    if (root == std::string::npos)
+        return svg;
+    if (attribute(svg.substr(root, svg.find('>', root) - root + 1), "color").empty())
+        svg.insert(root + 4, " color=\"" + color + "\"");
+    return svg;
 }

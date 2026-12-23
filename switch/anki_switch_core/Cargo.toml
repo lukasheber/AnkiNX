@@ -41,6 +41,7 @@ sha2 = "0.10"
 # Card maths (src/math.rs): LaTeX -> Typst (MiTeX) -> SVG.
 comemo = "0.5"
 mitex = { git = "https://github.com/mitex-rs/mitex", tag = "0.2.7" }
+svgtypes = "0.16"
 typst = "=0.15.1"
 typst-layout = "=0.15.1"
 typst-svg = "=0.15.1"
@@ -69,8 +70,10 @@ getrandom04 = { package = "getrandom", path = "../vendor/getrandom-0.4" }
 ring = { path = "../vendor/ring" }
 stacker = { path = "../vendor/stacker" }
 
-# A parser panic on some malformed formulas (`x^\over`), which would close the app.
+# A parser panic on some malformed formulas (`x^\over`), which would close the
+# app; and the converter used MiTeX's own table of commands, not the one given.
 [patch."https://github.com/mitex-rs/mitex"]
+mitex = { path = "../vendor/mitex" }
 mitex-parser = { path = "../vendor/mitex-parser" }
 
 [profile.release]

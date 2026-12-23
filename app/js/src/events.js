@@ -294,17 +294,25 @@ function invoke(node, event, s, capturing) {
             activity.listeners++;
             if (element) activity.elementListeners++;
         }
+        const outer = globalThis.event;
+        globalThis.event = event;
         try {
             const cb = record.callback;
             if (typeof cb === "function") cb.call(node, event);
             else if (cb && typeof cb.handleEvent === "function") cb.handleEvent(event);
         } catch (e) {
             reportListenerError(e);
+        } finally {
+            globalThis.event = outer;
         }
         s.passive = false;
         if (s.stopImmediate) return;
     }
 }
+
+// window.event: the event being handled, while its listeners run (functions
+// an onclick calls without passing it read it there).
+globalThis.event = undefined;
 
 let reportListenerError = e => { throw e; };
 export function setErrorReporter(report) { reportListenerError = report; }

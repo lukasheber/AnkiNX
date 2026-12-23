@@ -27,6 +27,29 @@ interrupted saves and syncing between two devices.
 - **Formulas on the line.** Formulas in the middle of a sentence sat a little
   too high. They now stand on the text's line, and so do formula pictures
   copied from Wikipedia.
+- **Many more formulas are drawn.** Dozens of common commands, such as
+  `\partial`, `\cap`, `\hbar`, `\mbox` and `\left\langle`, left a formula as
+  raw LaTeX. They now work, and so do colours, tables with lines, arrows with
+  text and commands of your own (`\def`). Matrices inside a sentence are no
+  longer tiny.
+- **Better chemistry.** `\ce` now reads isotopes, bonds, radicals, conditions
+  below an arrow and symbols such as `\Delta`, and sets `e-` and `pH` upright.
+- **Formulas in the text's colour.** Formulas and icons drawn by a template
+  take the colour of the words around them, and older `[latex]` pictures can
+  be read in night mode.
+- **A template's own night mode counts.** Colours a note type sets for night
+  mode were overruled by AnkiNX's.
+- **Template scripts are left alone.** AnkiNX looked for formulas in a
+  template's own code too, which broke many that work with brackets, such as
+  those that add furigana. Only the text of a card is searched now, as in Anki.
+- **Lists as written.** Lists lettered a, b, c or with Roman numerals, and
+  items given their own number, were all counted 1, 2, 3.
+- **Repeated background pictures** are tiled instead of smeared, and text set
+  in capitals includes accented and Cyrillic letters.
+- **No more crash on the whiteboard.** Going to the next card with a button
+  while still drawing closed the app.
+- **Pictures that arrive while you study.** A picture still being downloaded
+  stayed missing until you left the deck.
 - **More card buttons work.** Buttons written with `onClick` (with a capital
   C), or with the handler on a new line, did nothing.
 - **Leeches are announced every time.** A leech that lapsed enough to be
@@ -61,6 +84,15 @@ interrupted saves and syncing between two devices.
 - A card with a running timer could come back over the "finished" screen.
 - The browser's preview shows image occlusion cards with their masks.
 - With one Joy-Con, changing a button could leave two answers on the same one.
+- Card templates with their own play button: a second press plays the sound
+  again once it has ended (it took two), and what a template does at the end
+  of a sound now happens.
+- Card buttons whose code reads `event` without being given it did nothing.
+- A chemical formula written without braces (`\ce H`) no longer keeps the
+  others in the same expression from being drawn.
+- Drawings made by a card's own code (canvas): full circles drawn the other way
+  round were missing, pictures made much smaller came out in the wrong size,
+  and colour gradients on text were shifted.
 
 ### RWKV
 

@@ -14,6 +14,8 @@ import { mediaPath } from "./media.js";
 
 const TAU = Math.PI * 2;
 const num = n => String(Math.round(n * 100) / 100);
+// (scales and gradients: a big image drawn small has a scale of a few hundredths)
+const exact = n => String(+n.toFixed(6));
 const escapeXml = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" })[c]);
 
 // ------------------------------------------------------------ matrices --
@@ -27,7 +29,7 @@ const multiply = (m, n) => [
 ];
 const apply = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
 const finite = (...values) => values.every(Number.isFinite);
-const matrixAttr = m => `matrix(${m.map(num).join(" ")})`;
+const matrixAttr = m => `matrix(${m.map(exact).join(" ")})`;
 
 // ------------------------------------------------------------- colours --
 
@@ -89,7 +91,26 @@ export class CanvasPattern {
 
 // -------------------------------------------------------------- images --
 
-// Width and height from an image file's header.
+// A JPEG's Exif orientation (1-8) from its APP1 segment at `start`; 1 if none.
+function exifOrientation(b, start, end) {
+    if (String.fromCharCode(...b.subarray(start, start + 4)) !== "Exif") return 1;
+    const tiff = start + 6, little = b[tiff] === 0x49;
+    const u16 = i => little ? b[i] | (b[i + 1] << 8) : (b[i] << 8) | b[i + 1];
+    const u32 = i => little ? u16(i) + u16(i + 2) * 65536 : u16(i) * 65536 + u16(i + 2);
+    const ifd = tiff + u32(tiff + 4);
+    if (ifd + 2 > end) return 1;
+    for (let i = 0, at = ifd + 2; i < u16(ifd) && at + 12 <= end; i++, at += 12)
+        if (u16(at) === 0x0112) return u16(at + 8) >= 1 && u16(at + 8) <= 8 ? u16(at + 8) : 1;
+    return 1;
+}
+
+// The stored picture (w x h) turned the way its Exif orientation says.
+const uprightMatrix = (orientation, w, h) => ({
+    2: [-1, 0, 0, 1, w, 0], 3: [-1, 0, 0, -1, w, h], 4: [1, 0, 0, -1, 0, h], 5: [0, 1, 1, 0, 0, 0],
+    6: [0, 1, -1, 0, h, 0], 7: [0, -1, -1, 0, h, w], 8: [0, -1, 1, 0, 0, w],
+})[orientation];
+
+// Width and height from an image file's header, and a JPEG's orientation.
 function headerSize(bytes) {
     const b = new Uint8Array(bytes);
     const u16 = i => (b[i] << 8) | b[i + 1], u32 = i => ((b[i] << 24) >>> 0) + (b[i + 1] << 16) + (b[i + 2] << 8) + b[i + 3];
@@ -98,10 +119,12 @@ function headerSize(bytes) {
     if (b[0] === 0x47 && b[1] === 0x49) return [le16(6), le16(8)]; // GIF
     if (b[0] === 0x42 && b[1] === 0x4d) return [le16(18) | (le16(20) << 16), Math.abs((le16(22) | (le16(24) << 16)) << 0)]; // BMP
     if (b[0] === 0xff && b[1] === 0xd8) { // JPEG: the first frame header
+        let orientation = 1;
         for (let i = 2; i + 9 < b.length;) {
-            if (b[i] !== 0xff) { i++; continue; }
+            if (b[i] !== 0xff || b[i + 1] === 0xff) { i++; continue; }
             const marker = b[i + 1];
-            if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return [u16(i + 7), u16(i + 5)];
+            if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return [u16(i + 7), u16(i + 5), orientation];
+            if (marker === 0xe1 && orientation === 1) orientation = exifOrientation(b, i + 4, Math.min(b.length, i + 2 + u16(i + 2)));
             i += 2 + u16(i + 2);
         }
         return null;
@@ -116,7 +139,7 @@ function headerSize(bytes) {
     const text = String.fromCharCode(...b.subarray(0, Math.min(b.length, 2048)));
     const svg = /<svg\b[^>]*>/i.exec(text);
     if (svg) {
-        const attr = name => { const m = new RegExp(`\\b${name}\\s*=\\s*["']([\\d.]+)(px)?["']`, "i").exec(svg[0]); return m ? +m[1] : 0; };
+        const attr = name => { const m = new RegExp(`\\s${name}\\s*=\\s*["']([\\d.]+)(px)?["']`, "i").exec(svg[0]); return m ? +m[1] : 0; };
         const box = /viewBox\s*=\s*["'][\d.\s-]+?\s([\d.]+)\s+([\d.]+)["']/i.exec(svg[0]);
         return [attr("width") || (box ? +box[1] : 300), attr("height") || (box ? +box[2] : 150)];
     }
@@ -132,18 +155,50 @@ function base64(bytes) {
 
 const MIME = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", bmp: "image/bmp", svg: "image/svg+xml" };
 const imageCache = new Map();
-// A media image as { uri, width, height } (a data: URI, which lunasvg reads), or null.
-function mediaImage(src) {
-    if (imageCache.has(src)) return imageCache.get(src);
-    let info = null;
-    const path = mediaPath(src);
-    const bytes = path && native.readMediaBytes(path);
-    if (bytes) {
-        const size = headerSize(bytes);
-        const ext = (/\.([a-z0-9]+)$/i.exec(path) || [])[1];
-        if (size) info = { uri: `data:${MIME[(ext || "").toLowerCase()] || "image/png"};base64,${base64(bytes)}`, width: size[0], height: size[1] };
+// The bytes of a data: URI, or null.
+function dataBytes(uri) {
+    const m = /^data:([^,]*),([^]*)$/i.exec(uri);
+    if (!m) return null;
+    try {
+        const text = decodeURIComponent(m[2]);
+        const raw = /;\s*base64\s*$/i.test(m[1]) ? atob(text) : text;
+        return Uint8Array.from(raw, c => c.charCodeAt(0));
+    } catch (e) {
+        return null;
     }
-    imageCache.set(src, info);
+}
+
+// An image (a media file or a data: URI) as { uri, width, height } (a data:
+// URI, which lunasvg reads), or null. `width` and `height` are the upright
+// picture's, `stored` the file's own and `turn` the matrix between them.
+function imageOf(src) {
+    const inline = /^data:/i.test(src);
+    if (!inline && imageCache.has(src)) return imageCache.get(src);
+    let info = null;
+    const path = inline ? null : mediaPath(src);
+    const read = () => inline ? dataBytes(src) : path && native.readMediaBytes(path);
+    const bytes = read();
+    const size = bytes && headerSize(bytes);
+    if (size) {
+        const [w, h, orientation = 1] = size;
+        const sideways = orientation >= 5;
+        info = {
+            width: sideways ? h : w,
+            height: sideways ? w : h,
+            stored: [w, h],
+            turn: uprightMatrix(orientation, w, h),
+            // (made when it is drawn: many scripts only ask for the size)
+            get uri() {
+                if (inline) return src;
+                if (!this._uri) {
+                    const ext = (/\.([a-z0-9]+)$/i.exec(path) || [])[1];
+                    this._uri = `data:${MIME[(ext || "").toLowerCase()] || "image/png"};base64,${base64(read() || [])}`;
+                }
+                return this._uri;
+            },
+        };
+    }
+    if (!inline) imageCache.set(src, info);
     return info;
 }
 
@@ -154,7 +209,7 @@ for (const [name, index] of [["naturalWidth", 0], ["naturalHeight", 1]])
         configurable: true,
         get() {
             const src = this.getAttribute("src");
-            const info = src && mediaImage(src);
+            const info = src && imageOf(src);
             return info ? info[index ? "height" : "width"] : 0;
         },
     });
@@ -204,14 +259,13 @@ class PathData {
     ellipse(m, x, y, rx, ry, rotation, a0, a1, ccw) {
         if (!finite(x, y, rx, ry, rotation, a0, a1)) return;
         if (rx < 0 || ry < 0) throw new DOMException("The radius provided is negative.", "IndexSizeError");
-        let sweep = a1 - a0;
-        if (!ccw) {
-            if (sweep >= TAU) sweep = TAU;
-            else sweep = ((sweep % TAU) + TAU) % TAU;
-        } else {
-            if (sweep <= -TAU) sweep = -TAU;
-            else sweep = -((((a0 - a1) % TAU) + TAU) % TAU);
-        }
+        // A whole turn either way is the full circle, also when it is asked
+        // for against its direction: arc(x, y, r, 0, 2 * Math.PI, true).
+        const direction = ccw ? -1 : 1;
+        let turn = (a1 - a0) * direction;
+        if (turn >= TAU) turn = TAU;
+        else if (turn < 0) turn = TAU - (-turn % TAU);
+        const sweep = turn * direction;
         const local = multiply(m, [Math.cos(rotation), Math.sin(rotation), -Math.sin(rotation), Math.cos(rotation), x, y]);
         const at = a => [rx * Math.cos(a), ry * Math.sin(a)];
         const [sx, sy] = at(a0);
@@ -372,7 +426,7 @@ export class CanvasRenderingContext2D {
             const id = `g${++this._ids}`;
             const stops = style._stops.slice().sort((a, b) => a[0] - b[0])
                 .map(([o, p]) => `<stop offset="${num(o)}" stop-color="${p.color}" stop-opacity="${num(p.alpha)}"/>`).join("");
-            const c = style._coords.map(num);
+            const c = style._coords.map(exact);
             const attrs = style._kind === "linear"
                 ? `x1="${c[0]}" y1="${c[1]}" x2="${c[2]}" y2="${c[3]}"`
                 : `cx="${c[3]}" cy="${c[4]}" r="${c[5]}" fx="${c[0]}" fy="${c[1]}"`;
@@ -398,13 +452,18 @@ export class CanvasRenderingContext2D {
         const opacity = alpha * s.globalAlpha;
         if (paint === "none" || opacity <= 0 || !(s.lineWidth > 0)) return;
         const scale = Math.sqrt(Math.abs(s.matrix[0] * s.matrix[3] - s.matrix[1] * s.matrix[2])) || 1;
+        this._emit(`<path d="${d}" ${this._strokeAttrs(paint, opacity, scale)}/>`);
+    }
+    // The stroke's style, its widths times `scale` (paths are in device space).
+    _strokeAttrs(paint, opacity, scale = 1) {
+        const s = this._state;
         let attrs = `fill="none" stroke="${paint}" stroke-width="${num(s.lineWidth * scale)}"`;
         if (s.lineCap !== "butt") attrs += ` stroke-linecap="${s.lineCap}"`;
         if (s.lineJoin !== "miter") attrs += ` stroke-linejoin="${s.lineJoin}"`;
         if (s.miterLimit !== 4) attrs += ` stroke-miterlimit="${num(s.miterLimit)}"`;
         if (s.dash.length) attrs += ` stroke-dasharray="${s.dash.map(v => num(v * scale)).join(" ")}" stroke-dashoffset="${num(s.lineDashOffset * scale)}"`;
         if (opacity < 1) attrs += ` stroke-opacity="${num(opacity)}"`;
-        this._emit(`<path d="${d}" ${attrs}/>`);
+        return attrs;
     }
     // The path data of a Path2D (or the current path) in device space.
     _pathData(path) {
@@ -462,20 +521,26 @@ export class CanvasRenderingContext2D {
     createPattern() { return new CanvasPattern(); }
 
     // Rectangles
-    clearRect(x, y, w, h) {
-        if (!finite(x, y, w, h)) return;
+    _corners(x, y, w, h) {
+        return [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(([px, py]) => apply(this._state.matrix, px, py));
+    }
+    // Forgets what was drawn so far if the rectangle covers the whole canvas.
+    _wipe(x, y, w, h) {
         const m = this._state.matrix;
         const { width, height } = this.canvas;
-        const corners = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(([px, py]) => apply(m, px, py));
+        const corners = this._corners(x, y, w, h);
         const xs = corners.map(c => c[0]), ys = corners.map(c => c[1]);
-        const axisAligned = m[1] === 0 && m[2] === 0;
-        if (axisAligned && Math.min(...xs) <= 0 && Math.min(...ys) <= 0 && Math.max(...xs) >= width && Math.max(...ys) >= height) {
-            this._items = [];
-            this._defs = [];
-            this._changed();
-            return;
-        }
-        if (!this._items.length) return;
+        if (m[1] !== 0 || m[2] !== 0 || Math.min(...xs) > 0 || Math.min(...ys) > 0 || Math.max(...xs) < width || Math.max(...ys) < height)
+            return false;
+        this._items = [];
+        this._defs = [];
+        this._changed();
+        return true;
+    }
+    clearRect(x, y, w, h) {
+        if (!finite(x, y, w, h) || this._wipe(x, y, w, h) || !this._items.length) return;
+        const { width, height } = this.canvas;
+        const corners = this._corners(x, y, w, h);
         // Erase by masking what was drawn so far.
         const id = `m${++this._ids}`;
         const hole = "M" + corners.map(c => c.map(num).join(" ")).join("L") + "Z";
@@ -485,6 +550,10 @@ export class CanvasRenderingContext2D {
         this._changed();
     }
     fillRect(x, y, w, h) {
+        // Animations often paint the background over the last frame.
+        const s = this._state;
+        const paint = typeof s.fillStyle === "string" && paintOf(s.fillStyle);
+        if (paint && paint.alpha * s.globalAlpha >= 1 && s.globalCompositeOperation === "source-over" && finite(x, y, w, h)) this._wipe(x, y, w, h);
         const p = new PathData();
         p.rect(this._state.matrix, x, y, w, h);
         this._fill(p.d.join(""));
@@ -512,7 +581,7 @@ export class CanvasRenderingContext2D {
         if (path instanceof Path2D && path._svg !== undefined) {
             const s = this._state;
             const [paint, alpha] = this._paint(s.strokeStyle, IDENTITY);
-            if (paint !== "none") this._svgPath(path, d => `<path d="${d}" fill="none" stroke="${paint}" stroke-width="${num(s.lineWidth)}" stroke-opacity="${num(alpha * s.globalAlpha)}"/>`);
+            if (paint !== "none") this._svgPath(path, d => `<path d="${d}" ${this._strokeAttrs(paint, alpha * s.globalAlpha)}/>`);
             return;
         }
         this._stroke(this._pathData(path));
@@ -528,18 +597,21 @@ export class CanvasRenderingContext2D {
         const font = parseFont(s.font) || parseFont(STATE.font);
         if (!finite(x, y) || !font) return;
         const shift = { top: 0.8, hanging: 0.8, middle: 0.35, bottom: -0.2, ideographic: -0.2 }[s.textBaseline] || 0;
-        let m = multiply(s.matrix, [1, 0, 0, 1, x, y + shift * font.size]);
+        const top = y + shift * font.size;
+        let squeeze = 1;
         if (Number.isFinite(maxWidth) && maxWidth > 0) {
             const width = this.measureText(text).width;
-            if (width > maxWidth) m = multiply(m, [maxWidth / width, 0, 0, 1, 0, 0]);
+            if (width > maxWidth) squeeze = maxWidth / width;
         }
+        const m = multiply(s.matrix, [squeeze, 0, 0, 1, x, top]);
         const anchor = { center: "middle", end: "end", right: "end" }[s.textAlign] || "start";
-        const [paint, alpha] = this._paint(mode === "fill" ? s.fillStyle : s.strokeStyle, IDENTITY);
+        const [paint, alpha] = this._paint(mode === "fill" ? s.fillStyle : s.strokeStyle,
+            [1 / squeeze, 0, 0, 1, -x / squeeze, -top]); // (a gradient stays where it is on the canvas)
         const opacity = alpha * s.globalAlpha;
         if (paint === "none" || opacity <= 0) return;
         const paintAttrs = mode === "fill"
             ? `fill="${paint}"${opacity < 1 ? ` fill-opacity="${num(opacity)}"` : ""}`
-            : `fill="none" stroke="${paint}" stroke-width="${num(s.lineWidth)}"${opacity < 1 ? ` stroke-opacity="${num(opacity)}"` : ""}`;
+            : this._strokeAttrs(paint, opacity);
         this._emit(`<text transform="${matrixAttr(m)}" font-family="${font.family}" font-size="${num(font.size)}"` +
             `${font.weight !== "normal" ? ` font-weight="${font.weight}"` : ""}${font.style !== "normal" ? ` font-style="${font.style}"` : ""}` +
             `${anchor !== "start" ? ` text-anchor="${anchor}"` : ""} ${paintAttrs} xml:space="preserve">${escapeXml(text)}</text>`);
@@ -570,7 +642,7 @@ export class CanvasRenderingContext2D {
             source = { uri: canvasUri(image, ctx), width: image.width, height: image.height };
         } else if (image && typeof image.getAttribute === "function") {
             const src = image.getAttribute("src") || "";
-            source = src.startsWith("data:") ? { uri: src, width: +image.getAttribute("width") || 0, height: +image.getAttribute("height") || 0 } : mediaImage(src);
+            source = imageOf(src);
         }
         if (!source || !source.width || !source.height) return;
         let [sx, sy, sw, sh] = [0, 0, source.width, source.height];
@@ -583,8 +655,10 @@ export class CanvasRenderingContext2D {
         const m = multiply(s.matrix, [dw / sw, 0, 0, dh / sh, dx - sx * (dw / sw), dy - sy * (dh / sh)]);
         const id = `c${++this._ids}`;
         this._defs.push(`<clipPath id="${id}"><rect x="${num(sx)}" y="${num(sy)}" width="${num(sw)}" height="${num(sh)}"/></clipPath>`);
+        const [w, h] = source.stored || [source.width, source.height];
+        const picture = `<image width="${num(w)}" height="${num(h)}" preserveAspectRatio="none"${source.turn ? ` transform="${matrixAttr(source.turn)}"` : ""} href="${escapeXml(source.uri)}"/>`;
         this._emit(`<g transform="${matrixAttr(m)}"${s.globalAlpha < 1 ? ` opacity="${num(s.globalAlpha)}"` : ""}>` +
-            `<image width="${num(source.width)}" height="${num(source.height)}" preserveAspectRatio="none" clip-path="url(#${id})" href="${escapeXml(source.uri)}"/></g>`);
+            `<g clip-path="url(#${id})">${picture}</g></g>`);
     }
 
     // Pixels: not kept (the drawing is vector); a blank image of the size.

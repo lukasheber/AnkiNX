@@ -1,0 +1,81 @@
+Lists in HTML's own words: <ol type="a">, <li type="I"> (litehtml only knew
+CSS's list-style-type), <li value="5"> from which the next ones count on, and
+<ol reversed>. All were numbered 1, 2, 3.
+
+--- a/src/html_tag.cpp
++++ b/src/html_tag.cpp
+@@ -788,6 +788,29 @@
+ 
+     void litehtml::html_tag::parse_attributes()
+     {
++        // <ol type="a">, <li type="I">: letters and Roman numerals.
++        const char* list_type = get_attr("type");
++        if(list_type && (!strcmp(get_tagName(), "ol") || !strcmp(get_tagName(), "ul") || !strcmp(get_tagName(), "li")))
++        {
++            const std::string type = list_type;
++            const char*       style = type == "1"   ? "decimal"
++                                      : type == "a" ? "lower-alpha"
++                                      : type == "A" ? "upper-alpha"
++                                      : type == "i" ? "lower-roman"
++                                      : type == "I" ? "upper-roman"
++                                                    : nullptr;
++            for(const char* shape : {"disc", "circle", "square"})
++            {
++                if(!t_strcasecmp(list_type, shape))
++                {
++                    style = shape;
++                }
++            }
++            if(style)
++            {
++                m_style.add_property(_list_style_type_, style);
++            }
++        }
+         for(auto& el : m_children)
+         {
+             el->parse_attributes();
+--- a/src/render_block.cpp
++++ b/src/render_block.cpp
+@@ -61,9 +61,32 @@
+     {
+         if(auto p = src_el()->parent())
+         {
+-            int val = atoi(p->get_attr("start", "1"));
++            // <ol start="3" reversed>, and <li value="5"> from which the next ones count on
++            const bool reversed = p->get_attr("reversed") != nullptr;
++            int        first    = 1;
++            if(reversed)
++            {
++                first = 0;
++                for(const auto& child : p->children())
++                {
++                    first += child->css().get_display() == display_list_item;
++                }
++            }
++            long long val = first;
++            if(const char* start = p->get_attr("start"))
++            {
++                val = atoi(start);
++            }
+             for(const auto& child : p->children())
+             {
++                if(child->css().get_display() == display_list_item)
++                {
++                    const char* value = child->get_attr("value");
++                    if(value && (isdigit((unsigned char) *value) || *value == '-'))
++                    {
++                        val = atoi(value);
++                    }
++                }
+                 if(child == src_el())
+                 {
+                     src_el()->set_attr("list_index", std::to_string(val).c_str());
+@@ -71,7 +94,7 @@
+                 }
+                 if(child->css().get_display() == display_list_item)
+                 {
+-                    val++;
++                    val += reversed ? -1 : 1;
+                 }
+             }
+         }

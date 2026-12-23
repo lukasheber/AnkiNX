@@ -26,9 +26,14 @@
 #ifdef __SWITCH__
 #include <switch.h>
 #endif
+#include "util/card_document.hpp"
 #include "util/controls.hpp"
 #include "util/downscale.hpp"
+#include "util/inline_svg.hpp"
 #include "util/orientation.hpp"
+#include "util/sync_flow.hpp"
+#include "util/text_case.hpp"
+#include "util/tiles.hpp"
 #include "view/rtl_text.hpp"
 #include "view/shaping.hpp"
 
@@ -87,6 +92,28 @@ std::string readFile(const std::string& path)
     }
     std::fclose(f);
     return data;
+}
+
+// How a picture is to look, at the end of the name it is loaded by
+// (NvgContainer::image_source): drawn in a colour ("#ink=rrggbbaa"), or with
+// its colours inverted.
+constexpr const char* INK    = "#ink=";
+constexpr const char* INVERT = "#invert";
+
+size_t lookAt(const std::string& src)
+{
+    if (src.size() >= 13 && src.compare(src.size() - 13, 5, INK) == 0)
+        return src.size() - 13;
+    if (src.size() >= 7 && src.compare(src.size() - 7, 7, INVERT) == 0)
+        return src.size() - 7;
+    return src.size();
+}
+
+void invertColors(uint8_t* pixels, int width, int height, int stride)
+{
+    for (int y = 0; y < height; y++)
+        for (uint8_t *p = pixels + (size_t)y * stride, *end = p + width * 4; p < end; p += 4)
+            p[0] = 255 - p[0], p[1] = 255 - p[1], p[2] = 255 - p[2];
 }
 
 // Payload of a "data:[<type>][;base64],<data>" URI; empty if malformed.
@@ -426,6 +453,8 @@ class NvgContainer : public document_container
     NVGcontext* vg = nullptr;
     std::string mediaDir;
     std::vector<FontFace> fontFaces; // the current document's @font-face rules
+    position visible;                // the part of the document on screen
+    int transforms = 0;              // the transforms being drawn in
 
     void clearImages()
     {
@@ -474,6 +503,7 @@ class NvgContainer : public document_container
         // SVG: the document, rasterised again at the size it is drawn
         // (texWidth x texHeight pixels now; also a picture's, made smaller).
         std::shared_ptr<lunasvg::Document> svg;
+        bool inverted = false;
         int texWidth  = 0;
         int texHeight = 0;
 
@@ -570,23 +600,35 @@ class NvgContainer : public document_container
 
     // PNG, JPEG, GIF (animated too), BMP via NanoVG's stb_image; WebP via
     // libwebp; SVG (including Anki's LaTeX SVGs) via lunasvg.
-    // `path` is only used to recognise SVG by extension.
-    Image decodeImage(const std::string& path, const std::string& data)
+    // `path` is only used to recognise SVG by extension; `look`: see INK.
+    Image decodeImage(const std::string& path, const std::string& data, const std::string& look = "")
     {
         Image img;
+        img.inverted = look == INVERT;
         if (data.empty())
             return img;
         if (isWebp(data))
         {
             int w = 0, h = 0;
             uint8_t* pixels = WebPDecodeRGBA((const uint8_t*)data.data(), data.size(), &w, &h);
+            if (pixels && img.inverted)
+                invertColors(pixels, w, h, w * 4);
             uploadPicture(img, pixels, w, h);
             WebPFree(pixels);
         }
         else if (isSvg(path, data))
         {
             registerSvgFonts();
-            img.svg = lunasvg::Document::loadFromData(data);
+            if (look.rfind(INK, 0) == 0)
+            {
+                unsigned r = 0, g = 0, b = 0, a = 255;
+                std::sscanf(look.c_str() + std::strlen(INK), "%2x%2x%2x%2x", &r, &g, &b, &a);
+                char color[48];
+                std::snprintf(color, sizeof color, "rgba(%u,%u,%u,%.3f)", r, g, b, a / 255.0);
+                img.svg = lunasvg::Document::loadFromData(svgInColor(data, color));
+            }
+            else
+                img.svg = lunasvg::Document::loadFromData(data);
             if (!img.svg)
                 return img;
             float w    = img.svg->width() > 0 ? img.svg->width() : 300.0f;
@@ -605,6 +647,8 @@ class NvgContainer : public document_container
         {
             int w = 0, h = 0, comp = 0;
             stbi_uc* pixels = stbi_load_from_memory((const stbi_uc*)data.data(), (int)data.size(), &w, &h, &comp, 4);
+            if (pixels && img.inverted)
+                invertColors(pixels, w, h, w * 4);
             uploadPicture(img, pixels, w, h, jpegOrientation(data));
             stbi_image_free(pixels);
         }
@@ -633,6 +677,8 @@ class NvgContainer : public document_container
             return;
         }
         bitmap.convertToRGBA();
+        if (img.inverted)
+            invertColors(bitmap.data(), bitmap.width(), bitmap.height(), bitmap.stride());
         int id = uploadRgba(vg, bitmap.data(), bitmap.width(), bitmap.height(), bitmap.stride());
         if (id <= 0)
         {
@@ -740,9 +786,13 @@ class NvgContainer : public document_container
     bool mediaFileExists(const std::string& path) const
     {
         auto it = mediaFiles.find(path);
-        if (it == mediaFiles.end())
-            it = mediaFiles.emplace(path, fileExists(path)).first;
-        return it->second;
+        if (it != mediaFiles.end())
+            return it->second;
+        bool exists = fileExists(path);
+        // (while media is downloading, a file missing now may come later)
+        if (exists || !sync_flow::mediaSyncing())
+            mediaFiles.emplace(path, exists);
+        return exists;
     }
     mutable std::map<std::string, bool> mediaFiles;
 
@@ -1281,6 +1331,22 @@ class NvgContainer : public document_container
         }
     }
 
+    // Formulas and inline SVG in the colour of their text; LaTeX pictures
+    // (black, see-through) inverted in night mode, as in Anki.
+    std::string image_source(const element& el, const std::string& src) override
+    {
+        if (el.get_attr("data-ankinx-ink"))
+        {
+            web_color c = el.css().get_color();
+            char ink[16];
+            std::snprintf(ink, sizeof ink, "%s%02x%02x%02x%02x", INK, c.red, c.green, c.blue, c.alpha);
+            return src + ink;
+        }
+        if (const char* name = el.get_attr("class"); name && std::strcmp(name, "latex") == 0 && card_document::nightMode())
+            return src + INVERT;
+        return src;
+    }
+
     void load_image(const char* src, const char*, bool) override
     {
         usedImages.insert(src);
@@ -1290,9 +1356,10 @@ class NvgContainer : public document_container
             return; // not drawn yet: loaded on the next layout
         if (std::strncmp(src, "data:", 5) == 0)
         {
-            std::string uri = src;
-            bool svg        = uri.rfind("data:image/svg", 0) == 0;
-            images[src]     = decodeImage(svg ? "inline.svg" : "inline", decodeDataUri(uri));
+            std::string uri = src, look = uri.substr(lookAt(uri));
+            uri.resize(uri.size() - look.size());
+            bool svg    = uri.rfind("data:image/svg", 0) == 0;
+            images[src] = decodeImage(svg ? "inline.svg" : "inline", decodeDataUri(uri), look);
             return;
         }
         using steady     = std::chrono::steady_clock;
@@ -1302,7 +1369,7 @@ class NvgContainer : public document_container
         auto start       = steady::now();
         std::string path = resolve(src);
         auto found       = steady::now();
-        Image& img       = images[src] = path.empty() ? Image() : decodeImage(path, readFile(path));
+        Image& img       = images[src] = path.empty() ? Image() : decodeImage(path, readFile(path), std::string(src).substr(lookAt(src)));
         auto done        = steady::now();
         if (path.empty())
             brls::Logger::warning("card image {}: not found ({} ms looking)", src, ms(start, found));
@@ -1336,17 +1403,47 @@ class NvgContainer : public document_container
             fitSvg(it->second, o);
         nvgSave(vg);
         // litehtml clips inline images to the text line's height; a formula
-        // taller than the line (rendered maths, by absolute path) must not be.
-        if (url.empty() || url[0] != '/')
+        // taller than the line, or an inline SVG, must not be.
+        if (url.empty() || (url[0] != '/' && url.rfind("data:image/svg", 0) != 0))
             nvgIntersectScissor(vg, c.x, c.y, c.width, c.height);
-        NVGpaint paint = nvgImagePattern(vg, o.x, o.y, o.width, o.height, 0, it->second.current(), 1.0f);
-        nvgBeginPath(vg);
         if (layer.repeat == background_repeat_no_repeat)
+        {
+            nvgBeginPath(vg);
             roundedRect(vg, o, layer.border_radius);
+            nvgFillPaint(vg, nvgImagePattern(vg, o.x, o.y, o.width, o.height, 0, it->second.current(), 1.0f));
+            nvgFill(vg);
+        }
         else
-            roundedRect(vg, layer.border_box, layer.border_radius);
-        nvgFillPaint(vg, paint);
-        nvgFill(vg);
+        {
+            // A background picture, again and again: the copies on screen, each
+            // cut at whole pixels of it, so that no line shows between two.
+            float xf[6];
+            nvgCurrentTransform(vg, xf);
+            bool straight = xf[1] == 0 && xf[2] == 0 && xf[0] > 0 && xf[3] > 0;
+            auto snapped  = [&](float at, int axis) {
+                float s = xf[axis * 3], move = xf[4 + axis];
+                return straight ? (std::round(at * s + move) - move) / s : at;
+            };
+            // (inside a transform what is on screen is not known: all of them)
+            float top = c.y, bottom = c.y + c.height;
+            if (transforms == 0)
+                top = std::max(top, visible.y.value()), bottom = std::min(bottom, (visible.y + visible.height).value());
+            bool acrossX = layer.repeat != background_repeat_repeat_y, acrossY = layer.repeat != background_repeat_repeat_x;
+            for (const Tile& across : tiles(o.x, o.width, c.x, c.x + c.width, acrossX))
+                for (const Tile& down : tiles(o.y, o.height, top, bottom, acrossY))
+                {
+                    float x0 = snapped(across.from, 0), x1 = snapped(across.to, 0);
+                    float y0 = snapped(down.from, 1), y1 = snapped(down.to, 1);
+                    nvgSave(vg);
+                    nvgIntersectScissor(vg, x0, y0, x1 - x0, y1 - y0);
+                    nvgBeginPath(vg);
+                    roundedRect(vg, layer.border_box, layer.border_radius);
+                    nvgFillPaint(vg, nvgImagePattern(vg, across.from, down.from, across.to - across.from, down.to - down.from, 0,
+                                                     it->second.current(), 1.0f));
+                    nvgFill(vg);
+                    nvgRestore(vg);
+                }
+        }
         nvgRestore(vg);
         if (isOccludedImage(url))
             drawOcclusions(o);
@@ -1557,13 +1654,12 @@ class NvgContainer : public document_container
 
     void transform_text(std::string& text, text_transform tt) override
     {
-        // ASCII only; good enough for the occasional uppercase heading.
         if (tt == text_transform_uppercase)
-            std::transform(text.begin(), text.end(), text.begin(), ::toupper);
+            text = withCase(text, TextCase::Upper);
         else if (tt == text_transform_lowercase)
-            std::transform(text.begin(), text.end(), text.begin(), ::tolower);
-        else if (tt == text_transform_capitalize && !text.empty())
-            text[0] = (char)std::toupper((unsigned char)text[0]);
+            text = withCase(text, TextCase::Lower);
+        else if (tt == text_transform_capitalize)
+            text = withCase(text, TextCase::Capitalize);
     }
 
     void import_css(std::string&, const std::string&, std::string&) override { }
@@ -1625,6 +1721,7 @@ class NvgContainer : public document_container
     void begin_transform(uint_ptr, const element::ptr& el, const position& box) override
     {
         nvgSave(vg);
+        transforms++;
         float fontSize = el->css().get_font_size();
         float ox = box.x + box.width / 2, oy = box.y + box.height / 2;
         int axis = 0;
@@ -1695,7 +1792,11 @@ class NvgContainer : public document_container
         nvgTranslate(vg, -ox, -oy);
     }
 
-    void end_transform(uint_ptr, const element::ptr&) override { nvgRestore(vg); }
+    void end_transform(uint_ptr, const element::ptr&) override
+    {
+        nvgRestore(vg);
+        transforms--;
+    }
 
     void get_viewport(position& viewport) const override
     {
@@ -1781,7 +1882,8 @@ CardView::CardView()
         [this](brls::PanGestureStatus status, brls::Sound*) {
             if (whiteboard)
             {
-                if (!strokeOpen)
+                // (none: a new card cleared the drawing under the finger)
+                if (!strokeOpen || strokes.empty())
                     strokes.push_back({ { status.startPosition.x - this->getX(),
                                           status.startPosition.y - this->getY() } });
                 strokes.back().push_back({ status.position.x - this->getX(), status.position.y - this->getY() });
@@ -2310,6 +2412,7 @@ void CardView::draw(NVGcontext* vg, float x, float y, float width, float height,
     nvgTranslate(vg, x, y - scroll);
     nvgScale(vg, scale(), scale());
     position clip(0, scroll / scale(), width / scale(), height / scale());
+    container->visible = clip;
     document->draw(0, 0, 0, &clip);
     drawFocus(vg);
     nvgRestore(vg);

@@ -222,6 +222,7 @@ dependencies = [
  "serde_json",
  "sha1 0.10.7",
  "sha2 0.10.9",
+ "svgtypes",
  "tempfile",
  "tokio",
  "tracing",
@@ -2546,7 +2547,6 @@ dependencies = [
 [[package]]
 name = "mitex"
 version = "0.2.7"
-source = "git+https://github.com/mitex-rs/mitex?tag=0.2.7#51f7210e026ab05d037125247e92d4d023d8a80d"
 dependencies = [
  "mitex-parser",
  "mitex-spec-gen",

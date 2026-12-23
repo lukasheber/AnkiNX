@@ -17,6 +17,7 @@ import { domVersion } from "./layout.js";
 import { mutateNextCardStates } from "./scheduling.js";
 import { extraCss, nodeBySerial, serialOf, serializeBody } from "./serialize.js";
 import { nextTimer, runTimers } from "./timers.js";
+import { played } from "./window.js";
 
 // ------------------------------------------------- ts/reviewer/index.ts --
 
@@ -350,6 +351,6 @@ function key(type, keyName, code, keyCode) {
 }
 
 Object.defineProperty(globalThis, "__ankinx", {
-    value: { show, place, html: serializeBody, bodyClass, extraCss, tap, typed, key, nextTimer, runTimers },
+    value: { show, place, html: serializeBody, bodyClass, extraCss, tap, typed, key, played, nextTimer, runTimers },
     enumerable: false,
 });

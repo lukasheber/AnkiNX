@@ -510,17 +510,36 @@ define("speechSynthesis", {
 
 // ----------------------------------------------------------- audio, video --
 
-// play() hands the file to the reviewer, which plays card audio.
+// play() hands the file to the reviewer, which plays card audio, one sound at
+// a time, and says when it has ended or something else took its place
+// (played). A loop plays once.
+export let played = () => {};
 const MP = linkedom.HTMLMediaElement ? linkedom.HTMLMediaElement.prototype : null;
 if (MP) {
-    const playing = new WeakMap();
+    const playing = new WeakMap(); // element -> its play's number
+    const byPlay = new Map(); // and back, while it plays
+    const ended = new WeakSet();
+    let lastPlay = 0;
+    const halt = el => {
+        byPlay.delete(playing.get(el));
+        playing.delete(el);
+    };
+    played = (play, atEnd) => {
+        const el = byPlay.get(play);
+        if (!el) return; // paused, or played again, since
+        halt(el);
+        fire(el, "pause");
+        if (!atEnd) return;
+        ended.add(el);
+        fire(el, "ended");
+    };
     const fire = (el, type) => timers.queueTask(() => dispatchEvent(el, new Event(type)));
     const source = el => el.getAttribute("src") ?? (el.querySelector("source[src]") || { getAttribute: () => null }).getAttribute("src");
     Object.defineProperties(MP, {
         src: { get() { const v = this.getAttribute("src"); return v === null ? "" : new URL(v, PAGE_URL).href; }, set(v) { this.setAttribute("src", String(v)); }, configurable: true },
         currentSrc: { get() { const v = source(this); return v === null ? "" : new URL(v, PAGE_URL).href; }, configurable: true },
-        paused: { get() { return !playing.get(this); }, configurable: true },
-        ended: { get() { return false; }, configurable: true },
+        paused: { get() { return !playing.has(this); }, configurable: true },
+        ended: { get() { return ended.has(this); }, configurable: true },
         readyState: { get() { return 4; }, configurable: true },
         networkState: { get() { return 1; }, configurable: true },
         duration: { get() { return NaN; }, configurable: true },
@@ -538,15 +557,18 @@ if (MP) {
             fire(this, "error");
             return Promise.reject(new DOMException("The element has no supported sources.", "NotSupportedError"));
         }
-        playing.set(this, true);
-        native.command("play:" + path);
+        halt(this);
+        ended.delete(this);
+        playing.set(this, ++lastPlay);
+        byPlay.set(lastPlay, this);
+        native.command(`play:${lastPlay}:${path}`);
         fire(this, "play");
         fire(this, "playing");
         return Promise.resolve();
     };
     MP.pause = function () {
-        if (!playing.get(this)) return;
-        playing.set(this, false);
+        if (!playing.has(this)) return;
+        halt(this);
         native.command("stop");
         fire(this, "pause");
     };

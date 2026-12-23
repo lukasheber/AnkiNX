@@ -11,9 +11,12 @@ namespace card_document
 // Night mode follows the Switch's dark theme.
 bool nightMode();
 
-// Night-mode styles, after the note type's CSS (`.card.nightMode` beats `.card`).
+// Night-mode styles, for a body of class nightMode. They go before the note
+// type's CSS, as in Anki: `body.nightMode` beats its `.card`, and anything it
+// says for night mode itself (`.card.nightMode`) beats these.
 extern const char* NIGHT_CSS;
 
-std::string build(const std::string& body, const std::string& css, const std::string& bodyClass);
+std::string build(const std::string& body, const std::string& css, const std::string& bodyClass,
+                  bool night = nightMode());
 
 } // namespace card_document

@@ -606,6 +606,14 @@ bool CardScript::key(const std::string& key, const std::string& code, int keyCod
     return handled;
 }
 
+void CardScript::played(int play, bool atEnd)
+{
+    Native& s = *native;
+    begin(s);
+    callEntry(s, "played", { JS_NewInt32(s.ctx, play), JS_NewBool(s.ctx, atEnd) });
+    settle();
+}
+
 void CardScript::eval(const std::string& code)
 {
     Native& s = *native;
