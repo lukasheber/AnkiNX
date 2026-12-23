@@ -8,46 +8,46 @@ features are still arriving). The version lives in `VERSION`: the `.nro`
 How to release: update `VERSION` and the crate version, add a section here,
 build, then commit and tag (`git tag v0.2.0`).
 
-## Unreleased
+## 0.12.12 (2026-12-22)
 
-### Settings
+Deck options, redone for the controller: everything in sections, help on X,
+and no typing for numbers and steps.
 
-- **Numbers without the keyboard.** Numbers in the deck options and custom
-  study open a small window: left and right change the value, up and down
-  change it faster, and it stays within the allowed range. **Y** types it on
-  a number pad.
-- **Deck options in sections.** The options are grouped in sections on the
-  left, as in Settings, so there is no long list to scroll through. The
-  title shows the deck, and its preset is always visible.
-- **Help for each option.** **X** on a deck option explains it, in Anki's
-  own words, and in your language where Anki has a translation.
-- **Learning steps without the keyboard.** Choose a step with left and
-  right, change it with up and down, and add or remove steps with **+** and
-  **X**.
-- **The week at a glance.** Easy Days shows the seven days side by side.
-- **Daily limits for one deck or for today.** New cards and maximum reviews
-  can be set for the preset, for this deck, or for today only, as in Anki.
-  "New cards ignore review limit" and "Limits start from top" are here too.
-- **Which decks a change affects.** Most deck options belong to a preset that
-  several decks can share. The top of the screen now says how many decks a
-  change affects, options for the whole collection say "All decks", and the
-  first change of a shared preset asks whether it is for all its decks or only
+### Deck options
+
+- **Sections.** The options are grouped on the left, as in Settings, so there
+  is no long list to scroll through. The scheduler comes first, with the
+  settings that depend on it right below.
+- **Help on X.** Press **X** on an option to read what it does, in Anki's own
+  words, and in your language where Anki has a translation.
+- **Numbers without the keyboard.** Left and right change a number, up and
+  down change it faster, and it stays within the allowed range. **Y** types
+  it. Custom study has this too.
+- **Learning steps without the keyboard.** Choose a step with left and right,
+  change it with up and down, and add or remove steps with **+** and **X**.
+- **Daily limits for one deck or for today.** Set new cards and maximum
+  reviews for the preset, for this deck, or for today only, as in Anki. "New
+  cards ignore review limit" and "Limits start from top" are here too.
+- **Which decks a change affects.** Several decks can share a preset. The top
+  of the screen now says how many decks a change affects. The first time you
+  change a shared preset, AnkiNX asks whether to change all its decks or only
   this one, which then gets its own copy.
-- **Options that depend on others.** The scheduler comes first, with the
-  settings that change with it right below. New cards and lapses share a
-  Learning section, which says which options the scheduler doesn't use.
+- **Easy Days at a glance.** The seven days are side by side.
+
+### Easier to read
+
 - **Clearer names.** "Don't play audio automatically" is now "Play audio
-  automatically" (it works as before), and card scripts are called
+  automatically" (your choice is kept), and card scripts are called
   "Interactive cards".
-- **Profiles closer together.** Each profile's account is next to its name,
-  not at the other side of the screen.
-- **Readable "Off".** Values that are off are easier to see in the dark
-  theme.
+- **Profiles.** Each profile's account is next to its name.
+- **Values that are off** are easier to see in the dark theme.
+
+### Fixes
+
 - **Old "Today only" limits stay off.** Changing a deck option could bring
   back a limit set for an earlier day, for example in Anki desktop.
-- **One press, one row.** In the deck options, Settings, profiles and the
-  browser, a single press could skip a row partly hidden at the edge of the
-  screen. It no longer does.
+- **One press, one row.** In long lists, a single press could skip a row
+  partly hidden at the edge of the screen.
 
 ## 0.12.11 (2026-12-21)
 
