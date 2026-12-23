@@ -1,0 +1,35 @@
+The first A after a touch works where there is no highlight to show
+
+After a touch the first press of A only brought the highlight back, so that
+one can see what the next press opens. A view without one (the card being
+studied) shows nothing, and the press was lost: scrolling a card with a finger
+and pressing A did nothing.
+
+--- a/library/include/borealis/core/view.hpp
++++ b/library/include/borealis/core/view.hpp
+@@ -908,6 +908,11 @@
+         this->hideHighlight = hide;
+     }
+ 
++    inline bool isHighlightHidden() const
++    {
++        return this->hideHighlight;
++    }
++
+     inline void setHideClickAnimation(bool hide)
+     {
+         this->hideClickAnimation = hide;
+--- a/library/lib/core/application.cpp
++++ b/library/lib/core/application.cpp
+@@ -696,8 +696,9 @@
+ 
+ bool Application::handleAction(const ActionType type, const int button, const bool repeating)
+ {
+-    // Dismiss if input type was changed
+-    if (type == ACTION_GAMEPAD && button == BUTTON_A && setInputType(InputType::GAMEPAD))
++    // Dismiss if input type was changed: the press only shows the highlight,
++    // unless the focused view has none
++    if (type == ACTION_GAMEPAD && button == BUTTON_A && setInputType(InputType::GAMEPAD) && !(Application::currentFocus && Application::currentFocus->isHighlightHidden()))
+         return false;
+ 
+     if (Application::activitiesStack.empty())

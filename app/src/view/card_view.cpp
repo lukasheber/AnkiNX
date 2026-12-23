@@ -1790,7 +1790,7 @@ CardView::CardView()
                 return;
             }
             if (status.state == brls::GestureState::STAY || status.state == brls::GestureState::END)
-                this->scrollBy(-status.delta.y);
+                this->scrollBy(status.delta.y); // (from the finger's new place to its last: up is on down the card)
             if (status.state != brls::GestureState::END || !onSwipe)
                 return;
             float dx = status.position.x - status.startPosition.x;
