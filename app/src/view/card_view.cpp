@@ -1882,11 +1882,13 @@ CardView::CardView()
         [this](brls::PanGestureStatus status, brls::Sound*) {
             if (whiteboard)
             {
-                // (none: a new card cleared the drawing under the finger)
-                if (!strokeOpen || strokes.empty())
+                brls::Point at(status.position.x - this->getX(), status.position.y - this->getY());
+                if (!strokeOpen || status.state == brls::GestureState::START)
                     strokes.push_back({ { status.startPosition.x - this->getX(),
                                           status.startPosition.y - this->getY() } });
-                strokes.back().push_back({ status.position.x - this->getX(), status.position.y - this->getY() });
+                else if (strokes.empty()) // a new card cleared the drawing under the finger: on from here
+                    strokes.push_back({ at });
+                strokes.back().push_back(at);
                 strokeOpen = status.state != brls::GestureState::END && status.state != brls::GestureState::FAILED &&
                              status.state != brls::GestureState::INTERRUPTED;
                 return;
