@@ -12,12 +12,16 @@ cd "$ANKISWITCH_WORK/app"
 cmake -B build_switch -DPLATFORM_SWITCH=ON -DCMAKE_BUILD_TYPE="${BUILD_TYPE:-Release}"
 make -C build_switch -j"${JOBS:-3}" AnkiNX.nro
 
-# Code that reads the thread register itself closes the app on the console the
-# first time it runs: the register is zero there (see -mtp=soft in CMakeLists.txt).
+# Wrongly compiled thread-local variables close the app on the console the first
+# time they are used (see the TLS flags in CMakeLists.txt): code that reads the
+# thread register itself, which is zero there, or that adds the thread's address
+# to itself instead of the variable's offset (x0, x0).
 direct_tls="$("$DEVKITPRO/devkitA64/bin/aarch64-none-elf-objdump" -d -C build_switch/AnkiNX.elf |
-    awk '/^[0-9a-f]+ </ { f = $0 } /tpidr_el0/ && !seen[f]++ { print f }')"
+    awk '/^[0-9a-f]+ </ { f = $0 }
+        (/tpidr_el0/ || (tp && /x0, x0(\]|$)/)) && !seen[f]++ { print f }
+        { tp = /<__aarch64_read_tp>/ }')"
 if [[ -n "$direct_tls" ]]; then
-    echo "error: compiled without -mtp=soft, would crash on the Switch:" >&2
+    echo "error: thread-local variables compiled wrongly, would crash on the Switch:" >&2
     echo "$direct_tls" >&2
     exit 1
 fi
