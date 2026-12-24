@@ -8,10 +8,20 @@ features are still arriving). The version lives in `VERSION`: the `.nro`
 How to release: update `VERSION` and the crate version, add a section here,
 build, then commit and tag (`git tag v0.2.0`).
 
-## Unreleased
+## 0.13.12-fsrs7 (2026-12-24, experimental)
 
 A round of fixes for problems found by testing AnkiNX harder: broken cards,
-interrupted saves and syncing between two devices.
+interrupted saves and syncing between two devices. RWKV also starts as soon as
+a deck uses it.
+
+### RWKV
+
+- **RWKV starts as soon as a deck uses it.** After choosing an RWKV scheduler
+  in Deck options, or syncing a preset that uses one, FSRS kept scheduling the
+  deck until AnkiNX was opened again. The same happened when RWKV-Curve was
+  added to a deck that used only RWKV-Instant.
+- The notice that RWKV can't run on this console no longer comes back after
+  every sync.
 
 ### Studying
 
@@ -163,15 +173,6 @@ them now look the same in both.
 - Drawings made by a card's own code (canvas): full circles drawn the other way
   round were missing, pictures made much smaller came out in the wrong size,
   and colour gradients on text were shifted.
-
-### RWKV
-
-- **RWKV starts as soon as a deck uses it.** After choosing an RWKV scheduler
-  in Deck options, or syncing a preset that uses one, FSRS kept scheduling the
-  deck until AnkiNX was opened again. The same happened when RWKV-Curve was
-  added to a deck that used only RWKV-Instant.
-- The notice that RWKV can't run on this console no longer comes back after
-  every sync.
 
 ## 0.13.11-fsrs7 (2026-12-22, experimental)
 

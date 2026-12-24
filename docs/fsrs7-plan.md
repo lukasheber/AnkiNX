@@ -174,6 +174,12 @@ changes below stay: the old models never read show times.
   (a flag `rwkv/bulk.rs` checks between pieces of work) and joins its
   thread. A worker left running crashed once the app's code was gone.
 
+0.13.12-fsrs7 (the same fork commit):
+
+- RWKV starts when a preset begins to use it (deck options saved, or a sync),
+  not only when the collection opens, and loads the Curve model when
+  RWKV-Curve joins presets that used only RWKV-Instant.
+
 In the core (`switch/anki_switch_core/src/rwkv.rs`): after a collection
 opens (and after a full sync), if presets use RWKV (set on the desktop:
 AnkiNX never turns it on), RWKV starts with the bundled models after checking
