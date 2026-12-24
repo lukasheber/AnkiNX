@@ -243,8 +243,27 @@ static void tiling()
     check(tiles(0, 3, 0, 1e9f, true).size() <= 400 && tiles(0, 0, 0, 10, true).empty(), "never too many");
 }
 
+// A hint field without scripts: the link goes, the text shows, and only its.
+static void hints()
+{
+    auto field = [](const std::string& id) {
+        return "<a class=hint href=\"anki-hint:" + id + "\"\nonclick=\"return false;\">Show</a>\n<div id=\"" + id +
+               "\" class=hint style=\"display: none\">text</div>";
+    };
+    std::string body = field("hint1") + field("hint2");
+    card_document::revealHint(body, "hint1");
+    check(body.find("href=\"anki-hint:hint1\" style=\"display: none\"") != std::string::npos &&
+              body.find("<div id=\"hint1\" class=hint>") != std::string::npos,
+          "a hint: its link goes and its text shows");
+    check(body.find(field("hint2")) != std::string::npos, "another one stays as it is");
+    std::string before = body;
+    card_document::revealHint(body, "hint3");
+    check(body == before, "a hint that isn't there changes nothing");
+}
+
 int main()
 {
+    hints();
     nightMode();
     textColours();
     lists();

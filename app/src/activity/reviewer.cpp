@@ -9,13 +9,12 @@
 #include "util/rumble.hpp"
 #include "util/settings.hpp"
 #include "util/update.hpp"
+#include "view/card_page.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <ctime>
-#include <fstream>
-#include <iterator>
 #include <memory>
 
 #include <sys/stat.h>
@@ -450,19 +449,11 @@ void ReviewerActivity::revealHint(const std::string& id)
     if (script)
     {
         // The card's DOM is the source of truth while scripts run.
-        script->eval("(function(){var l=document.querySelector('a[href=\"anki-hint:" + id +
-                     "\"]');if(l)l.style.display='none';var d=document.getElementById('" + id +
-                     "');if(d)d.style.display='block';})()");
+        script->eval(card_document::revealHintCode(id));
         afterScript();
         return;
     }
-    auto replace = [this](const std::string& from, const std::string& to) {
-        size_t at = shownBody.find(from);
-        if (at != std::string::npos)
-            shownBody.replace(at, from.size(), to);
-    };
-    replace("href=\"anki-hint:" + id + "\"", "href=\"anki-hint:" + id + "\" style=\"display: none\"");
-    replace("id=\"" + id + "\" class=hint style=\"display: none\"", "id=\"" + id + "\" class=hint");
+    card_document::revealHint(shownBody, id);
     cardView->setHtml(documentFor(shownBody), true);
 }
 
@@ -712,11 +703,14 @@ void ReviewerActivity::cardAction(const std::string& action, anki::json args, co
 // Anki's card info, laid out by a card view (HTML tables). B closes it.
 void ReviewerActivity::showCardInfo(int64_t cardId)
 {
-    brls::async([cardId, token = alive] {
+    brls::async([this, cardId, token = alive] {
         try
         {
             anki::json info = anki::call("card_info", { { "card_id", cardId } });
-            onUi(token, [info] {
+            onUi(token, [this, info] {
+                // (nor over another screen opened, or this one left, meanwhile)
+                if (!app::onTop(this))
+                    return;
                 bool night       = nightMode();
                 std::string html = std::string("<html><head><style>") + CARD_INFO_CSS + "</style>";
                 if (night)
@@ -756,7 +750,8 @@ void ReviewerActivity::pressReplay(brls::ControllerButton button)
             replay();
         else if (ms.count() >= 400)
         {
-            if (menuAvailable())
+            // (not over another screen: opened, or this one left, meanwhile)
+            if (menuAvailable() && app::onTop(this))
                 openCardMenu();
         }
         else if (auto again = weak.lock())
@@ -793,10 +788,6 @@ void ReviewerActivity::prepareScript()
 
 std::unique_ptr<CardScript> ReviewerActivity::makeScript()
 {
-    static const std::string runtime = [] {
-        std::ifstream in(BRLS_ASSET("script/runtime.js"), std::ios::binary);
-        return std::string(std::istreambuf_iterator<char>(in), {});
-    }();
     CardScript::Host host;
     // The page's layout questions are answered by laying it out as it is drawn.
     host.layout = [this](const std::string& body, const std::string& page, const std::string& css, bool variables) {
@@ -816,7 +807,7 @@ std::unique_ptr<CardScript> ReviewerActivity::makeScript()
             mutatedStates = states;
     };
     auto start = std::chrono::steady_clock::now();
-    auto page  = std::make_unique<CardScript>(runtime, mediaDir, std::move(host));
+    auto page  = std::make_unique<CardScript>(CardPage::runtime(), mediaDir, std::move(host));
     auto ms    = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
     CardScript::log(0, "card page ready in " + std::to_string(ms) + " ms");
     return page;
@@ -1359,12 +1350,12 @@ void ReviewerActivity::scheduleAdvance()
 // for would change behind them. Back on the card, its time starts again.
 void ReviewerActivity::advanceOnTop(int generation)
 {
-    if (brls::Application::getActivitiesStack().back() == this)
+    if (app::onTop(this))
         return advance();
     brls::delay(300, [this, token = alive, generation] {
         if (!*token || generation != advanceGeneration)
             return;
-        if (brls::Application::getActivitiesStack().back() == this)
+        if (app::onTop(this))
             scheduleAdvance();
         else
             advanceOnTop(generation);
@@ -1429,6 +1420,8 @@ void ReviewerActivity::showError(const std::string& message)
     state = State::Failed;
     showAnswerBox->setVisibility(brls::Visibility::GONE);
     easeButtons->setVisibility(brls::Visibility::GONE);
+    if (leaving) // (B a moment ago: its Back would leave the screen under this one)
+        return;
     auto* dialog = new brls::Dialog("ankinx/review/error"_i18n + "\n\n" + message);
     dialog->addButton("hints/back"_i18n, [] { brls::Application::popActivity(); });
     dialog->setCancelable(false);

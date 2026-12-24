@@ -56,6 +56,25 @@ const anki::json& in(const std::string& key)
     return mine != all->end() && mine->is_object() ? *mine : none;
 }
 
+// The value of `key`, or `fallback` when there is none or it isn't of that kind
+// (a file changed by hand, or by another version): read with json::value, it
+// would close the app as it opens, each time.
+template <class T> T read(const std::string& key, T fallback)
+{
+    const anki::json& from = in(key);
+    auto found             = from.find(key);
+    if (found == from.end())
+        return fallback;
+    try
+    {
+        return found->get<T>();
+    }
+    catch (const anki::json::exception&)
+    {
+        return fallback;
+    }
+}
+
 // Where `key` is written.
 anki::json& slot(const std::string& key)
 {
@@ -94,7 +113,7 @@ void forgetProfile(const std::string& id)
     save();
 }
 
-bool autoSync() { return values().value("auto_sync", true); }
+bool autoSync() { return read("auto_sync", true); }
 
 void setAutoSync(bool enabled)
 {
@@ -102,9 +121,9 @@ void setAutoSync(bool enabled)
     save();
 }
 
-bool cardScripts() { return values().value("card_scripts", true); }
+bool cardScripts() { return read("card_scripts", true); }
 
-float tvCardScale() { return values().value("tv_card_scale", 1.25f); }
+float tvCardScale() { return read("tv_card_scale", 1.25f); }
 
 void setCardScripts(bool enabled)
 {
@@ -114,7 +133,7 @@ void setCardScripts(bool enabled)
 
 std::string theme()
 {
-    std::string value = values().value("theme", "system");
+    std::string value = read("theme", std::string("system"));
     return value == "light" || value == "dark" ? value : "system";
 }
 
@@ -153,8 +172,7 @@ void applyTheme()
 
 std::string forest()
 {
-    anki::json value = values().value("forest", anki::json());
-    return value.is_string() ? value.get<std::string>() : "";
+    return read("forest", std::string());
 }
 
 void setForest(const std::string& scenery)
@@ -216,24 +234,21 @@ void setKanaCardType(int64_t notetype, int ord, bool on)
 
 std::string forestStart()
 {
-    anki::json value = in("forest_start").value("forest_start", anki::json());
-    return value.is_string() ? value.get<std::string>() : "";
+    return read("forest_start", std::string());
 }
 
-bool forestKeepEarlier() { return in("forest_keep_earlier").value("forest_keep_earlier", false); }
+bool forestKeepEarlier() { return read("forest_keep_earlier", false); }
 
-bool forestKeepSuspended() { return in("forest_keep_suspended").value("forest_keep_suspended", true); }
+bool forestKeepSuspended() { return read("forest_keep_suspended", true); }
 
 std::string forestCity()
 {
-    anki::json value = values().value("forest_city", anki::json());
-    return value.is_string() ? value.get<std::string>() : "";
+    return read("forest_city", std::string());
 }
 
 std::string forestNature()
 {
-    anki::json value = values().value("forest_nature", anki::json());
-    std::string level = value.is_string() ? value.get<std::string>() : "";
+    std::string level = read("forest_nature", std::string());
     return level == "wild" || level == "merciless" ? level : "peaceful";
 }
 

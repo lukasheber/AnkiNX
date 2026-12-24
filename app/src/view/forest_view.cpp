@@ -288,6 +288,16 @@ void ForestView::draw(NVGcontext* vg, float x, float y, float width, float heigh
             worker->fresh = false;
         }
     }
+    // Behind the deck list, until the scene is there and under it as it fades
+    // in: its look's background. (It is always dark over the forest: in the
+    // light theme its white words were on the light background.)
+    if (dim && (!image || fadeIn))
+    {
+        nvgBeginPath(vg);
+        nvgRect(vg, x, y, width, height);
+        nvgFillColor(vg, ctx->theme["brls/background"]);
+        nvgFill(vg);
+    }
     if (!image)
         return;
     // Scaled to cover the view, centred.

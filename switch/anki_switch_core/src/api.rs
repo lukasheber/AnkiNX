@@ -1832,22 +1832,29 @@ impl State {
             .map_err(err)?
             .ok_or_else(|| ApiError::new("no_card", "the card no longer exists"))?;
         let render = col.render_existing_card(cid, false, false).map_err(err)?;
+        let (question, _) = extract_av_tags(render.question().into_owned(), true, &tr);
         let (answer, a_av) = extract_av_tags(render.answer().into_owned(), false, &tr);
+        let (question, typing) = prepare_type_answer(col, &card, &question, &tr).map_err(err)?;
+        let question = native_hints(&play_links(&question, "q")).replace(TYPED_MARKER, "");
         let mut answer = native_hints(&play_links(&answer, "a"));
         // Image Occlusion: the shapes, as next_card's.
+        let mut question = match crate::occlusion::extract(&question) {
+            Some(q) => q.html,
+            None => question,
+        };
         let mut occlusions = Value::Null;
         if let Some(a) = crate::occlusion::extract(&answer) {
             answer = a.html;
             occlusions = json!({ "answer": a.shapes });
         }
-        let typing = prepare_type_answer(col, &card, &answer, &tr).map_err(err)?.1;
         let mut answer = compare_type_answer(col, &answer, typing.as_ref(), "").map_err(err)?;
         let night = args.get("night_mode").and_then(Value::as_bool).unwrap_or(false);
-        if answer.contains("\\(") || answer.contains("\\[") {
+        if [&question, &answer].iter().any(|side| side.contains("\\(") || side.contains("\\[")) {
             let base = &self.root;
             let math = self
                 .math
                 .get_or_insert_with(|| crate::math::MathRenderer::new(base.join(MATH_CACHE)));
+            question = math.render_html(&question);
             answer = math.render_html(&answer);
         }
         let mut body_class = format!("card card{}", card.template_idx() + 1);
@@ -1855,6 +1862,9 @@ impl State {
             body_class.push_str(" nightMode night_mode");
         }
         Ok(json!({
+            // (not drawn: for the answer's scripts, which may need what the
+            // question's left on the page)
+            "question": question,
             "answer": answer,
             "occlusions": occlusions,
             "answer_av": av_json(&a_av),

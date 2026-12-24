@@ -403,7 +403,7 @@ void DeckOptionsActivity::fill(const anki::json& options)
     showSchedulerRows();
     // The sections arrive after the screen did: focus the first (it shows).
     sidebar->getItem(0)->setActive(true);
-    if (brls::Application::getActivitiesStack().back() == this)
+    if (app::onTop(this))
         brls::Application::giveFocus(sidebar);
 }
 

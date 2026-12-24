@@ -103,7 +103,7 @@ void DeckOverviewActivity::onContentAvailable()
     }
     // L: browse this deck's cards (read-only).
     auto openBrowser = [this] {
-        if (!loaded)
+        if (!loaded || working)
             return;
         std::string name;
         for (char c : deckName) // escaped for Anki's search syntax
@@ -122,7 +122,7 @@ void DeckOverviewActivity::onContentAvailable()
     }, true);
     // R: this deck's statistics (R opened this screen from the deck list too).
     auto openStats = [this] {
-        if (loaded)
+        if (loaded && !working)
             brls::Application::pushActivity(new StatsActivity(deckId, deckName));
     };
     statsLabel->setText(brls::Hint::getKeyIcon(brls::BUTTON_RB, true) + "  " + "ankinx/stats/title"_i18n);
@@ -143,7 +143,8 @@ void DeckOverviewActivity::openCustomStudy()
         {
             anki::json defaults = anki::call("custom_study_defaults", { { "deck_id", id } });
             brls::sync([this, token, defaults] {
-                if (!*token)
+                // (nor over another screen opened, or this one left, meanwhile)
+                if (!*token || !app::onTop(this))
                     return;
                 auto t = [](const char* key) { return brls::getStr(std::string("ankinx/custom_study/") + key); };
                 std::vector<std::string> choices = { t("new_limit"), t("review_limit"), t("forgot"),
@@ -256,6 +257,8 @@ void DeckOverviewActivity::runCustomStudy(const std::string& kind, int value, an
                     load();
                     return;
                 }
+                if (!app::onTop(this))
+                    return;
                 brls::Application::pushActivity(
                     new ReviewerActivity(result["deck_id"].get<int64_t>(), result.value("name", "")));
             });
@@ -344,10 +347,10 @@ void DeckOverviewActivity::filteredAction(const std::string& action)
                 working          = false;
                 std::string key  = "ankinx/overview/" + action + (count == 1 ? "_done_one" : "_done_other");
                 brls::Application::notify(brls::getStr(key, std::to_string(count)));
-                if (action == "delete")
-                    brls::Application::popActivity();
-                else
+                if (action != "delete")
                     load();
+                else if (app::onTop(this)) // (else left with B a moment ago)
+                    brls::Application::popActivity();
             });
         }
         catch (const anki::Error& e)
