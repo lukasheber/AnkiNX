@@ -52,6 +52,11 @@ interrupted saves and syncing between two devices.
   in capitals includes accented and Cyrillic letters.
 - **No more crash on the whiteboard.** Going to the next card with a button
   while still drawing closed the app.
+- **Emoji.** Most were boxes, in cards and in deck names. AnkiNX now draws them,
+  in the colour of the text.
+- **Deck names in every script.** Names in Thai, Hindi or Vietnamese were boxes
+  in the menus, Arabic and Hebrew ones too, and Japanese ones had the Chinese
+  forms of their characters.
 - **Pictures that arrive while you study.** A picture still being downloaded
   stayed missing until you left the deck.
 - **More card buttons work.** Buttons written with `onClick` (with a capital
@@ -141,8 +146,12 @@ them now look the same in both.
   card with them (such as Markdown ones) are no longer blank there. Hint fields
   open, and image occlusion cards show their masks.
 - With one Joy-Con, changing a button could leave two answers on the same one.
+- Long values in a row are cut with "..." (and scroll while highlighted) instead
+  of running into the name beside them, as deck names did in the browser.
 - Settings without a value beside them cut long names in the middle of the row
   (seen in Spanish, Portuguese and Japanese).
+- Statistics showed two boxes in the middle of "Studied 12 cards in 3 minutes
+  today", and some of Anki's longer messages broke their lines too early.
 - Card templates with their own play button: a second press plays the sound
   again once it has ended (it took two), and what a template does at the end
   of a sound now happens.

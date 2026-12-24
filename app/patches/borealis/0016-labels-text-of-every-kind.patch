@@ -1,0 +1,188 @@
+Labels: text of every kind
+
+- A label aligned to the right never cut a text too long for it, and a centred
+  one cut it late: the positions it looked at are the aligned ones, negative up
+  to the last character. They are now measured from the left edge. Such a label
+  also scrolls while its row has the focus, as the others do.
+- Tabs and line breaks in a line are drawn as a space, and characters that show
+  nothing (joiners, an emoji's variation and skin colour, soft hyphens) as
+  nothing: fonts have a box for them.
+- On the console, menus in other languages than Chinese start from the standard
+  font: Japanese names had the Chinese forms of their characters.
+- DetailCell: a value takes up to two thirds of its row instead of 300 points, and the
+  title gives way to it instead of running into it.
+- Label::textFilter: what to draw for a text (right-to-left scripts).
+
+--- a/library/include/borealis/extern/nanovg/fontstash.h
++++ b/library/include/borealis/extern/nanovg/fontstash.h
+@@ -1460,6 +1460,16 @@
+ 	}
+ }
+ 
++// Characters that show nothing of their own, which a font would draw as a box:
++// joiners, marks of direction, soft hyphens, an emoji's variation (U+FE0F),
++// skin colour, key (U+20E3) and tags.
++static int fons__invisible(unsigned int c)
++{
++	return c == 0xAD || c == 0x34F || c == 0x61C || (c >= 0x200B && c <= 0x200F) || (c >= 0x202A && c <= 0x202E)
++		|| (c >= 0x2060 && c <= 0x206F) || c == 0x20E3 || (c >= 0xFE00 && c <= 0xFE0F) || c == 0xFEFF
++		|| (c >= 0x1F3FB && c <= 0x1F3FF) || (c >= 0xE0000 && c <= 0xE01EF);
++}
++
+ static FONSglyph* fons__getGlyph(FONScontext* stash, FONSfont* font, unsigned int codepoint,
+ 								 short isize, short iblur, short idilate, int bitmapOption)
+ {
+@@ -1474,6 +1484,9 @@
+ 	FONSfont* renderFont = font;
+ 
+ 	if (isize < 2) return NULL;
++	// Tabs, line breaks and other controls: the width of a space
++	if (codepoint < 0x20 || (codepoint >= 0x7F && codepoint < 0xA0) || codepoint == 0x2028 || codepoint == 0x2029)
++		codepoint = ' ';
+ 	if (iblur > 20) iblur = 20;
+ 	if (idilate > 20) idilate = 20;
+ 	const int antiAliasBonus = 2;
+@@ -1760,7 +1773,7 @@
+ 	y += fons__getVertAlign(stash, font, state->align, isize);
+ 
+ 	for (; str != end; ++str) {
+-		if (fons__decutf8(&utf8state, &codepoint, *(const unsigned char*)str))
++		if (fons__decutf8(&utf8state, &codepoint, *(const unsigned char*)str) || fons__invisible(codepoint))
+ 			continue;
+ 		glyph = fons__getGlyph(stash, font, codepoint, isize, iblur, idilate, FONS_GLYPH_BITMAP_REQUIRED);
+ 		if (glyph != NULL) {
+@@ -1835,15 +1848,17 @@
+ {
+ 	FONSglyph* glyph = NULL;
+ 	const char* str = iter->next;
++	int found = 0;
+ 	iter->str = iter->next;
+ 
+ 	if (str == iter->end)
+ 		return 0;
+ 
+ 	for (; str != iter->end; str++) {
+-		if (fons__decutf8(&iter->utf8state, &iter->codepoint, *(const unsigned char*)str))
++		if (fons__decutf8(&iter->utf8state, &iter->codepoint, *(const unsigned char*)str) || fons__invisible(iter->codepoint))
+ 			continue;
+ 		str++;
++		found = 1;
+ 		// Get glyph and quad
+ 		iter->x = iter->nextx;
+ 		iter->y = iter->nexty;
+@@ -1856,7 +1871,8 @@
+ 	}
+ 	iter->next = str;
+ 
+-	return 1;
++	// (0: nothing but invisible characters were left)
++	return found;
+ }
+ 
+ void fonsDrawDebug(FONScontext* stash, float x, float y)
+@@ -1944,7 +1960,7 @@
+ 		end = str + strlen(str);
+ 
+ 	for (; str != end; ++str) {
+-		if (fons__decutf8(&utf8state, &codepoint, *(const unsigned char*)str))
++		if (fons__decutf8(&utf8state, &codepoint, *(const unsigned char*)str) || fons__invisible(codepoint))
+ 			continue;
+ 		glyph = fons__getGlyph(stash, font, codepoint, isize, iblur, idilate, FONS_GLYPH_BITMAP_OPTIONAL);
+ 		if (glyph != NULL) {
+--- a/library/include/borealis/views/label.hpp
++++ b/library/include/borealis/views/label.hpp
+@@ -20,6 +20,7 @@
+ #include <borealis/core/animation.hpp>
+ #include <borealis/core/timer.hpp>
+ #include <borealis/core/view.hpp>
++#include <functional>
+ #ifdef OPENCC
+ #define Opencc_BUILT_AS_STATIC
+ #include <opencc.h>
+@@ -149,6 +150,12 @@
+      */
+     static std::string STConverter(const std::string& text);
+ 
++    /**
++     * What a label draws for a text, if not the text itself: an app can put
++     * right-to-left scripts in drawing order here. getFullText() gives it back.
++     */
++    static inline std::function<std::string(const std::string&)> textFilter;
++
+     static inline bool OPENCC_ON = true;
+     void setCursor(int cursor);
+ 
+--- a/library/lib/core/application.cpp
++++ b/library/lib/core/application.cpp
+@@ -1317,7 +1317,9 @@
+ int Application::getDefaultFont()
+ {
+ #ifdef __SWITCH__
+-    static int regular = Application::getFont(FONT_CHINESE_SIMPLIFIED);
++    // The Chinese font has the Chinese forms of the characters Japanese shares
++    static int regular = Application::getFont(
++        Application::getLocale().rfind("zh", 0) == 0 ? FONT_CHINESE_SIMPLIFIED : FONT_REGULAR);
+ #else
+     static int regular = Application::getFont(FONT_REGULAR);
+ #endif
+--- a/library/lib/views/cells/cell_detail.cpp
++++ b/library/lib/views/cells/cell_detail.cpp
+@@ -35,13 +35,14 @@
+             width="auto"
+             height="auto"
+             grow="1"
++            shrink="1"
+             fontSize="@style/brls/sidebar/item_font_size"
+             marginRight="@style/brls/listitem/descriptionIndent" />
+ 
+         <brls:Label
+             id="brls/rediocell/detail"
+             horizontalAlign="right"
+-            maxWidth="300"
++            maxWidth="66%"
+             height="auto"
+             shrink="0"
+             fontSize="@style/brls/sidebar/item_font_size"
+--- a/library/lib/views/label.cpp
++++ b/library/lib/views/label.cpp
+@@ -268,7 +268,7 @@
+ 
+ void Label::setAnimated(bool animated)
+ {
+-    if (animated == this->animated || this->isWrapping || this->horizontalAlign != HorizontalAlign::LEFT)
++    if (animated == this->animated || this->isWrapping)
+         return;
+ 
+     this->animated = animated;
+@@ -358,9 +358,9 @@
+     }
+     this->invalidate();
+ #else
+-    this->truncatedText = text;
+-    this->fullText      = text;
+-    this->stringLength  = strLen(text);
++    this->fullText      = Label::textFilter ? Label::textFilter(text) : text;
++    this->truncatedText = this->fullText;
++    this->stringLength  = strLen(this->fullText);
+ 
+     this->invalidate();
+ #endif
+@@ -464,6 +464,8 @@
+         nvgSave(vg);
+         float scissorHeight = fontSize * lineHeight;
+         nvgIntersectScissor(vg, x, y, width, scissorHeight < height ? height : scissorHeight);
++        // (a text that scrolls fills its label: where it is aligned to no longer matters)
++        nvgTextAlign(vg, NVG_ALIGN_LEFT | vertAlign);
+ 
+         float baseX   = x - this->scrollingAnimation;
+         float spacing = style["brls/label/scrolling_animation_spacing"];
+@@ -590,7 +592,8 @@
+         // Cannot do it in the measure function because the margins are not applied yet there
+         auto vg = Application::getNVGContext();
+         nvgFontSize(vg, this->fontSize);
+-        nvgTextAlign(vg, this->getNVGHorizontalAlign() | this->getNVGVerticalAlign());
++        // (positions from the left edge: aligned to the right they are all negative, and nothing was cut)
++        nvgTextAlign(vg, NVG_ALIGN_LEFT | this->getNVGVerticalAlign());
+         nvgFontFaceId(vg, this->font);
+         nvgTextLineHeight(vg, this->lineHeight);
+ 

@@ -281,6 +281,7 @@
     "search": "搜索",
     "search_prompt": "Anki 搜索，例如 deck:Japanese is:due tag:verbs",
     "everything": "所有卡片",
+    "count_one": "{} 张卡片",
     "count": "{} 张卡片",
     "count_some": "{1} 张卡片中的前 {0} 张",
     "suspended": "已暂停",

@@ -281,6 +281,7 @@
     "search": "Search",
     "search_prompt": "Anki search, e.g. deck:Japanese is:due tag:verbs",
     "everything": "All cards",
+    "count_one": "{} card",
     "count": "{} cards",
     "count_some": "First {} of {} cards",
     "suspended": "Suspended",

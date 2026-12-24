@@ -17,6 +17,9 @@ using namespace brls::literals;
 namespace
 {
 
+// The width a row has for its deck, flag and suspension.
+constexpr float DECK_W = 460;
+
 std::string flagName(int flag) { return brls::getStr("ankinx/review/flags/" + std::to_string(flag)); }
 
 // What a row's right side says: deck, then flag and suspension if any.
@@ -134,7 +137,8 @@ void BrowserActivity::fill(const anki::json& result)
     int shown   = (int)result["cards"].size();
     countLabel->setText(shown < total ? brls::getStr("ankinx/browser/count_some", std::to_string(shown),
                                                      std::to_string(total))
-                                      : brls::getStr("ankinx/browser/count", std::to_string(total)));
+                                      : brls::getStr(total == 1 ? "ankinx/browser/count_one" : "ankinx/browser/count",
+                                                     std::to_string(total)));
     // The same cards (back from a preview): update the rows in place. Deleting
     // them would delete the focused one, which borealis still points to.
     const anki::json& cards = result["cards"];
@@ -153,6 +157,9 @@ void BrowserActivity::fill(const anki::json& result)
     for (size_t i = 0; i < cards.size(); i++)
     {
         auto* row = new brls::DetailCell();
+        // (a long text ends in "..." instead of running into the deck)
+        row->title->setShrink(1);
+        row->detail->setMaxWidth(DECK_W);
         row->setText(cards[i].value("text", ""));
         row->setDetailText(rowDetail(cards[i]));
         // The preview starts from the row's current flag and suspension.

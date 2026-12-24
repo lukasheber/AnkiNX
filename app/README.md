@@ -75,5 +75,7 @@ errors as well as failures.
   `filter`, some grid properties) are listed there.
 - **Fonts**: card text uses the Switch Standard font (Latin + Japanese) first,
   then Chinese, Korean and symbol fonts, so Japanese kanji keep Japanese
-  forms; DejaVu and Noto fonts cover the rest, and a deck's own
-  `@font-face` fonts are used.
+  forms; DejaVu and Noto fonts cover the rest (emoji in one colour), and a
+  deck's own `@font-face` fonts are used. Menus use the same fonts, but draw
+  a text's characters one by one: `rtl::drawingOrder` puts Arabic and Hebrew
+  in order for them.

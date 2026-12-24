@@ -46,6 +46,8 @@ use serde::Serialize;
 use serde_json::json;
 use serde_json::Value;
 
+use crate::deck_help::plain;
+
 const COLLECTION_FILE: &str = "collection.anki2";
 const MEDIA_FOLDER: &str = "collection.media";
 const MEDIA_DB: &str = "collection.mdb";
@@ -1320,8 +1322,7 @@ impl State {
             .map_err(err)?
             .is_empty();
         let studied_today = if studied {
-            // On one line (Anki breaks it in two for its deck browser).
-            without_bidi_isolates(&col.studied_today().map_err(err)?).replace('\n', " ")
+            plain(&col.studied_today().map_err(err)?)
         } else {
             String::new()
         };
@@ -1716,8 +1717,8 @@ impl State {
         let g = col
             .graphs(anki_proto::stats::GraphsRequest { search: search.clone(), days: HEATMAP_DAYS as u32 })
             .map_err(err)?;
-        // Without the bidi isolation marks Fluent puts around numbers.
-        let studied_today = without_bidi_isolates(&col.studied_today().map_err(err)?);
+        // On one line, without the bidi isolation marks around its numbers.
+        let studied_today = plain(&col.studied_today().map_err(err)?);
 
         let today = g.today.unwrap_or_default();
         let mut forecast = vec![0u32; 31];
@@ -1908,7 +1909,7 @@ impl State {
             let next_learn = (info.learn_remaining > 0 && info.secs_until_next_learn < 86_400)
                 .then_some(info.secs_until_next_learn);
             // "Studied N cards in X minutes today (Ys/card)", as Anki shows.
-            let studied_today = without_bidi_isolates(&col.studied_today().map_err(err)?);
+            let studied_today = plain(&col.studied_today().map_err(err)?);
             return Ok(json!({
                 "done": true,
                 "counts": counts,
@@ -2578,7 +2579,7 @@ impl State {
             }
         };
         let tr = &self.tr;
-        let text = |s: std::borrow::Cow<str>| without_bidi_isolates(&s);
+        let text = |s: std::borrow::Cow<str>| plain(&s);
         let fit = |fit: Option<crate::optimize::Fit>| {
             fit.map(|f| json!({ "log_loss": format!("{:.4}", f.log_loss), "rmse": format!("{:.2}%", f.rmse_bins * 100.0) }))
         };
@@ -2993,7 +2994,7 @@ fn fsrs_labels(tr: &I18n) -> Value {
         "fsrs_params": s(tr.deck_config_weights()),
         "optimize": s(tr.deck_config_optimize_button()),
         "reschedule": s(tr.deck_config_reschedule_cards_on_change()),
-        "reschedule_warning": s(tr.deck_config_reschedule_cards_warning()),
+        "reschedule_warning": plain(&tr.deck_config_reschedule_cards_warning()),
         "health_check": s(tr.deck_config_slow_suffix(tr.deck_config_health_check())),
     })
 }
@@ -3013,7 +3014,7 @@ fn preset_labels(tr: &I18n) -> Value {
         "remove_preset": s(tr.deck_config_remove_group()),
         "save_to_all_subdecks": s(tr.deck_config_save_to_all_subdecks()),
         "preset_name_prompt": s(tr.deck_config_name_prompt()),
-        "will_require_full_sync": s(tr.deck_config_will_require_full_sync()),
+        "will_require_full_sync": plain(&tr.deck_config_will_require_full_sync()),
         "default_preset_cant_be_removed": s(tr.scheduling_the_default_configuration_cant_be_removed()),
     })
 }
