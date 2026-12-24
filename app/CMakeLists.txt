@@ -29,6 +29,14 @@ if (NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE "Release" CACHE STRING "" FORCE)
 endif ()
 
+# thread_local on the Switch: its thread register (tpidr_el0) is zero in homebrew,
+# and libnx keeps the address elsewhere (__aarch64_read_tp). devkitPro's own
+# flags say so, but borealis' toolchain.cmake replaces them. app/build.sh checks
+# the result.
+if (PLATFORM_SWITCH)
+    add_compile_options(-mtp=soft)
+endif ()
+
 # borealis
 add_subdirectory(${BOREALIS_LIBRARY} borealis)
 
