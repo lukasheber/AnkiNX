@@ -1,0 +1,107 @@
+One frame, one screen: never close an activity twice
+
+An activity that is popped stays on the stack while it fades out. Popped again
+in that time (B pressed in the frame of a tap that closes it, a callback that
+came late), or taken for the one uncovered, its animation was started anew: the
+end of the first one never came, and the inputs stayed blocked for good.
+
+- popActivity looks only at the activities that aren't on their way out.
+- Once a touch or a button has opened or closed an activity, the other buttons
+  and fingers of the same frame do nothing, as those of the next frames.
+- A view deleted by one finger's tap is no longer another finger's.
+
+--- a/library/lib/core/application.cpp
++++ b/library/lib/core/application.cpp
+@@ -311,7 +311,10 @@
+         }
+     }
+ 
+-    for (auto& i : touchState)
++    // (Not on a copy: a view deleted by one finger's tap is taken from the
++    // other fingers in currentTouchState.)
++    currentTouchState = touchState;
++    for (auto& i : currentTouchState)
+     {
+         if (i.phase == TouchPhase::NONE)
+         {
+@@ -333,6 +336,10 @@
+ 
+         if (i.view && i.phase != TouchPhase::NONE)
+         {
++            // Another finger has just opened or closed an activity
++            if (Application::isInputBlocks())
++                i.view->interruptGestures(false);
++
+             Sound sound = i.view->gestureRecognizerRequest(i, MouseState(), i.view);
+             float pitch = 1;
+             if (sound == SOUND_TOUCH)
+@@ -343,7 +350,6 @@
+             Application::getAudioPlayer()->play(sound, pitch);
+         }
+     }
+-    currentTouchState = touchState;
+ 
+     MouseState mouseState = InputManager::computeMouseState(rawMouse, currentMouseState);
+ 
+@@ -395,7 +401,9 @@
+             if (!oldControllerState.buttons[i])
+                 controllerState.repeatingButtonStop[i] = cpuTime + BUTTOM_REPEAT_TRIGGER;
+ 
+-            if (!oldControllerState.buttons[i] || repeating)
++            // (not once a touch or a button of this same frame has opened or
++            // closed an activity: inputs are blocked)
++            if ((!oldControllerState.buttons[i] || repeating) && !Application::isInputBlocks())
+                 Application::onControllerButtonPressed((enum ControllerButton)i, repeating);
+         } else {
+             controllerState.repeatingButtonStop[i] = 0;
+@@ -440,7 +448,7 @@
+             if (!oldWatchedKey.pressed)
+                 watchedKey.repeatingStop = cpuTime + BUTTOM_REPEAT_TRIGGER;
+ 
+-            if (!oldWatchedKey.pressed || repeating)
++            if ((!oldWatchedKey.pressed || repeating) && !Application::isInputBlocks())
+                 onKeyboardPressed(watchedKey.key, repeating);
+         }
+         else
+@@ -905,12 +913,21 @@
+ 
+ bool Application::popActivity(TransitionAnimation animation, std::function<void(void)> cb, bool free)
+ {
+-    if (Application::activitiesStack.size() <= 1) // never pop the first activity
++    // The activity the user is on, and the one under it: not those popped
++    // already, on the stack until their animation ends. (Popped twice, or
++    // shown as the one uncovered, such an activity lost the end of its
++    // animation, and with it the unblocking of the inputs.)
++    std::vector<Activity*> open;
++    for (Activity* activity : Application::activitiesStack)
++        if (!activity->leaving)
++            open.push_back(activity);
++
++    if (open.size() <= 1) // never pop the first activity
+         return false;
+ 
+     Application::blockInputs();
+ 
+-    Activity* last = Application::activitiesStack[Application::activitiesStack.size() - 1];
++    Activity* last = open[open.size() - 1];
+     last->willDisappear(true);
+     last->leaving = true;
+ 
+@@ -918,14 +935,10 @@
+ 
+     bool fade = animation == TransitionAnimation::FADE;
+ 
+-    Activity* toShow = nullptr;
++    Activity* toShow = open[open.size() - 2];
+     // Animate the old activity immediately
+-    if (Application::activitiesStack.size() > 1)
+-    {
+-        toShow = Application::activitiesStack[Application::activitiesStack.size() - 2];
+-        toShow->hide([]() {}, false, 0);
+-        toShow->show([]() {}, false, 0);
+-    }
++    toShow->hide([]() {}, false, 0);
++    toShow->show([]() {}, false, 0);
+ 
+     // Focus
+     if (!Application::focusStack.empty())

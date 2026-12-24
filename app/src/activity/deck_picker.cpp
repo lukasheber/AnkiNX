@@ -434,8 +434,7 @@ void DeckPickerActivity::onContentAvailable()
     wake::event()->subscribe([this] {
         syncAfterWake = true;
         brls::delay(5000, [this] {
-            auto stack = brls::Application::getActivitiesStack();
-            if (!stack.empty() && stack.back() == this)
+            if (app::onTop(this))
                 wakeSync();
         });
     });
@@ -949,7 +948,7 @@ void DeckPickerActivity::reveal()
     // The forest not drawn yet: it fades in when it is.
     if (forestShown && !forestDrawn)
         forest->fadeIn = true;
-    if (decks->getVisibility() == brls::Visibility::VISIBLE && brls::Application::getActivitiesStack().back() == this)
+    if (decks->getVisibility() == brls::Visibility::VISIBLE && app::onTop(this))
         focusList();
 }
 
@@ -1029,12 +1028,12 @@ void DeckPickerActivity::offerRecap(const forest::Recap& recap)
     // (once a run: the answer reaches the backend in the background, and a
     // refresh before then still has the card)
     static int offered = 0;
-    if (offered == recap.year || brls::Application::getActivitiesStack().back() != this)
+    if (offered == recap.year || !app::onTop(this))
         return;
     offered = recap.year;
     forest->query("recap", "{}", [this, recap](const std::string& answer) {
         anki::json w = anki::json::parse(answer, nullptr, false);
-        if (!w.is_object() || brls::Application::getActivitiesStack().back() != this)
+        if (!w.is_object() || !app::onTop(this))
         {
             offered = 0;
             return;

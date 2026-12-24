@@ -5,6 +5,8 @@
 #include "util/card_document.hpp"
 #include "util/keyboard.hpp"
 #include "util/occlusions.hpp"
+#include "util/settings.hpp"
+#include "view/card_page.hpp"
 #include "view/card_view.hpp"
 
 #include <cstdlib>
@@ -94,7 +96,7 @@ void BrowserActivity::onResume()
 bool BrowserActivity::onTop()
 {
     loaded = true;
-    return brls::Application::getActivitiesStack().back() == this;
+    return app::onTop(this);
 }
 
 void BrowserActivity::load()
@@ -193,15 +195,7 @@ brls::View* PreviewActivity::createContentView()
 void PreviewActivity::onContentAvailable()
 {
     app::hideStatus(frame);
-    view->setOnLink([this](const std::string& url) {
-        // "playsound:a:0": the answer side's first sound.
-        if (url.rfind("playsound:", 0) != 0)
-            return;
-        int index = std::atoi(url.c_str() + 12);
-        if (index < 0 || index >= (int)answerAv.size() || answerAv[index].value("kind", "") != "sound")
-            return;
-        audio::play({ mediaDir + "/" + answerAv[index]["file"].get<std::string>() });
-    });
+    view->setOnLink([this](const std::string& url) { followLink(url); });
     frame->registerAction("ankinx/review/flag"_i18n, brls::BUTTON_X, [this](brls::View*) {
         std::vector<std::string> names;
         for (int f = 0; f <= 7; f++)
@@ -230,8 +224,19 @@ void PreviewActivity::onContentAvailable()
                 answerAv = card["answer_av"];
                 view->setMediaDir(dir);
                 view->setOcclusions(occlusionsFor(card, "answer"));
-                view->setHtml(card_document::build(card.value("answer", ""), card.value("css", ""),
-                                                   card.value("body_class", "card")));
+                body      = card.value("answer", "");
+                css       = card.value("css", "");
+                bodyClass = card.value("body_class", "card");
+                // Its scripts, as when studying (off in Settings > Study: none).
+                std::string question = card.value("question", "");
+                if (settings::cardScripts() && CardScript::wanted(question + body))
+                {
+                    page         = std::make_unique<CardPage>(view, css, dir);
+                    page->onLink = [this](const std::string& url) { followLink(url); };
+                    page->show(question, body, bodyClass);
+                }
+                else
+                    view->setHtml(card_document::build(body, css, bodyClass));
             });
         }
         catch (const anki::Error& e)
@@ -243,6 +248,25 @@ void PreviewActivity::onContentAvailable()
             });
         }
     });
+}
+
+void PreviewActivity::followLink(const std::string& url)
+{
+    if (url.rfind("anki-hint:", 0) == 0)
+    {
+        if (page)
+            return page->revealHint(url.substr(10));
+        card_document::revealHint(body, url.substr(10));
+        view->setHtml(card_document::build(body, css, bodyClass), true);
+        return;
+    }
+    // "playsound:a:0": the answer side's first sound.
+    if (url.rfind("playsound:", 0) != 0)
+        return;
+    int index = std::atoi(url.c_str() + 12);
+    if (index < 0 || index >= (int)answerAv.size() || answerAv[index].value("kind", "") != "sound")
+        return;
+    audio::play({ mediaDir + "/" + answerAv[index]["file"].get<std::string>() });
 }
 
 // Y suspends or unsuspends, so its hint says which.

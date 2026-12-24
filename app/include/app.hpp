@@ -20,6 +20,10 @@ void registerQuit(brls::View* contentView, bool hidden = false);
 // clock (the reviewer needs the room), the hints centred, and no greyed A hint.
 void hideStatus(brls::View* frame);
 
+// Whether this is the screen the user is on. Not simply the last of borealis'
+// stack: the screen, menu or keyboard closed last stays there while it fades.
+bool onTop(const brls::Activity* activity);
+
 // Whether the console is in handheld mode (touch available); true off the Switch.
 bool isHandheld();
 

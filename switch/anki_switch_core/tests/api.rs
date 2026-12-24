@@ -412,6 +412,7 @@ fn study_flow() {
     let cid = found["cards"][0]["card_id"].as_i64().unwrap();
     let preview = ok("preview_card", json!({ "card_id": cid }));
     assert!(preview["answer"].as_str().unwrap().contains("to eat"), "{preview}");
+    assert!(preview["question"].as_str().unwrap().contains("comer"), "for the answer's scripts: {preview}");
     ok("card_action", json!({ "card_id": cid, "action": "suspend_card" }));
     assert_eq!(ok("browse", json!({ "search": "is:suspended" }))["cards"][0]["suspended"], true);
     ok("card_action", json!({ "card_id": cid, "action": "unsuspend" }));
@@ -598,6 +599,11 @@ fn study_flow() {
     let question = card["question"].as_str().unwrap();
     assert!(!question.contains("[[type:"), "{question}");
     assert!(question.contains(card["typed_marker"].as_str().unwrap()), "{question}");
+    // (its preview: nothing to type, the answer it would be compared with)
+    let preview = ok("preview_card", json!({ "card_id": card["card_id"] }));
+    let front = preview["question"].as_str().unwrap();
+    assert!(!front.contains(card["typed_marker"].as_str().unwrap()) && !front.contains("[[type:"), "{front}");
+    assert!(preview["answer"].as_str().unwrap().contains("typeans"), "{preview}");
     assert!(question.contains(r#"href="anki-typeans:""#), "{question}");
     let answer = card["answer"].as_str().unwrap();
     assert!(!answer.contains("[[type:") && answer.contains("typeans"), "{answer}");

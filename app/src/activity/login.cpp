@@ -137,6 +137,9 @@ void LoginActivity::submit()
                 setStatus(error, true);
                 return;
             }
+            // (left with B a moment ago: it closes and reports by itself)
+            if (!app::onTop(this))
+                return;
             loggedIn = true;
             brls::Application::notify("ankinx/sync/logged_in"_i18n);
             auto callback = onDone;

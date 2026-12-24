@@ -44,6 +44,7 @@ errors as well as failures.
 | `src/anki/api.cpp` | `anki::call(cmd, json)` over the backend's `ankinx_call` |
 | `src/activity/` | Screens: deck list (`deck_picker`), studying (`reviewer`), deck overview, deck options, browser, statistics, settings, profiles, login, full-screen forest, year recap |
 | `src/view/card_view.cpp` | litehtml's `document_container` on NanoVG: text, images, borders, links, scrolling, masks, the whiteboard |
+| `src/view/card_page.cpp` | A card's page outside the study screen (the browser's preview): its scripts run and what they change is drawn |
 | `src/view/` (others) | Text shaping (`shaping`, `rtl_text`), statistics charts, the forest and its heatmap, the thumb keyboard, shadowed labels |
 | `src/script/card_script.cpp` | Card JavaScript: a QuickJS runtime per card on `resources/script/runtime.js` (built from `js/`) |
 | `src/forest/` | Memory Forest's canvas and script threads (see `forest/README.md`) |

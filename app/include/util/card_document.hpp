@@ -25,4 +25,10 @@ extern const char* NIGHT_CSS;
 std::string build(const std::string& body, const std::string& css, const std::string& page,
                   bool night = nightMode());
 
+// Shows a hint field (anki_switch_core's native_hints: a link "anki-hint:<id>"
+// before its hidden text), as Anki's own code on it does: in the HTML of a side
+// without scripts, or as code for its page.
+void revealHint(std::string& body, const std::string& id);
+std::string revealHintCode(const std::string& id);
+
 } // namespace card_document

@@ -94,7 +94,6 @@ them now look the same in both.
   dashed, wavy and double underlines look the part.
 - **Image occlusion note types that draw their own masks**, such as AnKing's
   "one by one", show them.
-
 - **Complex layouts open at once.** Boxes inside boxes several levels deep
   could take seconds, or minutes, and text could go missing in some of them.
 - **No more crash on badly broken HTML,** such as thousands of unclosed tags.
@@ -124,13 +123,23 @@ them now look the same in both.
 
 ### Smaller fixes
 
+- Pressing B at the very moment a finger left a menu could leave AnkiNX
+  deaf to every button until it was restarted.
+- A card's information or the custom study menu no longer opens over the
+  screen you have moved on to meanwhile.
 - A finished update is no longer announced twice.
+- A value that makes no sense in `settings.json` no longer keeps AnkiNX from
+  opening.
+- In the light theme, the deck list was hard to read for the seconds a large
+  forest takes to appear.
 - Opening another card from the browser right after leaving one no longer
   moves the focus away.
 - The statistics' heatmap was a day ahead between midnight and the hour your
   day starts at in Anki.
 - A card with a running timer could come back over the "finished" screen.
-- The browser's preview shows image occlusion cards with their masks.
+- The browser's preview runs a card's scripts, so note types that build the
+  card with them (such as Markdown ones) are no longer blank there. Hint fields
+  open, and image occlusion cards show their masks.
 - With one Joy-Con, changing a button could leave two answers on the same one.
 - Card templates with their own play button: a second press plays the sound
   again once it has ended (it took two), and what a template does at the end

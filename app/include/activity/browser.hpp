@@ -7,6 +7,7 @@
 
 #include "anki/api.hpp"
 
+class CardPage;
 class CardView;
 
 // Read-only card browser (L on the deck overview): an Anki search, the
@@ -50,6 +51,7 @@ class PreviewActivity : public brls::Activity
   private:
     void act(const std::string& action, anki::json args, const std::string& done);
     void updateHints();
+    void followLink(const std::string& url);
 
     int64_t cardId;
     int flag;
@@ -59,5 +61,7 @@ class PreviewActivity : public brls::Activity
     std::string mediaDir;
     brls::AppletFrame* frame = nullptr;
     CardView* view           = nullptr;
+    std::string body, css, bodyClass;
+    std::unique_ptr<CardPage> page; // of a card with scripts
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);
 };

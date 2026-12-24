@@ -34,6 +34,14 @@ void registerQuit(brls::View* contentView, bool hidden)
     hideStatus(contentView);
 }
 
+bool onTop(const brls::Activity* activity)
+{
+    std::vector<brls::Activity*> stack = brls::Application::getActivitiesStack();
+    while (!stack.empty() && stack.back()->leaving)
+        stack.pop_back();
+    return !stack.empty() && stack.back() == activity;
+}
+
 bool isHandheld()
 {
 #ifdef __SWITCH__

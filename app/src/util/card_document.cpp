@@ -170,4 +170,22 @@ std::string build(const std::string& body, const std::string& css, const std::st
     return html;
 }
 
+void revealHint(std::string& body, const std::string& id)
+{
+    auto replace = [&body](const std::string& from, const std::string& to) {
+        size_t at = body.find(from);
+        if (at != std::string::npos)
+            body.replace(at, from.size(), to);
+    };
+    replace("href=\"anki-hint:" + id + "\"", "href=\"anki-hint:" + id + "\" style=\"display: none\"");
+    replace("id=\"" + id + "\" class=hint style=\"display: none\"", "id=\"" + id + "\" class=hint");
+}
+
+std::string revealHintCode(const std::string& id)
+{
+    return "(function(){var l=document.querySelector('a[href=\"anki-hint:" + id +
+           "\"]');if(l)l.style.display='none';var d=document.getElementById('" + id +
+           "');if(d)d.style.display='block';})()";
+}
+
 } // namespace card_document
