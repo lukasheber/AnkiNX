@@ -109,10 +109,10 @@ if (PLATFORM_DESKTOP)
     target_link_libraries(${PROJECT_NAME} PRIVATE dl) # Rust std on Linux
 
     # Host test for card scripts: app/test_scripts.sh
-    add_executable(script_test tests/script_test.cpp src/script/card_script.cpp)
+    add_executable(script_test tests/script_test.cpp src/script/card_script.cpp src/script/html_parse.cpp)
     set_target_properties(script_test PROPERTIES CXX_STANDARD 17)
     target_include_directories(script_test PRIVATE include)
-    target_link_libraries(script_test PRIVATE quickjs m)
+    target_link_libraries(script_test PRIVATE quickjs gumbo m)
     # Host benchmark for the forest: app/forest/README.md
     add_executable(forest_bench tests/forest_bench.cpp src/forest/forest_script.cpp src/forest/pixel_canvas.cpp)
     set_target_properties(forest_bench PROPERTIES CXX_STANDARD 17)
@@ -141,6 +141,12 @@ if (PLATFORM_DESKTOP)
     set_target_properties(layout_test PROPERTIES CXX_STANDARD 17)
     target_include_directories(layout_test PRIVATE include)
     target_link_libraries(layout_test PRIVATE quickjs borealis litehtml gumbo lunasvg::lunasvg ${CMAKE_THREAD_LIBS_INIT})
+    # the CSS of shared decks (patches/litehtml/0009) and where lines may end
+    add_executable(card_layout_test tests/card_layout_test.cpp src/util/card_document.cpp src/util/inline_svg.cpp
+        src/util/ruby.cpp src/util/html_tree.cpp src/util/line_break.cpp)
+    set_target_properties(card_layout_test PROPERTIES CXX_STANDARD 17)
+    target_include_directories(card_layout_test PRIVATE include)
+    target_link_libraries(card_layout_test PRIVATE quickjs borealis litehtml gumbo lunasvg::lunasvg ${CMAKE_THREAD_LIBS_INIT})
     # borealis' background task queue (patches/borealis/0003)
     add_executable(async_test tests/async_test.cpp)
     set_target_properties(async_test PROPERTIES CXX_STANDARD 17)

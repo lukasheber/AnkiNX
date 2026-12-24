@@ -405,10 +405,10 @@ void ReviewerActivity::loadNext()
 
 std::string ReviewerActivity::documentFor(const std::string& body) const
 {
-    // With scripts, the page's body class (scripts may change it) and the CSS
+    // With scripts, the page's own tags (scripts may change them) and the CSS
     // they added to its <head>.
     if (script)
-        return card_document::build(body, card.value("css", "") + "\n" + scriptCss, scriptBodyClass);
+        return card_document::build(body, card.value("css", "") + "\n" + scriptCss, scriptPage);
     return card_document::build(body, card.value("css", ""), card.value("body_class", "card"));
 }
 
@@ -799,8 +799,8 @@ std::unique_ptr<CardScript> ReviewerActivity::makeScript()
     }();
     CardScript::Host host;
     // The page's layout questions are answered by laying it out as it is drawn.
-    host.layout = [this](const std::string& body, const std::string& bodyClass, const std::string& css) {
-        return cardView->measure(card_document::build(body, card.value("css", "") + "\n" + css, bodyClass));
+    host.layout = [this](const std::string& body, const std::string& page, const std::string& css, bool variables) {
+        return cardView->measure(card_document::build(body, card.value("css", "") + "\n" + css, page), variables);
     };
     host.viewport = [this] {
         return CardScript::Viewport { cardView->cssWidth(), cardView->cssHeight(), cardView->cssScroll(), cardView->pixelRatio() };
@@ -832,7 +832,7 @@ void ReviewerActivity::runScripts()
     brls::Logger::info("card scripts: {} ms",
                        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
     shownBody       = script->html();
-    scriptBodyClass = script->bodyClass();
+    scriptPage      = script->pageTags();
     scriptCss       = script->extraCss();
     afterScript();
 }
@@ -843,10 +843,10 @@ void ReviewerActivity::afterScript()
 {
     if (!script)
         return;
-    std::string bodyClass = script->bodyClass();
+    std::string page      = script->pageTags();
     std::string css       = script->extraCss();
-    bool styled           = bodyClass != scriptBodyClass || css != scriptCss;
-    scriptBodyClass       = bodyClass;
+    bool styled           = page != scriptPage || css != scriptCss;
+    scriptPage            = page;
     scriptCss             = css;
     if (script->dirty() || styled)
     {

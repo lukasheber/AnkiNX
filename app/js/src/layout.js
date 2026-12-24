@@ -6,34 +6,31 @@
 // tests) boxes are empty and styles come from the style attribute.
 import * as linkedom from "linkedom";
 import { native } from "./native.js";
+import { color, COLORS } from "./css_values.js";
 import { define, document } from "./dom.js";
 import { formsVersion } from "./forms.js";
-import { extraCss, serializeBody, serialOf } from "./serialize.js";
+import { extraCss, pageTags, serializeBody, serialOf } from "./serialize.js";
 import { kebab, parseDeclarations } from "./style.js";
+import { childrenOf, pageVersion } from "./tree.js";
 
 // ---------------------------------------------------------- invalidation --
 
-let mutations = 0;
-const observer = new MutationObserver(() => { mutations++; });
-observer.observe(document, { childList: true, subtree: true, attributes: true, characterData: true });
-
 // Changes whenever the DOM or control state changes.
-export function domVersion() {
-    if (observer.takeRecords().length) mutations++;
-    return `${mutations}:${formsVersion()}`;
-}
+export const domVersion = () => `${pageVersion()}:${formsVersion()}`;
 
 let laidOut = "";
 let boxes = null;
+let variables = false; // scripts ask for CSS variables: the boxes' styles have them
 function layout() {
     const version = domVersion();
     if (version !== laidOut) {
         laidOut = version;
-        boxes = native.measure(serializeBody(), document.body.className, extraCss()) || null;
+        boxes = native.measure(serializeBody(), pageTags(), extraCss(), variables) || null;
     }
     return boxes;
 }
-// [x, y, width, height, clientLeft, clientTop, clientWidth, clientHeight, style], or null.
+// [x, y, width, height, clientLeft, clientTop, clientWidth, clientHeight, style,
+// scrollWidth, scrollHeight], or null.
 function boxOf(element) {
     if (!element || element.nodeType !== 1 || !element.isConnected) return null;
     const all = layout();
@@ -99,7 +96,21 @@ const INITIAL = {
     "border-top-width": "0px", "border-right-width": "0px", "border-bottom-width": "0px", "border-left-width": "0px",
 };
 
+// A CSS variable: the element's own or the nearest ancestor's.
+function variable(element, name) {
+    if (!variables) {
+        variables = true;
+        laidOut = "";
+    }
+    for (let el = element; el && el.nodeType === 1; el = el.parentNode) {
+        const own = boxOf(el)?.[8]?.[name] ?? parseDeclarations(el.getAttribute("style")).find(([n]) => n === name)?.[1];
+        if (own !== undefined) return own;
+    }
+    return "";
+}
+
 function computedValue(element, name, pseudo) {
+    if (name.startsWith("--")) return variable(element, name);
     if (pseudo) return INITIAL[name] ?? "";
     const box = boxOf(element);
     // What the renderer computed.
@@ -109,7 +120,7 @@ function computedValue(element, name, pseudo) {
     // Otherwise the cascade we can see: the style attribute, inheritance, defaults.
     for (let el = element; el && el.nodeType === 1; el = el.parentNode) {
         const d = parseDeclarations(el.getAttribute("style")).find(([n]) => n === name);
-        if (d) return d[1];
+        if (d) return COLORS.has(d[1]) ? color("#" + COLORS.get(d[1])) : d[1];
         if (el !== element && !INHERITED.has(name)) break;
         if (el === element && name === "display") return defaultDisplay(el);
     }
@@ -211,8 +222,8 @@ function documentHeight() {
     if (all) for (const key in all) bottom = Math.max(bottom, all[key][1] + all[key][3]);
     return Math.max(bottom, viewport().height);
 }
-prop("scrollWidth", function () { return isRoot(this) ? Math.round(viewport().width) : this.clientWidth; });
-prop("scrollHeight", function () { return isRoot(this) ? Math.round(documentHeight()) : this.clientHeight; });
+prop("scrollWidth", function () { return isRoot(this) ? Math.round(viewport().width) : Math.round(boxOf(this)?.[9] ?? 0); });
+prop("scrollHeight", function () { return isRoot(this) ? Math.round(documentHeight()) : Math.round(boxOf(this)?.[10] ?? 0); });
 prop("scrollTop", function () { return isRoot(this) ? viewport().scrollY : 0; },
     function (v) { if (isRoot(this)) native.scrollTo(Number(v) || 0); });
 prop("scrollLeft", () => 0, () => {});
@@ -223,6 +234,103 @@ linkedom.Element.prototype.scrollIntoView = function () {
 linkedom.Element.prototype.scrollIntoViewIfNeeded = linkedom.Element.prototype.scrollIntoView;
 for (const name of ["scroll", "scrollTo", "scrollBy"]) linkedom.Element.prototype[name] = function () {};
 linkedom.Element.prototype.checkVisibility = function () { return this.getClientRects().length > 0; };
+
+// ---------------------------------------------------------------- innerText --
+
+// The text as it is shown: one space for any, lines for blocks and <br>,
+// nothing of what is hidden. What CSS says of the elements inside is only asked
+// for (the card laid out) where one has something for CSS to go by.
+const UNSHOWN = new Set("script style head title noscript template textarea select option audio video canvas iframe object".split(" "));
+const LINES = new Set("block flex grid list-item table table-caption flow-root table-row-group table-header-group table-footer-group".split(" "));
+function shownText(element) {
+    if (NONE.has(element.localName)) return element.textContent;
+    const styled = Array.from(element.querySelectorAll("[class],[style],[id],[hidden]")).some(el => !el.ownerSVGElement);
+    const asked = (styled || element.localName === "pre") && element.isConnected && layout();
+    const styleOf = (el, name) => asked || (styled && name === "display") ? computedValue(el, name) : name === "display" ? defaultDisplay(el) : el.localName === "pre" ? "pre" : "normal";
+    if (asked && styleOf(element, "display") === "none") return element.textContent;
+    const parts = []; // text, or how many line ends there are at least
+    const text = (data, pre) => {
+        if (!pre) data = data.replace(/[ \t\n\r\f]+/g, " ");
+        if (data) parts.push(data);
+    };
+    const pre = /^(pre|break-spaces)/.test(styleOf(element, "white-space"));
+    // The nodes to go through, the next one last, each with its parent's white
+    // space, and what goes after an element (a loop, as pages may be deep).
+    const todo = [];
+    const enter = (node, pre) => {
+        const inside = childrenOf(node), shown = !asked || styleOf(node, "visibility") === "visible";
+        for (let i = inside.length - 1; i >= 0; i--)
+            if (shown || inside[i].nodeType !== 3) todo.push([inside[i], pre]);
+    };
+    enter(element, pre);
+    while (todo.length) {
+        const next = todo.pop();
+        if (!Array.isArray(next)) {
+            parts.push(next);
+            continue;
+        }
+        const [child, pre] = next, tag = child.localName;
+        if (child.nodeType === 3) {
+            text(child.data, pre);
+            continue;
+        }
+        if (child.nodeType !== 1 || UNSHOWN.has(tag)) continue;
+        const display = styleOf(child, "display");
+        if (display === "none") continue;
+        if (tag === "br") {
+            parts.push("\n");
+            continue;
+        }
+        const lines = tag === "p" ? 2 : LINES.has(display) ? 1 : 0;
+        if (display === "table-row" && child.nextElementSibling) todo.push(1);
+        if (display === "table-cell" && child.nextElementSibling) todo.push("\t");
+        if (lines) parts.push(lines), todo.push(lines);
+        enter(child, asked ? /^(pre|break-spaces)/.test(styleOf(child, "white-space")) : pre || tag === "pre");
+    }
+    let out = "";
+    let lines = 0;
+    for (const part of parts) {
+        if (typeof part === "number") {
+            lines = Math.max(lines, part);
+            continue;
+        }
+        if (lines && out) {
+            if (part === " ") continue;
+            out = out.replace(/ $/, "") + "\n".repeat(lines);
+        }
+        lines = 0;
+        // (spaces next to one another, or to the end of a line, are one or none)
+        const spaced = part[0] === " " && (!out || /[ \n\t]$/.test(out)) ? part.slice(1) : part;
+        out = part === "\n" ? out.replace(/ $/, "") + part : out + spaced;
+    }
+    return pre ? out : out.replace(/ $/, "");
+}
+prop("innerText", function () { return shownText(this); }, function (value) {
+    const lines = String(value ?? "").split(/\r\n|\r|\n/);
+    const nodes = [];
+    lines.forEach((line, i) => {
+        if (i) nodes.push(document.createElement("br"));
+        if (line) nodes.push(document.createTextNode(line));
+    });
+    this.replaceChildren(...nodes);
+});
+prop("outerText", function () { return shownText(this); }, function (value) {
+    this.innerText = value;
+    this.replaceWith(...this.childNodes);
+});
+
+// <img>: as large as it is shown, or its own size where it is not.
+for (const [name, index, natural] of [["width", 2, "naturalWidth"], ["height", 3, "naturalHeight"]])
+    Object.defineProperty(linkedom.HTMLImageElement.prototype, name, {
+        configurable: true,
+        get() {
+            const box = boxOf(this);
+            if (box && box[8]?.display !== "none") return Math.round(box[index]);
+            const own = parseInt(this.getAttribute(name), 10);
+            return own >= 0 ? own : this[natural];
+        },
+        set(value) { this.setAttribute(name, Math.max(0, Math.trunc(Number(value)) || 0)); },
+    });
 
 // ------------------------------------------------------------------ window --
 

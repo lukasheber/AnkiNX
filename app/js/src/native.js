@@ -7,6 +7,8 @@
 //   evalModule(code, name)           a module script (imports from the media folder)
 //   readMedia(path)                  a media file as text, or null
 //   readMediaBytes(path)             a media file as an ArrayBuffer, or null
+//   decodeText(bytes, encoding)      a Uint8Array's text: utf-8, latin1, utf-16le or utf-16be
+//   encodeText(text)                 its UTF-8 as a Uint8Array
 //   storage(kind, op, key, value)    localStorage / sessionStorage, kept for the app session
 //   command(text)                    to the reviewer: "ans", "ease1".."ease4", "link:<url>", ...
 //   measure(html)                    layout of the body HTML: {serial: [x, y, w, h,

@@ -15,7 +15,7 @@ import { activity, clearListeners, dispatchEvent, Event, InputEvent, KeyboardEve
 import { autofocus, focusFromPointer, formOwner, inputType } from "./forms.js";
 import { domVersion } from "./layout.js";
 import { mutateNextCardStates } from "./scheduling.js";
-import { extraCss, nodeBySerial, serialOf, serializeBody } from "./serialize.js";
+import { extraCss, nodeBySerial, pageTags, serialOf, serializeBody } from "./serialize.js";
 import { nextTimer, runTimers } from "./timers.js";
 import { played } from "./window.js";
 
@@ -247,11 +247,21 @@ const pageLoad = {
     },
 };
 
+// What Anki's pages have on <html>, by the card's classes.
+function nightPage(bodyClass) {
+    const night = /(^|\s)nightMode(\s|$)/.test(bodyClass);
+    const html = document.documentElement;
+    html.classList.toggle("night-mode", night);
+    html.setAttribute("data-bs-theme", night ? "dark" : "light");
+    if (!html.hasAttribute("dir")) html.setAttribute("dir", "ltr");
+}
+
 function show(answer, html, otherSide, bodyClass) {
     // Each side starts afresh: a side whose script was stopped never finished.
     _updatingQueue = Promise.resolve();
     // The page had the card's classes before (Anki desktop keeps the page).
     document.body.className = bodyClass;
+    nightPage(bodyClass);
     setReadyState("loading");
     if (answer) _showAnswer(html, bodyClass);
     else _showQuestion(html, otherSide, bodyClass);
@@ -262,6 +272,7 @@ function show(answer, html, otherSide, bodyClass) {
 // where it may read the question.
 function place(html, bodyClass) {
     document.body.className = bodyClass;
+    nightPage(bodyClass);
     document.getElementById("qa").innerHTML = html;
 }
 
@@ -351,6 +362,6 @@ function key(type, keyName, code, keyCode) {
 }
 
 Object.defineProperty(globalThis, "__ankinx", {
-    value: { show, place, html: serializeBody, bodyClass, extraCss, tap, typed, key, played, nextTimer, runTimers },
+    value: { show, place, html: serializeBody, bodyClass, pageTags, extraCss, tap, typed, key, played, nextTimer, runTimers },
     enumerable: false,
 });

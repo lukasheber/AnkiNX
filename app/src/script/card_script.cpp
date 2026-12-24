@@ -1,5 +1,7 @@
 #include "script/card_script.hpp"
+#include "script/html_parse.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <cstdio>
@@ -7,23 +9,62 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <list>
 #include <map>
 #include <quickjs.h>
+
+#ifdef __SWITCH__
+#include <switch.h>
+#endif
 
 using Clock = std::chrono::steady_clock;
 
 namespace
 {
 
-// Budget for one entry into the page (a side shown, a tap, timers), including
-// what it starts at once.
-constexpr auto TIME_BUDGET = std::chrono::milliseconds(500);
-// The runtime (linkedom, jQuery once used) takes a few MB of this.
-constexpr size_t MEMORY_LIMIT = 64u << 20;
-// Within the calling thread's stack (borealis' main thread).
-constexpr size_t STACK_LIMIT = 256u << 10;
-// Rounds of "run what is due now" after an entry (zero-delay timers chained).
+// Budget for one entry into the page (a tap, timers), including what it starts
+// at once.
+constexpr auto TIME_BUDGET = std::chrono::milliseconds(3000);
+// For showing a side: templates that bring a whole library (a Markdown editor,
+// a chart) take seconds on the console, and show nothing when stopped halfway.
+constexpr auto SHOW_BUDGET = std::chrono::milliseconds(20000);
+// The runtime (linkedom, jQuery once used) takes a few MB of this, a Markdown
+// editor 80. Less when the console gave the app little (opened from the album).
+size_t memoryLimit()
+{
+    static const size_t limit = [] {
+        size_t most = 256u << 20;
+#ifdef __SWITCH__
+        u64 memory = 0;
+        if (R_SUCCEEDED(svcGetInfo(&memory, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0)))
+            most = std::clamp<size_t>(memory / 6, 64u << 20, most);
+#endif
+        return most;
+    }();
+    return limit;
+}
+// Scripts longer than this are kept compiled.
+constexpr size_t LONG_SCRIPT = 16u << 10;
+// Within the calling thread's stack (borealis' main thread): half of what is
+// left of it, as a layout may run on top. (A diagram library needs 384 KB.)
+size_t stackLimit()
+{
+    size_t most = 512u << 10;
+#ifdef __SWITCH__
+    MemoryInfo stack = {};
+    u32 page         = 0;
+    if (R_SUCCEEDED(svcQueryMemory(&stack, &page, (u64)&stack)))
+        most = std::clamp<size_t>(((u64)&stack - stack.addr) / 2, 256u << 10, most);
+#endif
+    return most;
+}
+// Rounds of "run what is due now" after an entry (zero-delay timers chained),
+// begun within this time.
 constexpr int SETTLE_ROUNDS = 64;
+constexpr auto SETTLE_TIME  = std::chrono::milliseconds(500);
+// Timers that run out of their time this often are stopped: they would stop the
+// app again and again.
+constexpr int SLOW_TIMERS = 3;
 
 // localStorage, sessionStorage, cookies: kept for the app session.
 std::map<std::string, std::string>& storage(const std::string& kind)
@@ -43,6 +84,20 @@ Compiled& compiled()
 {
     static Compiled c;
     return c;
+}
+
+// The scripts of a template are the same on each of its cards and sides, and
+// parsing a library takes longer than running it: the long ones used last are
+// kept compiled.
+struct LongScript
+{
+    std::pair<size_t, std::string> key; // hash; name and length
+    std::vector<uint8_t> bytecode;
+};
+std::list<LongScript>& longScripts()
+{
+    static std::list<LongScript> all;
+    return all;
 }
 
 // A media file's path inside the media folder, or "" if `name` leaves it.
@@ -89,6 +144,7 @@ struct CardScript::Native
     Host host;
     std::vector<std::string> commands;
     Clock::time_point deadline;
+    int slowTimers = 0;
     std::string error;
 };
 
@@ -141,7 +197,36 @@ NATIVE(nEvalScript)
 {
     std::string code = argStr(ctx, argc, argv, 0);
     std::string name = argStr(ctx, argc, argv, 1);
-    return JS_Eval(ctx, code.c_str(), code.size(), name.c_str(), JS_EVAL_TYPE_GLOBAL);
+    if (code.size() < LONG_SCRIPT)
+        return JS_Eval(ctx, code.c_str(), code.size(), name.c_str(), JS_EVAL_TYPE_GLOBAL);
+    auto& kept     = longScripts();
+    const auto key = std::make_pair(std::hash<std::string>()(code), name + "\n" + std::to_string(code.size()));
+    auto known     = std::find_if(kept.begin(), kept.end(), [&](const LongScript& one) { return one.key == key; });
+    if (known != kept.end())
+    {
+        kept.splice(kept.begin(), kept, known);
+        JSValue fn = JS_ReadObject(ctx, known->bytecode.data(), known->bytecode.size(), JS_READ_OBJ_BYTECODE);
+        return JS_IsException(fn) ? fn : JS_EvalFunction(ctx, fn);
+    }
+    JSValue fn = JS_Eval(ctx, code.c_str(), code.size(), name.c_str(), JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+    if (JS_IsException(fn))
+        return fn;
+    code         = {};
+    size_t size  = 0;
+    if (uint8_t* data = JS_WriteObject(ctx, &size, fn, JS_WRITE_OBJ_BYTECODE))
+    {
+        kept.push_front({ key, std::vector<uint8_t>(data, data + size) });
+        js_free(ctx, data);
+        size_t total = 0;
+        for (auto it = kept.begin(); it != kept.end();)
+        {
+            total += it->bytecode.size();
+            it = total > memoryLimit() / 4 ? kept.erase(it) : std::next(it);
+        }
+    }
+    else
+        JS_FreeValue(ctx, JS_GetException(ctx)); // (no memory for the copy)
+    return JS_EvalFunction(ctx, fn);
 }
 
 // A module script; returns its evaluation promise.
@@ -150,6 +235,32 @@ NATIVE(nEvalModule)
     std::string code = argStr(ctx, argc, argv, 0);
     std::string name = argStr(ctx, argc, argv, 1);
     return JS_Eval(ctx, code.c_str(), code.size(), name.c_str(), JS_EVAL_TYPE_MODULE);
+}
+
+// The media file an import names: "./b.js" is beside the module that asks for
+// it, "/b.js" in the media folder, the root of the card's page (AnKing's note
+// types load Closet that way).
+char* moduleName(JSContext* ctx, const char* base, const char* name, void*)
+{
+    std::string path = name;
+    path.resize(std::min(path.find_first_of("?#"), path.size()));
+    if (path.rfind("http://127.0.0.1/", 0) == 0)
+        path.erase(0, std::strlen("http://127.0.0.1"));
+    if (!path.empty() && path[0] == '/')
+        path.erase(0, 1);
+    else if (path.rfind("./", 0) == 0 || path.rfind("../", 0) == 0)
+    {
+        std::string from = base;
+        from.resize(from.rfind('/') == std::string::npos ? 0 : from.rfind('/'));
+        while (path.rfind("./", 0) == 0 || path.rfind("../", 0) == 0)
+        {
+            if (path[1] == '.')
+                from.resize(from.rfind('/') == std::string::npos ? 0 : from.rfind('/'));
+            path.erase(0, path.find('/') + 1);
+        }
+        path = from.empty() ? path : from + "/" + path;
+    }
+    return js_strdup(ctx, path.c_str());
 }
 
 JSModuleDef* loadModule(JSContext* ctx, const char* name, void*)
@@ -187,6 +298,70 @@ NATIVE(nReadMediaBytes)
     return JS_NewArrayBufferCopy(ctx, (const uint8_t*)data.data(), data.size());
 }
 
+// TextDecoder: a Uint8Array's text; utf-8 unless told "latin1" (windows-1252,
+// as browsers have it), "utf-16le" or "utf-16be".
+NATIVE(nDecodeText)
+{
+    size_t size    = 0;
+    uint8_t* bytes = argc > 0 ? JS_GetUint8Array(ctx, &size, argv[0]) : nullptr;
+    if (!bytes)
+    {
+        JS_FreeValue(ctx, JS_GetException(ctx));
+        return JS_NewString(ctx, "");
+    }
+    std::string kind = argStr(ctx, argc, argv, 1);
+    if (kind == "utf-16le" || kind == "utf-16be" || kind == "latin1")
+    {
+        static const uint16_t WINDOWS[32] = { 0x20AC, 0x81, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160,
+                                              0x2039, 0x0152, 0x8D, 0x017D, 0x8F, 0x90, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022,
+                                              0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x9D, 0x017E, 0x0178 };
+        const size_t each = kind == "latin1" ? 1 : 2, low = kind == "utf-16be" ? 1 : 0;
+        std::vector<uint16_t> text(size / each);
+        for (size_t i = 0; i < text.size(); i++)
+            text[i] = each == 2 ? (uint16_t)(bytes[2 * i + low] | bytes[2 * i + 1 - low] << 8)
+                      : bytes[i] >= 0x80 && bytes[i] < 0xA0 ? WINDOWS[bytes[i] - 0x80]
+                                                            : bytes[i];
+        return JS_NewStringUTF16(ctx, text.data(), text.size());
+    }
+    return JS_NewStringLen(ctx, (const char*)bytes, size);
+}
+
+// TextEncoder: a string as UTF-8, in a Uint8Array.
+NATIVE(nEncodeText)
+{
+    std::string text = argStr(ctx, argc, argv, 0);
+    // Half a surrogate pair comes out as itself; it has no UTF-8.
+    for (size_t i = 0; (i = text.find('\xED', i)) != std::string::npos; i += 3)
+        if (i + 2 < text.size() && (unsigned char)text[i + 1] >= 0xA0)
+            text.replace(i, 3, "\xEF\xBF\xBD");
+    return JS_NewUint8ArrayCopy(ctx, (const uint8_t*)text.data(), text.size());
+}
+
+// A byte per letter, or nothing if one is above 255
+NATIVE(nLetterBytes)
+{
+    const std::string text = argStr(ctx, argc, argv, 0);
+    std::string bytes;
+    bytes.reserve(text.size());
+    for (size_t i = 0; i < text.size(); i++)
+    {
+        unsigned char c = text[i];
+        if (c >= 0x80)
+        {
+            if (c > 0xC3 || i + 1 >= text.size())
+                return JS_UNDEFINED;
+            c = (unsigned char)((c & 3) << 6 | (text[++i] & 0x3F));
+        }
+        bytes += (char)c;
+    }
+    return JS_NewUint8ArrayCopy(ctx, (const uint8_t*)bytes.data(), bytes.size());
+}
+
+NATIVE(nParseHtml)
+{
+    return parseHtml(ctx, argStr(ctx, argc, argv, 0), argStr(ctx, argc, argv, 1));
+}
+
 NATIVE(nStorage)
 {
     auto& map       = storage(argStr(ctx, argc, argv, 0));
@@ -222,14 +397,16 @@ NATIVE(nCommand)
 }
 
 // The body's layout: {serial: [x, y, w, h, clientLeft, clientTop,
-// clientWidth, clientHeight, {property: value}]}, or null without a renderer.
+// clientWidth, clientHeight, {property: value}, scrollWidth, scrollHeight]},
+// or null without a renderer.
 NATIVE(nMeasure)
 {
     auto& s = self(ctx);
     if (!s.host.layout)
         return JS_NULL;
     CardScript::Layout layout =
-        s.host.layout(argStr(ctx, argc, argv, 0), argStr(ctx, argc, argv, 1), argStr(ctx, argc, argv, 2));
+        s.host.layout(argStr(ctx, argc, argv, 0), argStr(ctx, argc, argv, 1), argStr(ctx, argc, argv, 2),
+                      argc > 3 && JS_ToBool(ctx, argv[3]) > 0);
     JSValue out = JS_NewObject(ctx);
     for (const auto& [serial, box] : layout)
     {
@@ -241,6 +418,8 @@ NATIVE(nMeasure)
         for (const auto& [name, value] : box.style)
             JS_SetPropertyStr(ctx, style, name.c_str(), JS_NewStringLen(ctx, value.data(), value.size()));
         JS_SetPropertyUint32(ctx, entry, 8, style);
+        JS_SetPropertyUint32(ctx, entry, 9, JS_NewFloat64(ctx, std::max(box.scrollWidth, box.clientWidth)));
+        JS_SetPropertyUint32(ctx, entry, 10, JS_NewFloat64(ctx, std::max(box.scrollHeight, box.clientHeight)));
         JS_SetPropertyUint32(ctx, out, (uint32_t)serial, entry);
     }
     return out;
@@ -289,10 +468,14 @@ int interrupt(JSRuntime*, void* opaque)
     return Clock::now() > ((CardScript::Native*)opaque)->deadline ? 1 : 0;
 }
 
+// A side ran out of its time: a script that never ends, most likely. The next
+// ones don't get as much of it, or each card would freeze the app that long.
+bool ranOut = false;
+
 // Start an entry into the page: a fresh time budget.
-void begin(CardScript::Native& s)
+void begin(CardScript::Native& s, bool show = false)
 {
-    s.deadline = Clock::now() + TIME_BUDGET;
+    s.deadline = Clock::now() + (show && !ranOut ? SHOW_BUDGET : TIME_BUDGET);
     JS_UpdateStackTop(s.rt);
 }
 
@@ -343,13 +526,13 @@ CardScript::CardScript(const std::string& runtime, std::string mediaDir, Host ho
     s.mediaDir = std::move(mediaDir);
     s.host     = std::move(host);
     s.rt       = JS_NewRuntime();
-    JS_SetMemoryLimit(s.rt, MEMORY_LIMIT);
-    JS_SetMaxStackSize(s.rt, STACK_LIMIT);
+    JS_SetMemoryLimit(s.rt, memoryLimit());
+    JS_SetMaxStackSize(s.rt, stackLimit());
     JS_SetInterruptHandler(s.rt, interrupt, &s);
-    JS_SetModuleLoaderFunc(s.rt, nullptr, loadModule, &s);
+    JS_SetModuleLoaderFunc(s.rt, moduleName, loadModule, &s);
     s.ctx = JS_NewContext(s.rt);
     JS_SetContextOpaque(s.ctx, &s);
-    begin(s);
+    begin(s, true);
 
     JSValue bridge = JS_NewObject(s.ctx);
     struct
@@ -361,6 +544,8 @@ CardScript::CardScript(const std::string& runtime, std::string mediaDir, Host ho
         { "log", nLog, 2 },           { "evalScript", nEvalScript, 2 },
         { "evalModule", nEvalModule, 2 }, { "readMedia", nReadMedia, 1 },
         { "readMediaBytes", nReadMediaBytes, 1 }, { "storage", nStorage, 4 },
+        { "decodeText", nDecodeText, 2 }, { "encodeText", nEncodeText, 1 },
+        { "parseHtml", nParseHtml, 2 }, { "letterBytes", nLetterBytes, 1 },
         { "command", nCommand, 1 },   { "measure", nMeasure, 3 },
         { "viewport", nViewport, 0 }, { "scrollTo", nScrollTo, 1 },
         { "schedulingStates", nSchedulingStates, 0 }, { "setSchedulingStates", nSetSchedulingStates, 2 },
@@ -424,7 +609,7 @@ bool CardScript::wanted(const std::string& html)
     };
     for (size_t at = 0; at < html.size(); at++)
     {
-        if (html[at] == '<' && is(at, "<script"))
+        if (html[at] == '<' && (is(at, "<script") || is(at, "<details")))
             return true;
         if (!(space(at) || html[at] == '"' || html[at] == '\'' || html[at] == '/') || !is(at + 1, "on"))
             continue;
@@ -455,7 +640,9 @@ void CardScript::settle()
 {
     Native& s = *native;
     pendingValid = false;
-    for (int round = 0; round < SETTLE_ROUNDS && Clock::now() < s.deadline; round++)
+    runJobs(s); // (a side's scripts themselves)
+    const auto until = std::min(s.deadline, Clock::now() + SETTLE_TIME);
+    for (int round = 0; round < SETTLE_ROUNDS && Clock::now() < until; round++)
     {
         runJobs(s);
         JSValue next = JS_UNDEFINED;
@@ -473,17 +660,19 @@ void CardScript::settle()
 void CardScript::show(bool answer, const std::string& html, const std::string& bodyClass)
 {
     Native& s = *native;
-    begin(s);
+    begin(s, true);
+    s.slowTimers = 0;
     callEntry(s, "show",
               { JS_NewBool(s.ctx, answer), JS_NewStringLen(s.ctx, html.data(), html.size()), JS_NewString(s.ctx, ""),
                 JS_NewStringLen(s.ctx, bodyClass.data(), bodyClass.size()) });
     settle();
+    ranOut = ranOut || Clock::now() > s.deadline;
 }
 
 void CardScript::place(const std::string& html, const std::string& bodyClass)
 {
     Native& s = *native;
-    begin(s);
+    begin(s, true);
     callEntry(s, "place",
               { JS_NewStringLen(s.ctx, html.data(), html.size()), JS_NewStringLen(s.ctx, bodyClass.data(), bodyClass.size()) });
     settle();
@@ -544,6 +733,18 @@ std::string CardScript::bodyClass()
     JSValue r = JS_UNDEFINED;
     std::string out;
     if (callEntry(s, "bodyClass", {}, &r))
+        out = str(s.ctx, r);
+    JS_FreeValue(s.ctx, r);
+    return out;
+}
+
+std::string CardScript::pageTags()
+{
+    Native& s = *native;
+    begin(s);
+    JSValue r = JS_UNDEFINED;
+    std::string out;
+    if (callEntry(s, "pageTags", {}, &r))
         out = str(s.ctx, r);
     JS_FreeValue(s.ctx, r);
     return out;
@@ -631,6 +832,8 @@ void CardScript::eval(const std::string& code)
 int CardScript::nextTimer()
 {
     Native& s = *native;
+    if (s.slowTimers >= SLOW_TIMERS)
+        return -1;
     begin(s);
     JSValue r = JS_UNDEFINED;
     int ms    = -1;
@@ -646,6 +849,8 @@ void CardScript::runTimers()
     begin(s);
     callEntry(s, "runTimers");
     settle();
+    if (Clock::now() > s.deadline && ++s.slowTimers == SLOW_TIMERS)
+        log(1, "timers that never end: stopped until the next side");
 }
 
 std::vector<std::string> CardScript::takeCommands()

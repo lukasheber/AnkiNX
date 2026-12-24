@@ -9,6 +9,9 @@ import { dispatchEvent, Event, HashChangeEvent } from "./events.js";
 import { reportError, describe } from "./errors.js";
 import { mediaPath, PAGE_URL } from "./media.js";
 import * as timers from "./timers.js";
+import { supports } from "./css_values.js";
+import { toXml } from "./markup.js";
+import { whenNamed } from "./tree.js";
 import { URL, URLSearchParams } from "./url.js";
 
 define("window", globalThis);
@@ -345,6 +348,20 @@ define("Selection", Selection);
 define("getSelection", () => selection);
 document.getSelection = () => selection;
 
+// An element's id is a name of the window's too: <div id="hint"> is `hint` in
+// scripts that don't have one of their own. They are behind the window's own
+// properties, where a script's `var hint` hides them.
+const names = Object.create(Object.getPrototypeOf(globalThis));
+Object.setPrototypeOf(globalThis, names);
+whenNamed((element, attribute, name) => {
+    if (name in globalThis || (attribute === "name" && !["embed", "form", "img", "object"].includes(element.localName))) return;
+    Object.defineProperty(names, name, {
+        configurable: true,
+        get: () => document.getElementById(name) ?? document.getElementsByName(name)[0],
+        set(value) { Object.defineProperty(globalThis, name, { value, writable: true, configurable: true, enumerable: true }); },
+    });
+});
+
 // --------------------------------------------------------------- utilities --
 
 define("CSS", {
@@ -357,7 +374,31 @@ define("CSS", {
             return "\\" + c;
         });
     },
-    supports: () => false,
+    supports(name, value) {
+        if (value !== undefined) return supports(name, value);
+        const test = text => {
+            text = text.trim();
+            const whole = /^\(([^()]*(?:\([^()]*(?:\([^()]*\)[^()]*)*\)[^()]*)*)\)$/.exec(text)?.[1];
+            if (whole !== undefined) {
+                const colon = whole.indexOf(":");
+                return /^\s*[-\w]+\s*:/.test(whole) ? supports(whole.slice(0, colon), whole.slice(colon + 1).trim()) : test(whole);
+            }
+            for (const [word, all] of [[/\)\s+or\s+(?=not\b|\(|selector)/i, "some"], [/\)\s+and\s+(?=not\b|\(|selector)/i, "every"]]) {
+                const parts = text.split(word);
+                if (parts.length > 1) return parts.map((part, i) => (i < parts.length - 1 ? part + ")" : part))[all](test);
+            }
+            if (/^not\b/i.test(text)) return !test(text.slice(3));
+            const selector = /^selector\((.*)\)$/i.exec(text)?.[1];
+            if (selector) {
+                try {
+                    document.createDocumentFragment().querySelector(selector);
+                    return true;
+                } catch (e) { return false; }
+            }
+            return /^[-\w]+\s*:/.test(text) && test(`(${text})`);
+        };
+        return test(String(name));
+    },
     registerProperty() {},
 });
 
@@ -398,32 +439,107 @@ if (typeof globalThis.structuredClone !== "function")
         return clone(value);
     });
 
-if (typeof globalThis.TextEncoder !== "function") {
-    define("TextEncoder", class TextEncoder {
-        get encoding() { return "utf-8"; }
-        encode(text = "") {
-            const s = unescape(encodeURIComponent(String(text)));
-            const out = new Uint8Array(s.length);
-            for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
-            return out;
+const bytesOf = data => data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+
+define("TextEncoder", class TextEncoder {
+    get encoding() { return "utf-8"; }
+    encode(text = "") { return native.encodeText(String(text)); }
+    encodeInto(text, target) {
+        let read = 0, written = 0;
+        for (const c of String(text)) {
+            const bytes = native.encodeText(c);
+            if (written + bytes.length > target.length) break;
+            target.set(bytes, written);
+            read += c.length;
+            written += bytes.length;
         }
-    });
-    define("TextDecoder", class TextDecoder {
-        constructor(label = "utf-8") { this.encoding = String(label).toLowerCase(); }
-        decode(bytes) {
-            if (!bytes) return "";
-            const view = bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-            let s = "";
-            for (let i = 0; i < view.length; i += 8192) s += String.fromCharCode(...view.subarray(i, i + 8192));
-            if (this.encoding === "latin1" || this.encoding === "iso-8859-1") return s;
-            try {
-                return decodeURIComponent(escape(s));
-            } catch (e) {
-                return s;
-            }
+        return { read, written };
+    }
+});
+
+// (the encodings browsers know that text still comes in)
+const encodingName = label => {
+    const name = String(label).trim().toLowerCase();
+    if (/^(unicode-1-1-|unicode11|unicode20|x-unicode20)?utf-?8$/.test(name)) return "utf-8";
+    if (/^(utf-16(le)?|ucs-2|unicode|iso-10646-ucs-2|csunicode|unicodefeff)$/.test(name)) return "utf-16le";
+    if (/^(utf-16be|unicodefffe)$/.test(name)) return "utf-16be";
+    if (/^(windows-1252|cp1252|x-cp1252|latin1|l1|iso-?8859-?1|iso_8859-1(:1987)?|(us-)?ascii|cp819|ibm819|iso-ir-100|csisolatin1|ansi_x3\.4-1968)$/.test(name)) return "windows-1252";
+    throw new RangeError(`Failed to construct 'TextDecoder': The encoding label provided ('${label}') is invalid.`);
+};
+// How many bytes at the end begin a character whose rest is still to come.
+const unfinished = (bytes, encoding) => {
+    const n = bytes.length;
+    if (encoding === "windows-1252") return 0;
+    if (encoding !== "utf-8") return n % 2;
+    for (let back = 1; back <= Math.min(3, n); back++) {
+        const b = bytes[n - back];
+        if (b >= 0xC0) return (b >= 0xF0 ? 4 : b >= 0xE0 ? 3 : 2) > back ? back : 0;
+        if (b < 0x80) return 0;
+    }
+    return 0;
+};
+define("TextDecoder", class TextDecoder {
+    #rest = new Uint8Array(0);
+    #begun = false;
+    constructor(label = "utf-8", options = {}) {
+        this.encoding = encodingName(label);
+        this.fatal = Boolean(options?.fatal);
+        this.ignoreBOM = Boolean(options?.ignoreBOM);
+    }
+    decode(data, options = {}) {
+        let bytes = data === undefined ? new Uint8Array(0) : bytesOf(data);
+        if (this.#rest.length) {
+            const all = new Uint8Array(this.#rest.length + bytes.length);
+            all.set(this.#rest);
+            all.set(bytes, this.#rest.length);
+            bytes = all;
+            this.#rest = new Uint8Array(0);
         }
-    });
-}
+        if (options?.stream) {
+            const later = unfinished(bytes, this.encoding);
+            this.#rest = bytes.slice(bytes.length - later);
+            bytes = bytes.subarray(0, bytes.length - later);
+        }
+        let text = native.decodeText(bytes, this.encoding === "windows-1252" ? "latin1" : this.encoding);
+        if (this.fatal && this.encoding === "utf-8" && text.includes("\uFFFD")) {
+            const again = native.encodeText(text);
+            if (again.length !== bytes.length || again.some((b, i) => b !== bytes[i])) throw new TypeError("The encoded data was not valid.");
+        }
+        if (!this.#begun && !this.ignoreBOM && text[0] === "\uFEFF") text = text.slice(1);
+        this.#begun = Boolean(options?.stream) && (this.#begun || text !== "");
+        return text;
+    }
+});
+
+// Uint8Array.from(atob(...), c => c.charCodeAt(0)), the usual way to read
+// base64: QuickJS makes an array of all the letters first, a hundred times
+// the size. That very function isn't even called: some templates carry
+// megabytes of script this way.
+const arrayFrom = Uint8Array.from;
+const CODE_OF_LETTER = [
+    /^\(?\s*([\w$]+)\s*\)?\s*=>\s*\1\.(?:charCodeAt|codePointAt)\(0?\)$/,
+    /^function\s*[\w$]*\s*\(\s*([\w$]+)\s*\)\s*\{\s*return\s+\1\.(?:charCodeAt|codePointAt)\(0?\);?\s*\}$/,
+];
+Object.defineProperty(Uint8Array, "from", {
+    configurable: true,
+    writable: true,
+    value: function from(source, map, self) {
+        if (this !== Uint8Array || typeof source !== "string" || (map !== undefined && typeof map !== "function"))
+            return arrayFrom.apply(this, arguments);
+        if (map && source.length > 1000) {
+            const code = Function.prototype.toString.call(map);
+            const bytes = CODE_OF_LETTER.some(known => known.test(code)) && native.letterBytes(source);
+            if (bytes) return bytes;
+        }
+        const out = new Uint8Array(source.length);
+        let n = 0;
+        for (const letter of source) {
+            out[n] = map ? map.call(self, letter, n) : letter;
+            n++;
+        }
+        return n === source.length ? out : out.slice(0, n);
+    },
+});
 
 define("crypto", {
     getRandomValues(array) {
@@ -442,7 +558,7 @@ define("crypto", {
 });
 
 define("XMLSerializer", class XMLSerializer {
-    serializeToString(node) { return node.nodeType === 9 ? node.documentElement.outerHTML : node.outerHTML ?? node.textContent; }
+    serializeToString(node) { return toXml(node); }
 });
 
 // Observers. Intersection: everything is reported visible once (cards are

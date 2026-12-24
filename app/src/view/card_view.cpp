@@ -30,7 +30,10 @@
 #include "util/controls.hpp"
 #include "util/downscale.hpp"
 #include "util/inline_svg.hpp"
+#include "util/line_break.hpp"
+#include "util/night_text.hpp"
 #include "util/orientation.hpp"
+#include "util/picture_filter.hpp"
 #include "util/sync_flow.hpp"
 #include "util/text_case.hpp"
 #include "util/tiles.hpp"
@@ -95,26 +98,92 @@ std::string readFile(const std::string& path)
 }
 
 // How a picture is to look, at the end of the name it is loaded by
-// (NvgContainer::image_source): drawn in a colour ("#ink=rrggbbaa"), or with
-// its colours inverted.
-constexpr const char* INK    = "#ink=";
-constexpr const char* INVERT = "#invert";
+// (NvgContainer::image_source): its currentColor, and what filters make of it.
+constexpr const char* LOOK = "#ankinx-look:";
 
 size_t lookAt(const std::string& src)
 {
-    if (src.size() >= 13 && src.compare(src.size() - 13, 5, INK) == 0)
-        return src.size() - 13;
-    if (src.size() >= 7 && src.compare(src.size() - 7, 7, INVERT) == 0)
-        return src.size() - 7;
-    return src.size();
+    size_t at = src.rfind(LOOK);
+    return at == std::string::npos ? src.size() : at;
 }
 
-void invertColors(uint8_t* pixels, int width, int height, int stride)
+// The pixels of the screen a picture is to fill (0: not known).
+struct Fit
 {
-    for (int y = 0; y < height; y++)
-        for (uint8_t *p = pixels + (size_t)y * stride, *end = p + width * 4; p < end; p += 4)
-            p[0] = 255 - p[0], p[1] = 255 - p[1], p[2] = 255 - p[2];
+    float width  = 0;
+    float height = 0;
+    float shown  = 0; // its longer side in CSS pixels, where that is known
+    // The box it is drawn in, in CSS pixels (a drawing that says no size of its
+    // own is as large as that).
+    float boxWidth = 0, boxHeight = 0;
+};
+
+// Whether an SVG says how large it is, by its sides or by a viewBox; if not and
+// the box it is for is known, it is given that size.
+bool svgHasSize(std::string& svg, const Fit& fit)
+{
+    size_t start = svg.find("<svg");
+    size_t end   = start == std::string::npos ? start : svg.find('>', start);
+    if (end == std::string::npos)
+        return true;
+    std::string tag = svg.substr(start, end - start);
+    auto has        = [&](const char* name) {
+        for (size_t at = tag.find(name); at != std::string::npos; at = tag.find(name, at + 1))
+            if (std::isspace((unsigned char)tag[at - 1]))
+                return true;
+        return false;
+    };
+    bool width = has("width="), height = has("height=");
+    if (has("viewBox=") || (width && height))
+        return true;
+    if (fit.boxWidth > 0 && fit.boxHeight > 0)
+    {
+        char size[48];
+        if (!height)
+        {
+            std::snprintf(size, sizeof size, " height=\"%.6g\"", fit.boxHeight);
+            svg.insert(start + 4, size);
+        }
+        if (!width)
+        {
+            std::snprintf(size, sizeof size, " width=\"%.6g\"", fit.boxWidth);
+            svg.insert(start + 4, size);
+        }
+    }
+    return false;
 }
+
+struct Look
+{
+    bool ink = false;
+    web_color color;
+    picture_filter::Filter filter;
+
+    std::string text() const
+    {
+        if (!ink && !filter.any())
+            return {};
+        std::string out = LOOK;
+        char hex[16];
+        std::snprintf(hex, sizeof hex, "%02x%02x%02x%02x", color.red, color.green, color.blue, color.alpha);
+        out += ink ? hex : "-";
+        return filter.any() ? out + ":" + filter.text() : out;
+    }
+    static Look of(const std::string& src)
+    {
+        Look look;
+        size_t at = lookAt(src);
+        if (at == src.size())
+            return look;
+        at += std::strlen(LOOK);
+        unsigned r = 0, g = 0, b = 0, a = 255;
+        if (std::sscanf(src.c_str() + at, "%2x%2x%2x%2x", &r, &g, &b, &a) == 4)
+            look.ink = true, look.color = web_color(r, g, b, a);
+        if (size_t colon = src.find(':', at); colon != std::string::npos)
+            look.filter = picture_filter::Filter::fromText(src.substr(colon + 1));
+        return look;
+    }
+};
 
 // Payload of a "data:[<type>][;base64],<data>" URI; empty if malformed.
 std::string decodeDataUri(const std::string& uri)
@@ -455,6 +524,7 @@ class NvgContainer : public document_container
     std::vector<FontFace> fontFaces; // the current document's @font-face rules
     position visible;                // the part of the document on screen
     int transforms = 0;              // the transforms being drawn in
+    std::vector<float> fades; // the opacity of what is being drawn, one per element around it
 
     void clearImages()
     {
@@ -479,6 +549,9 @@ class NvgContainer : public document_container
         bool italic;
         int decoration;
         font_metrics metrics;
+        // CSS pixels after each letter, and added to each space.
+        float letterSpacing = 0;
+        float wordSpacing   = 0;
         // Whether the face is really bold or italic, and the characters it has
         // (null: not known, the system font): those need nothing synthetic.
         bool realBold          = false;
@@ -488,6 +561,17 @@ class NvgContainer : public document_container
         // has them, before the face's (regular) fallbacks made bold.
         int boldFace               = -1;
         const hb_set_t* boldCovers = nullptr;
+        // How the lines of `decoration` look; a width of 0 is the font's own.
+        web_color lineColor             = web_color::current_color;
+        text_decoration_style lineStyle = text_decoration_style_solid;
+        float lineWidth                 = 0;
+        // text-shadow, the first on top.
+        struct Shadow
+        {
+            float x, y, blur;
+            web_color color;
+        };
+        std::vector<Shadow> shadows;
     };
 
     struct Image
@@ -500,10 +584,17 @@ class NvgContainer : public document_container
         // each frame ends, in ms from the start of the loop.
         std::vector<int> frames;
         std::vector<int> frameEnds;
+        Look look;
+        // A picture shown much smaller than it is has a texture for that size.
+        bool fitted = false;
+        // A blurred one: how long it is on the card, in CSS pixels, for that blur.
+        float blurredFor = 0;
         // SVG: the document, rasterised again at the size it is drawn
         // (texWidth x texHeight pixels now; also a picture's, made smaller).
         std::shared_ptr<lunasvg::Document> svg;
-        bool inverted = false;
+        bool stretch  = false; // (an SVG that fills any box, whatever its shape)
+        bool open     = false; // (an SVG without a size: as large as its box)
+        float boxWidth = 0, boxHeight = 0; // (that box, once it was drawn)
         int texWidth  = 0;
         int texHeight = 0;
 
@@ -542,6 +633,7 @@ class NvgContainer : public document_container
             int end                = 0;
             for (int i = 0; i < count; i++)
             {
+                img.look.filter.recolor(pixels + frameSize * i, w, h, w * 4);
                 int id = nvgCreateImageRGBA(vg, w, h, 0, pixels + frameSize * i);
                 if (i == 0)
                     img.id = id;
@@ -584,15 +676,28 @@ class NvgContainer : public document_container
     // A decoded picture (null: it wasn't one) as a texture, laid out at its own
     // size. Photos have many times the screen's pixels, and a few of them
     // filled the console's graphics memory.
-    void uploadPicture(Image& img, const uint8_t* pixels, int w, int h, int orientation = 1)
+    void uploadPicture(Image& img, uint8_t* pixels, int w, int h, int orientation, Fit fit)
     {
         if (!pixels)
             return;
         img.width    = orientation >= 5 ? h : w;
         img.height   = orientation >= 5 ? w : h;
-        auto smaller = downscaleRgba(pixels, w, h, pictureLongest(w, h, pictureMemoryLeft()));
+        int longest = pictureLongest(w, h, pictureMemoryLeft());
+        // Twice as many pixels as it is shown with, or all of them if that
+        // isn't many more: a texture drawn far smaller than it is looks jagged.
+        float share = std::max(fit.width / img.width, fit.height / img.height);
+        if (share > 0 && share < 1 / 3.0f)
+        {
+            longest    = std::min(longest, std::max(8, (int)std::ceil(std::max(w, h) * share * 2)));
+            img.fitted = true;
+        }
+        // (how large a blurred one is on the card is only known once it is drawn)
+        img.blurredFor = fit.shown > 0 ? fit.shown : std::min(800, std::max(w, h));
+        auto smaller   = img.look.filter.blur > 0 ? img.look.filter.blurred(pixels, w, h, img.blurredFor)
+                                                  : downscaleRgba(pixels, w, h, longest);
         if (!smaller.empty())
             pixels = smaller.data();
+        img.look.filter.recolor(pixels, w, h, w * 4);
         auto upright = uprightRgba(pixels, w, h, orientation);
         img.id       = nvgCreateImageRGBA(vg, w, h, 0, upright.empty() ? pixels : upright.data());
         img.texWidth = w, img.texHeight = h;
@@ -600,35 +705,35 @@ class NvgContainer : public document_container
 
     // PNG, JPEG, GIF (animated too), BMP via NanoVG's stb_image; WebP via
     // libwebp; SVG (including Anki's LaTeX SVGs) via lunasvg.
-    // `path` is only used to recognise SVG by extension; `look`: see INK.
-    Image decodeImage(const std::string& path, const std::string& data, const std::string& look = "")
+    // `path` is only used to recognise SVG by extension.
+    Image decodeImage(const std::string& path, const std::string& data, const Look& look = {}, Fit fit = {})
     {
         Image img;
-        img.inverted = look == INVERT;
+        img.look   = look;
         if (data.empty())
             return img;
         if (isWebp(data))
         {
             int w = 0, h = 0;
             uint8_t* pixels = WebPDecodeRGBA((const uint8_t*)data.data(), data.size(), &w, &h);
-            if (pixels && img.inverted)
-                invertColors(pixels, w, h, w * 4);
-            uploadPicture(img, pixels, w, h);
+            uploadPicture(img, pixels, w, h, 1, fit);
             WebPFree(pixels);
         }
         else if (isSvg(path, data))
         {
             registerSvgFonts();
-            if (look.rfind(INK, 0) == 0)
+            img.stretch = data.find("preserveAspectRatio=\"none\"") != std::string::npos;
+            std::string drawing = data;
+            img.open            = !svgHasSize(drawing, fit);
+            if (look.ink)
             {
-                unsigned r = 0, g = 0, b = 0, a = 255;
-                std::sscanf(look.c_str() + std::strlen(INK), "%2x%2x%2x%2x", &r, &g, &b, &a);
+                const web_color& c = look.color;
                 char color[48];
-                std::snprintf(color, sizeof color, "rgba(%u,%u,%u,%.3f)", r, g, b, a / 255.0);
-                img.svg = lunasvg::Document::loadFromData(svgInColor(data, color));
+                std::snprintf(color, sizeof color, "rgba(%u,%u,%u,%.3f)", c.red, c.green, c.blue, c.alpha / 255.0);
+                img.svg = lunasvg::Document::loadFromData(svgInColor(drawing, color));
             }
             else
-                img.svg = lunasvg::Document::loadFromData(data);
+                img.svg = lunasvg::Document::loadFromData(drawing);
             if (!img.svg)
                 return img;
             float w    = img.svg->width() > 0 ? img.svg->width() : 300.0f;
@@ -640,16 +745,14 @@ class NvgContainer : public document_container
             float scale = std::min(1.0f, 512.0f / std::max(w, h));
             rasteriseSvg(img, (int)std::ceil(w * scale), (int)std::ceil(h * scale));
         }
-        else if (isGif(data) && decodeGif(data, img))
+        else if (isGif(data) && look.filter.blur <= 0 && decodeGif(data, img))
         {
         }
         else
         {
             int w = 0, h = 0, comp = 0;
             stbi_uc* pixels = stbi_load_from_memory((const stbi_uc*)data.data(), (int)data.size(), &w, &h, &comp, 4);
-            if (pixels && img.inverted)
-                invertColors(pixels, w, h, w * 4);
-            uploadPicture(img, pixels, w, h, jpegOrientation(data));
+            uploadPicture(img, pixels, w, h, jpegOrientation(data), fit);
             stbi_image_free(pixels);
         }
         if (img.id <= 0)
@@ -677,8 +780,7 @@ class NvgContainer : public document_container
             return;
         }
         bitmap.convertToRGBA();
-        if (img.inverted)
-            invertColors(bitmap.data(), bitmap.width(), bitmap.height(), bitmap.stride());
+        img.look.filter.recolor(bitmap.data(), bitmap.width(), bitmap.height(), bitmap.stride());
         int id = uploadRgba(vg, bitmap.data(), bitmap.width(), bitmap.height(), bitmap.stride());
         if (id <= 0)
         {
@@ -714,13 +816,18 @@ class NvgContainer : public document_container
     CardView* view;
     std::map<std::string, Image> images;
     std::set<std::string> usedImages; // what the current layout asked for
+    std::map<std::string, Fit> wanted; // the sizes its styles give them
 
   public:
     // Images stay loaded from one layout of a card to the next (scripts,
     // hints and the answer side lay it out again): only those the new page
     // no longer uses are dropped, instead of reading them all from the SD
     // card again.
-    void beginLayout() { usedImages.clear(); }
+    void beginLayout()
+    {
+        usedImages.clear();
+        wanted.clear();
+    }
     void endLayout()
     {
         NVGcontext* ctx = brls::Application::getNVGContext();
@@ -742,6 +849,16 @@ class NvgContainer : public document_container
         }
     }
 
+    // Letters advance by whole pixels of the screen: a layout measured at
+    // another size than it is drawn at has uneven spaces between its words.
+    // (nvgRestore ends it)
+    void measureAsDrawn(float scale)
+    {
+        nvgSave(vg);
+        nvgResetTransform(vg);
+        nvgScale(vg, scale, scale);
+    }
+
   private:
 
     void applyFont(const Font* f)
@@ -749,12 +866,16 @@ class NvgContainer : public document_container
         nvgFontFaceId(vg, f->face);
         nvgFontSize(vg, f->size);
         nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE);
+        nvgTextLetterSpacing(vg, f->letterSpacing);
     }
 
     std::string resolve(std::string src) const
     {
         if (isOccludedImage(src))
             src.resize(src.size() - std::strlen(OCCLUDED_IMAGE));
+        // (as scripts see it: img.src is the whole address)
+        if (constexpr const char* page = "http://127.0.0.1/"; src.rfind(page, 0) == 0)
+            src.erase(0, std::strlen(page));
         if (src.empty() || src.find("://") != std::string::npos || src.rfind("data:", 0) == 0)
             return {};
         // A query or fragment is not part of the file name ("font.eot?#iefix",
@@ -767,8 +888,13 @@ class NvgContainer : public document_container
             return {};
         // Absolute: files the backend made, such as rendered maths (Anki media
         // file names never contain '/').
-        if (src[0] == '/')
-            return fileExists(src) ? src : std::string();
+        if (src[0] == '/' && fileExists(src))
+            return src;
+        // "/a.png" and "./a.png": the media folder is the root of the card's page
+        while (src[0] == '/' || src.rfind("./", 0) == 0)
+            src.erase(0, src[0] == '/' ? 1 : 2);
+        if (src.empty())
+            return {};
         std::string path = mediaDir + "/" + src;
         if (mediaFileExists(path))
             return path;
@@ -1092,7 +1218,16 @@ class NvgContainer : public document_container
         f->weight     = descr.weight;
         f->italic     = descr.style == font_style_italic;
         f->decoration = descr.decoration_line;
+        f->lineColor  = descr.decoration_color;
+        f->lineStyle  = descr.decoration_style;
+        if (const css_length& width = descr.decoration_thickness; !width.is_predefined())
+            f->lineWidth = width.units() == css_units_em           ? width.val() * f->size
+                           : width.units() == css_units_percentage ? width.val() * f->size / 100
+                                                                   : width.val();
+        if (!descr.text_shadow.empty())
+            f->shadows = textShadows(descr.text_shadow, f->size);
         FontFace* face = nullptr;
+        bool system    = false;
         if (int id = cardFont(descr.family, descr.weight, f->italic, &face); id >= 0)
         {
             f->face       = id;
@@ -1103,6 +1238,7 @@ class NvgContainer : public document_container
         else
         {
             genericFont(descr.family, f);
+            system = genericFamily(descr.family) == Generic::Sans;
         }
         if (f->weight >= 600)
             if (const Variant* v = variantFont("BIZUDPGothic-Bold.ttf"); v && v->id != f->face)
@@ -1110,15 +1246,36 @@ class NvgContainer : public document_container
 
         float ascender = 0, descender = 0, lineHeight = 0, bounds[4] = {};
         applyFont(f);
+        // (bold words stand on the same line as the rest)
+        if (system)
+            nvgFontFaceId(vg, brls::Application::getFont(brls::FONT_REGULAR));
         nvgTextMetrics(vg, &ascender, &descender, &lineHeight);
+        nvgFontFaceId(vg, f->face);
         nvgTextBounds(vg, 0, 0, "x", nullptr, bounds);
         float xHeight = bounds[3] - bounds[1];
         float zeroWidth = nvgTextBounds(vg, 0, 0, "0", nullptr, nullptr);
 
+        f->letterSpacing = descr.letter_spacing;
+        f->wordSpacing   = descr.word_spacing;
+
+        // A line as tall as a browser's: whole pixels above and below the
+        // baseline, and the font's own gap shared between the two. The console's
+        // font has no room of its own between lines; templates are made with
+        // Arial, whose lines are 1.15 times the size.
+        float gap = std::max(0.0f, lineHeight - (ascender - descender));
+        float up = ascender, down = -descender;
+        if (system)
+        {
+            up   = std::max(up, f->size * 0.905f);
+            down = std::max(down, f->size * 0.212f);
+            gap  = std::max(0.0f, std::max(lineHeight, f->size * 1.149f) - up - down);
+        }
+        up = std::round(up), down = std::round(down), gap = std::round(gap);
+
         f->metrics.font_size = f->size;
-        f->metrics.ascent    = ascender;
-        f->metrics.descent   = -descender;
-        f->metrics.height    = lineHeight;
+        f->metrics.ascent    = up + gap / 2;
+        f->metrics.descent   = down + gap / 2;
+        f->metrics.height    = up + down + gap;
         f->metrics.x_height  = xHeight > 0 ? xHeight : f->size * 0.5f;
         f->metrics.ch_width  = zeroWidth;
         // vertical-align: super/sub (<sup>, <sub>), as browsers place them.
@@ -1130,6 +1287,27 @@ class NvgContainer : public document_container
     }
 
     void delete_font(uint_ptr hFont) override { delete (Font*)hFont; }
+
+    std::vector<Font::Shadow> textShadows(const std::string& css, float fontSize)
+    {
+        std::vector<Font::Shadow> out;
+        for (const auto& shadow : parse_comma_separated_list(normalize(css, f_componentize | f_remove_whitespace)))
+        {
+            float len[3]    = {};
+            int count       = 0;
+            web_color color = web_color::current_color;
+            for (const css_token& t : shadow)
+            {
+                if (isCssLength(t) && count < 3)
+                    len[count++] = cssLength(t, fontSize);
+                else
+                    parse_color(t, color, this);
+            }
+            if (count >= 2 && (color.alpha > 0 || color.is_current_color))
+                out.push_back({ len[0], len[1], std::max(0.0f, len[2]), color });
+        }
+        return out;
+    }
 
     // A word in drawing order: runs HarfBuzz shapes (Devanagari, Thai,
     // Arabic, Hebrew; shaping.cpp) and text NanoVG draws as it is.
@@ -1213,6 +1391,13 @@ class NvgContainer : public document_container
         nvgFontFaceId(vg, p.face);
         float w = nvgTextBounds(vg, 0, 0, p.text.c_str(), nullptr, nullptr);
         nvgFontFaceId(vg, f->face);
+        // (NanoVG spaces letters from one to the next; CSS after the last too.)
+        if (!p.text.empty())
+            w += f->letterSpacing;
+        if (f->wordSpacing != 0)
+            for (size_t i = 0; i < p.text.size(); i++)
+                if (p.text[i] == ' ' || (p.text[i] == '\xC2' && p.text[i + 1] == '\xA0'))
+                    w += f->wordSpacing;
         return w;
     }
 
@@ -1232,15 +1417,11 @@ class NvgContainer : public document_container
         return wordWidth(logical, f);
     }
 
-    void draw_text(uint_ptr, const char* logical, uint_ptr hFont, web_color color, const position& pos) override
+    // A word with its first letter at `x`, in the fill's colour (the font
+    // applied).
+    void drawWord(const std::vector<Piece>& word, const Font* f, float x, float baseline)
     {
-        auto* f = (Font*)hFont;
-        applyFont(f);
-        float baseline = pos.y + pos.height - f->metrics.descent;
-        nvgFillColor(vg, toNvg(color));
-
-        float x = pos.x;
-        for (const Piece& p : pieces(logical, f))
+        for (const Piece& p : word)
         {
             nvgFontFaceId(vg, p.face);
             auto once = [&](float at) {
@@ -1265,26 +1446,113 @@ class NvgContainer : public document_container
             x += pieceWidth(p, f);
         }
         nvgFontFaceId(vg, f->face);
+    }
 
-        if (f->decoration & (text_decoration_line_underline | text_decoration_line_line_through))
+    void draw_text(uint_ptr, const char* logical, uint_ptr hFont, web_color color, const position& pos) override
+    {
+        auto* f = (Font*)hFont;
+        if (f->shadows.empty())
         {
-            float w = wordWidth(logical, f);
-            nvgStrokeColor(vg, toNvg(color));
-            nvgStrokeWidth(vg, std::max(1.0f, f->size / 16.0f));
-            nvgBeginPath(vg);
-            if (f->decoration & text_decoration_line_underline)
-            {
-                nvgMoveTo(vg, pos.x, baseline + 2);
-                nvgLineTo(vg, pos.x + w, baseline + 2);
-            }
-            if (f->decoration & text_decoration_line_line_through)
-            {
-                float y = baseline - f->metrics.x_height / 2;
-                nvgMoveTo(vg, pos.x, y);
-                nvgLineTo(vg, pos.x + w, y);
-            }
-            nvgStroke(vg);
+            finishText();
+            drawText(logical, f, color, pos);
+            return;
         }
+        // The shadows of a line's words are behind all of them: the words wait
+        // for something else to be drawn.
+        if (!waiting.empty() && waiting.back().font != f)
+            finishText();
+        applyFont(f);
+        float baseline  = onRow(pos.y + pos.height - f->metrics.descent);
+        const auto word = pieces(logical, f);
+        nvgSave(vg);
+        for (auto s = f->shadows.rbegin(); s != f->shadows.rend(); ++s)
+        {
+            nvgFillColor(vg, toNvg(s->color.is_current_color ? color : s->color));
+            // (NanoVG's blur of n spreads as a browser's of 1.15n)
+            nvgFontBlur(vg, s->blur * 0.87f);
+            drawWord(word, f, pos.x + s->x, baseline + s->y);
+        }
+        nvgRestore(vg);
+        waiting.push_back({ logical, f, color, pos });
+    }
+
+    // The words whose shadows are drawn (draw_text), before anything else is.
+    struct WaitingText
+    {
+        std::string text;
+        Font* font;
+        web_color color;
+        position pos;
+    };
+    std::vector<WaitingText> waiting;
+
+    void finishText()
+    {
+        for (const WaitingText& w : waiting)
+            drawText(w.text, w.font, w.color, w.pos);
+        waiting.clear();
+    }
+
+    void drawText(const std::string& logical, const Font* f, web_color color, const position& pos)
+    {
+        applyFont(f);
+        float baseline = onRow(pos.y + pos.height - f->metrics.descent);
+        nvgFillColor(vg, toNvg(color));
+        drawWord(pieces(logical, f), f, pos.x, baseline);
+        if (f->decoration & (text_decoration_line_underline | text_decoration_line_line_through | text_decoration_line_overline))
+        {
+            float w = wordWidth(logical, f), width = f->lineWidth > 0 ? f->lineWidth : std::max(1.0f, f->size / 16.0f);
+            NVGcolor ink = toNvg(f->lineColor.is_current_color ? color : f->lineColor);
+            if (f->decoration & text_decoration_line_underline)
+                decorationLine(pos.x, baseline + 1.3f + width / 2, w, width, f->lineStyle, ink);
+            if (f->decoration & text_decoration_line_line_through)
+                decorationLine(pos.x, baseline - f->metrics.x_height / 2, w, width, f->lineStyle, ink);
+            if (f->decoration & text_decoration_line_overline)
+                decorationLine(pos.x, baseline - f->metrics.ascent + width / 2, w, width, f->lineStyle, ink);
+        }
+    }
+
+    // A line under, over or through a word, around height `y`. Its pattern goes
+    // on from one word to the next.
+    void decorationLine(float x, float y, float w, float width, text_decoration_style style, NVGcolor ink)
+    {
+        nvgBeginPath(vg);
+        nvgFillColor(vg, ink);
+        if (style == text_decoration_style_wavy)
+        {
+            float half = std::max(2.0f, width * 2), up = std::max(1.5f, width * 1.5f);
+            y += up; // (clear of the letters)
+            nvgSave(vg);
+            nvgIntersectScissor(vg, x, y - up - width, w, 2 * (up + width));
+            for (float at = std::floor(x / (2 * half)) * 2 * half; at < x + w; at += 2 * half)
+            {
+                nvgMoveTo(vg, at, y);
+                nvgQuadTo(vg, at + half / 2, y - 2 * up, at + half, y);
+                nvgQuadTo(vg, at + half * 1.5f, y + 2 * up, at + 2 * half, y);
+            }
+            nvgStrokeColor(vg, ink);
+            nvgStrokeWidth(vg, width);
+            nvgStroke(vg);
+            nvgRestore(vg);
+            return;
+        }
+        if (style == text_decoration_style_dotted || style == text_decoration_style_dashed)
+        {
+            float dash = style == text_decoration_style_dotted ? width : width * 3;
+            for (float at = std::floor(x / (2 * dash)) * 2 * dash; at < x + w; at += 2 * dash)
+            {
+                float from = std::max(at, x), to = std::min(at + dash, x + w);
+                if (to > from)
+                    nvgRect(vg, from, y - width / 2, to - from, width);
+            }
+        }
+        else
+        {
+            nvgRect(vg, x, y - width / 2, w, width);
+            if (style == text_decoration_style_double)
+                nvgRect(vg, x, y + width * 1.5f, w, width);
+        }
+        nvgFill(vg);
     }
 
     pixel_t pt_to_px(float pt) const override { return pt * 96.0f / 72.0f; }
@@ -1293,19 +1561,16 @@ class NvgContainer : public document_container
     pixel_t get_default_font_size() const override { return 16; }
     const char* get_default_font_name() const override { return "sans-serif"; }
 
-    void draw_list_marker(uint_ptr hdc, const list_marker& marker) override
+    void draw_list_marker(uint_ptr, const list_marker& marker) override
     {
+        finishText();
         const position& p = marker.pos;
         nvgBeginPath(vg);
         switch (marker.marker_type)
         {
-            case list_style_type_none:
-                return;
             case list_style_type_disc:
                 nvgCircle(vg, p.x + p.width / 2, p.y + p.height / 2, p.width / 2);
-                nvgFillColor(vg, toNvg(marker.color));
-                nvgFill(vg);
-                return;
+                break;
             case list_style_type_circle:
                 nvgCircle(vg, p.x + p.width / 2, p.y + p.height / 2, p.width / 2 - 0.5f);
                 nvgStrokeColor(vg, toNvg(marker.color));
@@ -1314,37 +1579,49 @@ class NvgContainer : public document_container
                 return;
             case list_style_type_square:
                 nvgRect(vg, p.x, p.y, p.width, p.height);
-                nvgFillColor(vg, toNvg(marker.color));
-                nvgFill(vg);
-                return;
-            default:
-                if (marker.font)
-                {
-                    // Numbered lists: right-aligned "n." before the item.
-                    std::string label = std::to_string(marker.index) + ".";
-                    float w           = text_width(label.c_str(), marker.font);
-                    position at       = p;
-                    at.x              = p.x + p.width - w;
-                    draw_text(hdc, label.c_str(), marker.font, marker.color, at);
-                }
+                break;
+            case list_style_type_disclosure_closed:
+                nvgMoveTo(vg, p.x, p.y);
+                nvgLineTo(vg, p.x, p.y + p.height);
+                nvgLineTo(vg, p.x + p.width * 0.86f, p.y + p.height * 0.5f);
+                break;
+            case list_style_type_disclosure_open:
+                nvgMoveTo(vg, p.x, p.y + p.height * 0.07f);
+                nvgLineTo(vg, p.x + p.width * 0.5f, p.y + p.height * 0.93f);
+                nvgLineTo(vg, p.x + p.width, p.y + p.height * 0.07f);
+                break;
+            default: // (numbers come as text)
                 return;
         }
+        nvgFillColor(vg, toNvg(marker.color));
+        nvgFill(vg);
     }
 
     // Formulas and inline SVG in the colour of their text; LaTeX pictures
-    // (black, see-through) inverted in night mode, as in Anki.
+    // (black, see-through) inverted in night mode, as in Anki; the filters of
+    // the picture's style, and of the elements around it.
     std::string image_source(const element& el, const std::string& src) override
     {
-        if (el.get_attr("data-ankinx-ink"))
+        Look look;
+        if (el.get_attr("data-ankinx-ink") || src.rfind("data:image/svg+xml;ink,", 0) == 0)
+            look.ink = true, look.color = el.css().get_color();
+        const char* name = el.get_attr("class");
+        if (name && std::strcmp(name, "latex") == 0 && card_document::nightMode())
+            look.filter.add("invert(1)");
+        look.filter.add(el.css().get_filter());
+        for (element::ptr up = el.parent(); up; up = up->parent())
+            look.filter.add(up->css().get_filter());
+        std::string shown = src + look.text();
+        // (the size its style gives it: what of it to keep, when it is loaded)
+        const css_length &w = el.css().get_width(), &h = el.css().get_height();
+        auto pixels = [](const css_length& l) { return l.is_predefined() || l.units() == css_units_percentage ? 0.0f : (float)l.val(); };
+        if (float width = pixels(w), height = pixels(h); width > 0 || height > 0)
         {
-            web_color c = el.css().get_color();
-            char ink[16];
-            std::snprintf(ink, sizeof ink, "%s%02x%02x%02x%02x", INK, c.red, c.green, c.blue, c.alpha);
-            return src + ink;
+            Fit& fit   = wanted[shown];
+            fit.width  = std::max(fit.width, width * view->scale());
+            fit.height = std::max(fit.height, height * view->scale());
         }
-        if (const char* name = el.get_attr("class"); name && std::strcmp(name, "latex") == 0 && card_document::nightMode())
-            return src + INVERT;
-        return src;
+        return shown;
     }
 
     void load_image(const char* src, const char*, bool) override
@@ -1354,29 +1631,75 @@ class NvgContainer : public document_container
             return;
         if (!vg)
             return; // not drawn yet: loaded on the next layout
-        if (std::strncmp(src, "data:", 5) == 0)
+        auto fit    = wanted.find(src);
+        images[src] = readImage(src, fit == wanted.end() ? Fit() : fit->second);
+    }
+
+    Image readImage(const std::string& src, Fit fit)
+    {
+        Look look        = Look::of(src);
+        std::string name = src.substr(0, lookAt(src));
+        if (name.rfind("data:", 0) == 0)
         {
-            std::string uri = src, look = uri.substr(lookAt(uri));
-            uri.resize(uri.size() - look.size());
-            bool svg    = uri.rfind("data:image/svg", 0) == 0;
-            images[src] = decodeImage(svg ? "inline.svg" : "inline", decodeDataUri(uri), look);
-            return;
+            bool svg = name.rfind("data:image/svg", 0) == 0;
+            return decodeImage(svg ? "inline.svg" : "inline", decodeDataUri(name), look, fit);
         }
         using steady     = std::chrono::steady_clock;
         auto ms          = [](steady::time_point a, steady::time_point b) {
             return (long)std::chrono::duration_cast<std::chrono::milliseconds>(b - a).count();
         };
         auto start       = steady::now();
-        std::string path = resolve(src);
+        std::string path = resolve(name);
         auto found       = steady::now();
-        Image& img       = images[src] = path.empty() ? Image() : decodeImage(path, readFile(path), std::string(src).substr(lookAt(src)));
+        Image img        = path.empty() ? Image() : decodeImage(path, readFile(path), look, fit);
         auto done        = steady::now();
         if (path.empty())
-            brls::Logger::warning("card image {}: not found ({} ms looking)", src, ms(start, found));
+            brls::Logger::warning("card image {}: not found ({} ms looking)", name, ms(start, found));
         else
             brls::Logger::info("card image {}: found in {} ms, read and decoded in {} ms, {}x{}, texture {}x{} id {}",
-                               src, ms(start, found), ms(found, done), img.width, img.height,
+                               name, ms(start, found), ms(found, done), img.width, img.height,
                                img.texWidth ? img.texWidth : img.width, img.texHeight ? img.texHeight : img.height, img.id);
+        return img;
+    }
+
+    // A picture drawn at `box` (document pixels): loaded again when far fewer
+    // of its pixels are enough (only seen now, for one sized by the space there
+    // is), or when it had been and now more are needed.
+    void fitPicture(const std::string& src, Image& img, const position& box)
+    {
+        if (!img.frames.empty() || img.width <= 0 || img.height <= 0)
+            return;
+        if (img.look.filter.blur > 0)
+        {
+            // Blurred for the size it was thought to have on the card: once
+            // more for the one it has, so that it is as blurred as asked.
+            Fit fit { 0, 0, std::max((float)box.width, (float)box.height) };
+            if (std::abs(img.blurredFor - fit.shown) > fit.shown * 0.15f)
+                if (Image again = readImage(src, fit); again.id > 0)
+                {
+                    nvgDeleteImage(vg, img.id);
+                    img = again;
+                }
+            return;
+        }
+        float xf[6];
+        nvgCurrentTransform(vg, xf);
+        float scale = std::sqrt(xf[0] * xf[0] + xf[1] * xf[1]);
+        Fit fit { (float)box.width * scale, (float)box.height * scale };
+        float share = std::max(fit.width / img.width, fit.height / img.height);
+        float has   = (float)std::max(img.texWidth, img.texHeight) / std::max(img.width, img.height);
+        bool more   = img.fitted && has < share * 0.9f && has < 1;
+        // (a huge one is not worth reading twice)
+        bool less = !img.fitted && share > 0 && has > share * 3 && (float)img.width * img.height < 4e6f &&
+            std::max(img.texWidth, img.texHeight) > 32;
+        if (!more && !less)
+            return;
+        Image again = readImage(src, fit);
+        if (again.id <= 0)
+            return;
+        again.fitted = true;
+        nvgDeleteImage(vg, img.id);
+        img = again;
     }
 
     void get_image_size(const char* src, const char*, size& sz) override
@@ -1395,21 +1718,55 @@ class NvgContainer : public document_container
         auto it = images.find(url);
         if (it == images.end() || it->second.id <= 0)
             return;
-        const position& o = layer.origin_box;
-        const position& c = layer.clip_box;
+        finishText();
+        const bool once  = layer.repeat == background_repeat_no_repeat;
+        position o       = once ? onPixels(layer.origin_box) : layer.origin_box;
+        const position c = once ? onPixels(layer.clip_box) : layer.clip_box;
         if (o.width.value() <= 0 || o.height.value() <= 0)
             return;
-        if (it->second.svg)
-            fitSvg(it->second, o);
+        if (Image& img = it->second; img.svg)
+        {
+            const float boxWidth = o.width, boxHeight = o.height;
+            if (img.open && (std::abs(img.boxWidth - boxWidth) > 0.5f || std::abs(img.boxHeight - boxHeight) > 0.5f))
+            {
+                if (Image again = readImage(url, Fit { 0, 0, 0, boxWidth, boxHeight }); again.id > 0)
+                {
+                    nvgDeleteImage(vg, img.id);
+                    img = again;
+                }
+                img.boxWidth = boxWidth, img.boxHeight = boxHeight;
+            }
+            // A drawing keeps its shape, in the middle of its box.
+            if (!img.stretch && img.width > 0 && img.height > 0 && layer.repeat == background_repeat_no_repeat)
+            {
+                float fit = std::min((float)o.width / img.width, (float)o.height / img.height);
+                float w = img.width * fit, h = img.height * fit;
+                if (w < (float)o.width - 1 || h < (float)o.height - 1)
+                    o = position(o.x + (o.width - w) / 2, o.y + (o.height - h) / 2, w, h);
+            }
+            fitSvg(img, o);
+        }
+        else
+            fitPicture(url, img, o);
         nvgSave(vg);
         // litehtml clips inline images to the text line's height; a formula
         // taller than the line, or an inline SVG, must not be.
-        if (url.empty() || (url[0] != '/' && url.rfind("data:image/svg", 0) != 0))
+        bool cut = url.empty() || (url[0] != '/' && url.rfind("data:image/svg", 0) != 0);
+        if (cut)
             nvgIntersectScissor(vg, c.x, c.y, c.width, c.height);
         if (layer.repeat == background_repeat_no_repeat)
         {
+            // (object-fit: it may leave parts of its box empty, or stick out)
+            position part = o;
+            if (cut)
+            {
+                float x0 = std::max((float)o.x, (float)c.x), y0 = std::max((float)o.y, (float)c.y);
+                float x1 = std::min((float)(o.x + o.width), (float)(c.x + c.width));
+                float y1 = std::min((float)(o.y + o.height), (float)(c.y + c.height));
+                part     = position(x0, y0, std::max(0.0f, x1 - x0), std::max(0.0f, y1 - y0));
+            }
             nvgBeginPath(vg);
-            roundedRect(vg, o, layer.border_radius);
+            roundedRect(vg, part, layer.border_radius);
             nvgFillPaint(vg, nvgImagePattern(vg, o.x, o.y, o.width, o.height, 0, it->second.current(), 1.0f));
             nvgFill(vg);
         }
@@ -1559,15 +1916,63 @@ class NvgContainer : public document_container
             nvgText(vg, left, top + i * lineHeight, lines[i].c_str(), nullptr);
     }
 
+    // A box on whole pixels of the screen, as browsers paint them: no blurred
+    // edges, and no line between two that touch. (Not when it is turned.)
+    position onPixels(const position& p) const
+    {
+        float xf[6];
+        nvgCurrentTransform(vg, xf);
+        if (xf[1] != 0 || xf[2] != 0 || xf[0] <= 0 || xf[3] <= 0)
+            return p;
+        auto place = [&](float from, float size, int axis) {
+            float s = xf[axis * 3], move = xf[4 + axis];
+            // (halves go up, also those a sum came out just below)
+            float start = std::floor(from * s + move + 0.505f), end = std::floor((from + size) * s + move + 0.505f);
+            if (end == start && size * s > 1 / 16.0f)
+                end++;
+            return std::pair<float, float>((start - move) / s, (end - start) / s);
+        };
+        auto [x, w] = place(p.x, p.width, 0);
+        auto [y, h] = place(p.y, p.height, 1);
+        return position(x, y, w, h);
+    }
+
+    // A line of text stands on a whole row of pixels as well. (A little below
+    // its edge: NanoVG goes up to the next one.)
+    float onRow(float y) const
+    {
+        float xf[6];
+        nvgCurrentTransform(vg, xf);
+        if (xf[1] != 0 || xf[2] != 0 || xf[3] <= 0)
+            return y;
+        return (std::floor(y * xf[3] + xf[5] + 0.505f) + 0.2f - xf[5]) / xf[3];
+    }
+
+    // How many pixels of the screen one of the page is.
+    float pixelScale() const
+    {
+        float xf[6];
+        nvgCurrentTransform(vg, xf);
+        return std::max(0.01f, std::hypot(xf[0], xf[1]));
+    }
+
+    // How thick a border is, in whole pixels too: no less than one.
+    float onPixels(float thickness) const
+    {
+        const float s = pixelScale();
+        return thickness > 0 ? std::max(1.0f, std::floor(thickness * s + 0.01f)) / s : thickness;
+    }
+
     void draw_solid_fill(uint_ptr, const background_layer& layer, const web_color& color) override
     {
         if (color.alpha == 0)
             return;
+        finishText();
         nvgSave(vg);
-        const position& c = layer.clip_box;
+        const position c = onPixels(layer.clip_box);
         nvgIntersectScissor(vg, c.x, c.y, c.width, c.height);
         nvgBeginPath(vg);
-        roundedRect(vg, layer.border_box, layer.border_radius);
+        roundedRect(vg, onPixels(layer.border_box), layer.border_radius);
         nvgFillColor(vg, toNvg(color));
         nvgFill(vg);
         nvgRestore(vg);
@@ -1578,14 +1983,15 @@ class NvgContainer : public document_container
     {
         if (g.color_points.empty())
             return;
+        finishText();
         // NanoVG gradients have two stops: use the first and last.
         NVGcolor from = toNvg(g.color_points.front().color);
         NVGcolor to   = toNvg(g.color_points.back().color);
         nvgSave(vg);
-        const position& c = layer.clip_box;
+        const position c = onPixels(layer.clip_box);
         nvgIntersectScissor(vg, c.x, c.y, c.width, c.height);
         nvgBeginPath(vg);
-        roundedRect(vg, layer.border_box, layer.border_radius);
+        roundedRect(vg, onPixels(layer.border_box), layer.border_radius);
         nvgFillPaint(vg, nvgLinearGradient(vg, g.start.x, g.start.y, g.end.x, g.end.y, from, to));
         nvgFill(vg);
         nvgRestore(vg);
@@ -1605,37 +2011,287 @@ class NvgContainer : public document_container
             draw_solid_fill(hdc, layer, g.color_points.front().color);
     }
 
-    void draw_borders(uint_ptr, const borders& b, const position& p, bool) override
+    // One line of dots or dashes (`dash` long, as far from one another), from
+    // end to end: the spaces give or take a little so that both ends have one.
+    void dashedLine(float x0, float y0, float x1, float y1, float w, bool dots)
     {
-        const border* sides[4] = { &b.top, &b.right, &b.bottom, &b.left };
-        bool uniform = true;
-        for (const border* s : sides)
-            uniform = uniform && s->width == b.top.width && s->style == b.top.style && s->color == b.top.color;
-
-        if (uniform && b.top.width.value() > 0 && b.top.style != border_style_none &&
-            b.top.style != border_style_hidden)
+        float length = std::hypot(x1 - x0, y1 - y0), dash = dots ? w : w * (w >= 3 ? 2 : 3);
+        if (length <= 0 || w <= 0)
+            return;
+        float dx = (x1 - x0) / length, dy = (y1 - y0) / length;
+        int count  = std::max(1, (int)std::lround((length / dash + 1) / 2));
+        float step = count > 1 ? (length - dash) / (count - 1) : 0;
+        for (int i = 0; i < count; i++)
         {
-            float w = b.top.width;
+            float from = i * step, to = std::min(length, from + dash);
+            if (dots && w >= 3)
+                nvgCircle(vg, x0 + dx * (from + w / 2), y0 + dy * (from + w / 2), w / 2);
+            else
+            {
+                position p = onPixels(dy == 0 ? position(x0 + from, y0 - w / 2, to - from, w)
+                                              : position(x0 - w / 2, y0 + from, w, to - from));
+                nvgRect(vg, p.x, p.y, p.width, p.height);
+            }
+        }
+    }
+
+    // Each side's own shape: from its outer edge to its inner one, meeting its
+    // neighbours halfway around the corners (a box of no size with one side
+    // coloured is the usual way to draw a triangle).
+    void draw_borders(uint_ptr, const borders& b, const position& box, bool) override
+    {
+        finishText();
+        struct Side
+        {
+            float w;
+            border_style style;
+            web_color color;
+        };
+        auto read = [](const border& s) {
+            bool none = s.style == border_style_none || s.style == border_style_hidden;
+            return Side { none ? 0 : std::max(0.0f, (float)s.width), s.style, s.color };
+        };
+        Side sides[4] = { read(b.top), read(b.right), read(b.bottom), read(b.left) };
+        // (one that is all border, a triangle, is left as it is)
+        position p = box;
+        if ((float)p.width - sides[1].w - sides[3].w > 0.5f && (float)p.height - sides[0].w - sides[2].w > 0.5f)
+        {
+            p = onPixels(p);
+            for (Side& s : sides)
+                s.w = onPixels(s.w);
+        }
+        bool any = false, sameColor = true, sameWidth = true, plain = true;
+        const Side* first = nullptr;
+        for (const Side& s : sides)
+        {
+            sameWidth = sameWidth && s.w == sides[0].w;
+            if (s.w <= 0)
+                continue;
+            if (!first)
+                first = &s;
+            any       = any || s.color.alpha > 0;
+            sameColor = sameColor && s.color == first->color && s.style == first->style;
+            plain     = plain && s.style == border_style_solid;
+        }
+        if (!any)
+            return;
+
+        const float x0 = p.x, y0 = p.y, x1 = p.x + p.width, y1 = p.y + p.height;
+        const border_radiuses& r = b.radius;
+        bool round = r.top_left_x.value() > 0 || r.top_right_x.value() > 0 || r.bottom_right_x.value() > 0 ||
+            r.bottom_left_x.value() > 0;
+
+        if (sameWidth && sameColor && plain)
+        {
+            float w = sides[0].w;
             position inner(p.x + w / 2, p.y + w / 2, p.width - w, p.height - w);
+            border_radiuses mid = r;
+            for (pixel_t* v : { &mid.top_left_x, &mid.top_right_x, &mid.bottom_right_x, &mid.bottom_left_x })
+                *v = std::max(0.0f, (float)*v - w / 2);
             nvgBeginPath(vg);
-            roundedRect(vg, inner, b.radius);
-            nvgStrokeColor(vg, toNvg(b.top.color));
+            roundedRect(vg, inner, mid);
+            nvgStrokeColor(vg, toNvg(first->color));
             nvgStrokeWidth(vg, w);
             nvgStroke(vg);
             return;
         }
-        auto side = [&](const border& s, float x, float y, float w, float h) {
-            if (s.width.value() <= 0 || s.style == border_style_none || s.style == border_style_hidden)
-                return;
-            nvgBeginPath(vg);
-            nvgRect(vg, x, y, w, h);
-            nvgFillColor(vg, toNvg(s.color));
-            nvgFill(vg);
+
+        // The corners, from the top left one clockwise: outer radii, where the
+        // border's inside is, and the way to the middle of the box.
+        struct Corner
+        {
+            float x, y, rx, ry, bx, by, sx, sy;
         };
-        side(b.top, p.x, p.y, p.width, b.top.width);
-        side(b.bottom, p.x, p.y + p.height - b.bottom.width, p.width, b.bottom.width);
-        side(b.left, p.x, p.y, b.left.width, p.height);
-        side(b.right, p.x + p.width - b.right.width, p.y, b.right.width, p.height);
+        const Corner corners[4] = {
+            { x0, y0, r.top_left_x, r.top_left_y, sides[3].w, sides[0].w, 1, 1 },
+            { x1, y0, r.top_right_x, r.top_right_y, sides[1].w, sides[0].w, -1, 1 },
+            { x1, y1, r.bottom_right_x, r.bottom_right_y, sides[1].w, sides[2].w, -1, -1 },
+            { x0, y1, r.bottom_left_x, r.bottom_left_y, sides[3].w, sides[2].w, 1, -1 },
+        };
+        // A point of a corner's curve, `t` from its horizontal side's end (0)
+        // to its vertical side's (1), `depth` of the border's thickness inside.
+        auto at = [](const Corner& c, float t, float depth) {
+            float bx = c.bx * depth, by = c.by * depth;
+            float rx = std::max(0.0f, c.rx - bx), ry = std::max(0.0f, c.ry - by);
+            float angle = t * NVG_PI / 2;
+            return std::pair<float, float>(c.x + c.sx * (bx + rx * (1 - std::sin(angle))),
+                                           c.y + c.sy * (by + ry * (1 - std::cos(angle))));
+        };
+        // The part of the border between two depths, along `count` sides from
+        // side `i` on. It shares a corner with a neighbour that has a border;
+        // where that has none it goes to the end of the curve, getting thinner.
+        const int steps = round ? 8 : 1;
+        auto shape = [&](int i, int count, float from, float to) {
+            auto along = [&](float depth) {
+                std::vector<std::pair<float, float>> points;
+                auto arc = [&](const Corner& c, float begin, float end) {
+                    for (int k = 0; k <= steps; k++)
+                        points.push_back(at(c, begin + (end - begin) * k / steps, depth));
+                };
+                for (int n = 0; n < count; n++)
+                {
+                    // (a horizontal side leaves its corner at t = 0, a vertical one at t = 1)
+                    int side = (i + n) % 4;
+                    float t  = side % 2 == 0 ? 0 : 1;
+                    if (n > 0 || count == 4 || sides[(side + 3) % 4].w <= 0)
+                        arc(corners[side], 1 - t, t);
+                    else
+                        arc(corners[side], 0.5f, t);
+                    if (n == count - 1 && count < 4)
+                        arc(corners[(side + 1) % 4], t, sides[(side + 1) % 4].w > 0 ? 0.5f : 1 - t);
+                }
+                return points;
+            };
+            auto outer = along(from), inner = along(to);
+            if (count < 4)
+                outer.insert(outer.end(), inner.rbegin(), inner.rend());
+            for (size_t k = 0; k < outer.size(); k++)
+                k ? nvgLineTo(vg, outer[k].first, outer[k].second) : nvgMoveTo(vg, outer[k].first, outer[k].second);
+            nvgClosePath(vg);
+            if (count < 4)
+                return;
+            for (size_t k = 0; k < inner.size(); k++)
+                k ? nvgLineTo(vg, inner[k].first, inner[k].second) : nvgMoveTo(vg, inner[k].first, inner[k].second);
+            nvgClosePath(vg);
+            nvgPathWinding(vg, NVG_HOLE);
+        };
+
+        if (sameColor && plain)
+        {
+            nvgFillColor(vg, toNvg(first->color));
+            bool all = sides[0].w > 0 && sides[1].w > 0 && sides[2].w > 0 && sides[3].w > 0;
+            for (int i = 0; i < 4; i++)
+            {
+                // (from where a border begins, to where it ends)
+                if (sides[i].w <= 0 || (all ? i > 0 : sides[(i + 3) % 4].w > 0))
+                    continue;
+                int count = 1;
+                while (count < 4 && sides[(i + count) % 4].w > 0)
+                    count++;
+                nvgBeginPath(vg);
+                shape(i, count, 0, 1);
+                nvgFill(vg);
+            }
+            return;
+        }
+        // The sides in the light and in the shadow of a border that looks carved.
+        auto shaded = [](web_color c, bool light) {
+            auto towards = [](web_color c, bool light) {
+                float v    = std::max({ c.red, c.green, c.blue }) / 255.0f;
+                float to   = light ? std::min(1.0f, v + 0.33f) : std::max(0.0f, v - 0.33f);
+                auto shift = [&](litehtml::byte part) {
+                    return litehtml::byte(std::min(255.0f, (v > 0 ? part / 255.0f / v * to : to) * 256));
+                };
+                return web_color(shift(c.red), shift(c.green), shift(c.blue), c.alpha);
+            };
+            auto linear = [](litehtml::byte part) { return std::pow(part / 255.0f, 2.2f); };
+            float bright = 0.2126f * linear(c.red) + 0.7152f * linear(c.green) + 0.0722f * linear(c.blue);
+            // (nearly black: a shadow wouldn't show)
+            if (bright < 0.0115f)
+            {
+                c = towards(c, true);
+                return light ? towards(c, true) : c;
+            }
+            // (nearly white: no lighter side)
+            return light && bright > 0.82f ? c : towards(c, light);
+        };
+        for (int i = 0; i < 4; i++)
+        {
+            const Side& s = sides[i];
+            if (s.w <= 0 || s.color.alpha == 0)
+                continue;
+            bool lit  = i == 1 || i == 2; // (the light comes from the top left)
+            auto fill = [&](float from, float to, web_color color) {
+                nvgBeginPath(vg);
+                shape(i, 1, from, to);
+                nvgFillColor(vg, toNvg(color));
+                nvgFill(vg);
+            };
+            switch (s.style)
+            {
+                case border_style_dotted:
+                case border_style_dashed:
+                {
+                    nvgBeginPath(vg);
+                    // Between the curves; those (seldom) are left whole.
+                    const Corner &c = corners[i], &d = corners[(i + 1) % 4];
+                    float half = s.w / 2;
+                    bool dots  = s.style == border_style_dotted;
+                    if (i % 2 == 0)
+                    {
+                        float y = i == 0 ? y0 + half : y1 - half;
+                        dashedLine(std::min(c.x + c.sx * c.rx, d.x + d.sx * d.rx), y,
+                                   std::max(c.x + c.sx * c.rx, d.x + d.sx * d.rx), y, s.w, dots);
+                    }
+                    else
+                    {
+                        float x = i == 3 ? x0 + half : x1 - half;
+                        dashedLine(x, std::min(c.y + c.sy * c.ry, d.y + d.sy * d.ry), x,
+                                   std::max(c.y + c.sy * c.ry, d.y + d.sy * d.ry), s.w, dots);
+                    }
+                    nvgFillColor(vg, toNvg(s.color));
+                    nvgFill(vg);
+                    if (round)
+                    {
+                        nvgBeginPath(vg);
+                        for (const Corner* corner : { &c, &d })
+                        {
+                            if (corner->rx <= 0 || corner->ry <= 0)
+                                continue;
+                            float end = i % 2 == 0 ? 0 : 1;
+                            for (int k = 0; k <= 6; k++)
+                            {
+                                auto q = at(*corner, end + (0.5f - end) * k / 6, 0.5f);
+                                k ? nvgLineTo(vg, q.first, q.second) : nvgMoveTo(vg, q.first, q.second);
+                            }
+                        }
+                        nvgStrokeColor(vg, toNvg(s.color));
+                        nvgStrokeWidth(vg, s.w);
+                        nvgStroke(vg);
+                    }
+                    break;
+                }
+                case border_style_double:
+                {
+                    // Two lines of whole pixels, if there is a third between them.
+                    float pixels = s.w * pixelScale(), line = std::max(1.0f, std::round(pixels / 3));
+                    if (pixels < 2.99f)
+                    {
+                        fill(0, 1, s.color);
+                        break;
+                    }
+                    fill(0, line / pixels, s.color);
+                    fill(1 - line / pixels, 1, s.color);
+                    break;
+                }
+                case border_style_inset:
+                    fill(0, 1, shaded(s.color, lit));
+                    break;
+                case border_style_outset:
+                    fill(0, 1, shaded(s.color, !lit));
+                    break;
+                case border_style_groove:
+                case border_style_ridge:
+                {
+                    // (a pixel has no halves; of an odd number, the top left half has one more)
+                    float pixels = s.w * pixelScale();
+                    if (pixels < 1.5f)
+                    {
+                        fill(0, 1, s.color);
+                        break;
+                    }
+                    float half = std::round(pixels) / 2;
+                    half       = (lit ? std::floor(half) : std::ceil(half)) / std::round(pixels);
+                    bool light = (s.style == border_style_ridge) != lit;
+                    fill(0, half, shaded(s.color, light));
+                    fill(half, 1, shaded(s.color, !light));
+                    break;
+                }
+                default:
+                    fill(0, 1, s.color);
+                    break;
+            }
+        }
     }
 
     void set_caption(const char*) override { }
@@ -1662,22 +2318,47 @@ class NvgContainer : public document_container
             text = withCase(text, TextCase::Capitalize);
     }
 
-    void import_css(std::string&, const std::string&, std::string&) override { }
-
-    void set_clip(const position& pos, const border_radiuses&) override
+    void split_text(const char* text, const std::function<void(const char*)>& onWord,
+                    const std::function<void(const char*)>& onSpace) override
     {
-        nvgSave(vg);
-        nvgIntersectScissor(vg, pos.x, pos.y, pos.width, pos.height);
+        line_break::split(text, onWord, onSpace);
     }
 
-    void del_clip() override { nvgRestore(vg); }
+    float pixel_size() const override
+    {
+        return 1 / std::max(0.1f, view->scale() * brls::Application::windowScale);
+    }
+
+    bool can_break_between(const std::string& before, const std::string& after, bool keepAll) const override
+    {
+        return line_break::allowed(before, after, keepAll);
+    }
+
+    void import_css(std::string&, const std::string&, std::string&) override { }
+
+    void set_clip(const position& box, const border_radiuses& r) override
+    {
+        finishText();
+        nvgSave(vg);
+        const position pos = onPixels(box);
+        nvgIntersectRoundedScissor(vg, pos.x, pos.y, pos.width, pos.height, r.top_left_x, r.top_right_x, r.bottom_right_x,
+                                   r.bottom_left_x);
+    }
+
+    void del_clip() override
+    {
+        finishText();
+        nvgRestore(vg);
+    }
 
     // Outer box shadows (app/patches/litehtml/0003): NanoVG's feathered box
     // gradient, outside the border box only. Inset shadows are not drawn.
-    void draw_box_shadow(uint_ptr, const element::ptr& el, const position& box, const border_radiuses& radius) override
+    void draw_box_shadow(uint_ptr, const element::ptr& el, const position& place, const border_radiuses& radius) override
     {
+        finishText();
+        const position box = onPixels(place);
         float fontSize = el->css().get_font_size();
-        auto shadows   = parse_comma_separated_list(normalize(el->css().get_box_shadow(), f_componentize));
+        auto shadows   = parse_comma_separated_list(normalize(el->css().get_box_shadow(), f_componentize | f_remove_whitespace));
         // The first shadow is on top: draw it last.
         for (auto it = shadows.rbegin(); it != shadows.rend(); ++it)
         {
@@ -1687,8 +2368,6 @@ class NvgContainer : public document_container
             web_color color = el->css().get_color(); // currentColor
             for (const css_token& t : *it)
             {
-                if (t.type == WHITESPACE)
-                    continue;
                 if (t.type == IDENT && lowerAscii(t.name()) == "inset")
                     inset = true;
                 else if (isCssLength(t) && count < 4)
@@ -1703,7 +2382,7 @@ class NvgContainer : public document_container
             float w = box.width + 2 * spread, h = box.height + 2 * spread;
             if (w <= 0 || h <= 0)
                 continue;
-            float r       = std::max(0.0f, (float)radius.top_left_x + spread);
+            float r       = radius.top_left_x.value() > 0 ? std::max(0.0f, (float)radius.top_left_x + spread) : 0;
             float feather = std::max(1.0f, blur * 1.5f);
             NVGcolor inner = toNvg(color), outer = inner;
             outer.a        = 0;
@@ -1720,7 +2399,20 @@ class NvgContainer : public document_container
     // translate, rotate, scale, skew and matrix; 3D functions are ignored.
     void begin_transform(uint_ptr, const element::ptr& el, const position& box) override
     {
+        finishText();
         nvgSave(vg);
+        fades.push_back((fades.empty() ? 1.0f : fades.back()) * std::clamp(el->css().get_opacity(), 0.0f, 1.0f));
+        nvgGlobalAlpha(vg, fades.back());
+        if (!el->css().get_filter().empty())
+        {
+            // Text, that is; pictures are blurred when they are loaded.
+            picture_filter::Filter filter;
+            filter.add(el->css().get_filter());
+            if (filter.blur > 0)
+                nvgFontBlur(vg, filter.blur);
+        }
+        if (el->css().get_transform().empty() || el->css().get_display() == display_inline)
+            return;
         transforms++;
         float fontSize = el->css().get_font_size();
         float ox = box.x + box.width / 2, oy = box.y + box.height / 2;
@@ -1792,10 +2484,13 @@ class NvgContainer : public document_container
         nvgTranslate(vg, -ox, -oy);
     }
 
-    void end_transform(uint_ptr, const element::ptr&) override
+    void end_transform(uint_ptr, const element::ptr& el) override
     {
+        finishText();
         nvgRestore(vg);
-        transforms--;
+        fades.pop_back();
+        if (!el->css().get_transform().empty() && el->css().get_display() != display_inline)
+            transforms--;
     }
 
     void get_viewport(position& viewport) const override
@@ -1822,6 +2517,7 @@ class NvgContainer : public document_container
         media.monochrome    = 0;
         media.color_index   = 256;
         media.resolution    = 96;
+        media.dark          = card_document::nightMode();
     }
 
     void get_language(std::string& language, std::string& culture) const override
@@ -2035,35 +2731,37 @@ std::string cssPixels(float value)
     return text;
 }
 
-// Night mode makes the card's text light. Where the card paints a light
-// background of its own (a highlight, a code block), that text would be light
-// on light (as it is in Anki and AnkiDroid): text there still in night mode's
-// colour is made dark. Colours the card sets itself are kept.
-void darkenTextOnLightBackgrounds(const document::ptr& doc)
-{
-    element::ptr root  = doc ? doc->root() : nullptr;
-    element::ptr night = root ? root->select_one(".nightMode") : nullptr;
-    if (!night)
-        return;
-    auto luminance = [](web_color c) { return (0.2126 * c.red + 0.7152 * c.green + 0.0722 * c.blue) / 255.0; };
-    web_color nightText = night->css().get_color();
-    if (luminance(nightText) < 0.5)
-        return;
-    std::function<void(const element::ptr&, bool)> visit = [&](const element::ptr& el, bool onLight) {
-        web_color bg = el->css().get_bg().m_color;
-        if (bg.alpha >= 128)
-            onLight = luminance(bg) > 0.6;
-        if (onLight && el->css().get_color() == nightText)
-            el->css_w().set_color(web_color(32, 32, 32));
-        for (const auto& child : el->children())
-            visit(child, onLight);
-    };
-    visit(night, false);
-}
-
 } // namespace
 
-CardScript::Layout CardView::measure(const std::string& page)
+// How far the content of a box reaches from its content box's corner, whether
+// it is cut there or not (scrollWidth and scrollHeight). The margins of what is
+// in the flow of a box that scrolls or cuts count too (`margins`).
+void contentReach(const std::shared_ptr<render_item>& of, float x, float y, float& right, float& bottom, bool margins)
+{
+    for (const auto& ri : of->children())
+    {
+        const css_properties& css = ri->src_el()->css();
+        if (ri->skip() || css.get_display() == display_none || css.get_position() == element_position_fixed)
+            continue;
+        const position& p = ri->pos();
+        float left = x + (float)p.x, top = y + (float)p.y;
+        if (p.width.value() > 0 || p.height.value() > 0)
+        {
+            const bool m = margins && !ri->src_el()->is_out_of_flow();
+            right  = std::max(right, left + (float)(p.width + ri->padding_right() + ri->border_right() + (m ? std::max(ri->margin_right(), 0_px) : 0_px)));
+            bottom = std::max(bottom, top + (float)(p.height + ri->padding_bottom() + ri->border_bottom() + (m ? std::max(ri->margin_bottom(), 0_px) : 0_px)));
+        }
+        ri->for_inline_boxes([&](const position& box, bool, bool) {
+            right  = std::max(right, x + (float)(box.x + box.width));
+            bottom = std::max(bottom, y + (float)(box.y + box.height));
+            return true;
+        });
+        if (css.get_overflow() == overflow_visible)
+            contentReach(ri, left, top, right, bottom, false);
+    }
+}
+
+CardScript::Layout CardView::measure(const std::string& page, bool variables)
 {
     CardScript::Layout boxes;
     auto start = std::chrono::steady_clock::now();
@@ -2072,9 +2770,13 @@ CardScript::Layout CardView::measure(const std::string& page)
     if (!container->vg)
         return boxes;
     container->fontFaces = parseFontFaces(page);
-    document::ptr doc    = document::createFromString(page, container.get());
+    container->measureAsDrawn(scale());
+    document::ptr doc = document::createFromString(page, container.get(), card_document::browserCss());
     if (!doc)
+    {
+        nvgRestore(container->vg);
         return boxes;
+    }
     darkenTextOnLightBackgrounds(doc);
     doc->render(cssWidth());
 
@@ -2096,6 +2798,15 @@ CardScript::Layout CardView::measure(const std::string& page)
                 box.clientHeight = p.height + padY;
                 box.width        = box.clientWidth + ri->border_left() + ri->border_right();
                 box.height       = box.clientHeight + ri->border_top() + ri->border_bottom();
+                const css_properties& css = el->css();
+                if (css.get_overflow() != overflow_visible || !css.get_height().is_predefined() ||
+                    !css.get_max_height().is_predefined())
+                {
+                    float right = 0, bottom = 0;
+                    contentReach(ri, 0, 0, right, bottom, css.get_overflow() != overflow_visible);
+                    box.scrollWidth  = right > 0 ? right + padX : 0;
+                    box.scrollHeight = bottom > 0 ? bottom + padY : 0;
+                }
                 // Inline elements: what their line fragments cover.
                 renderedBox(el, box.x, box.y, box.width, box.height);
             }
@@ -2111,6 +2822,9 @@ CardScript::Layout CardView::measure(const std::string& page)
                 { "color", cssColor(css.get_color()) },
                 { "background-color", cssColor(css.get_bg().m_color) },
             };
+            if (auto tag = variables ? std::dynamic_pointer_cast<html_tag>(el) : nullptr)
+                for (auto& own : tag->custom_properties())
+                    box.style.push_back(std::move(own));
             boxes[std::atoi(serial)] = std::move(box);
         }
         for (const auto& child : el->children())
@@ -2118,6 +2832,7 @@ CardScript::Layout CardView::measure(const std::string& page)
     };
     if (auto root = doc->root())
         visit(root);
+    nvgRestore(container->vg);
     brls::Logger::debug("card measured for its scripts: {} ms",
                         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
     return boxes;
@@ -2129,10 +2844,12 @@ void CardView::layout(float width)
     container->beginLayout();
     container->fontFaces = parseFontFaces(html);
     layoutWidth = width / scale();
-    document    = document::createFromString(html, container.get());
+    container->measureAsDrawn(scale());
+    document = document::createFromString(html, container.get(), card_document::browserCss());
     darkenTextOnLightBackgrounds(document);
     if (document)
         document->render(layoutWidth);
+    nvgRestore(container->vg);
     container->endLayout();
     needsLayout = false;
     auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
@@ -2412,10 +3129,15 @@ void CardView::draw(NVGcontext* vg, float x, float y, float width, float height,
     nvgSave(vg);
     nvgScissor(vg, x, y, width, height);
     nvgTranslate(vg, x, y - scroll);
+    // (from a whole pixel of the screen on, so that scrolling moves all alike)
+    float xf[6];
+    nvgCurrentTransform(vg, xf);
+    nvgTranslate(vg, (std::round(xf[4]) - xf[4]) / xf[0], (std::round(xf[5]) - xf[5]) / xf[3]);
     nvgScale(vg, scale(), scale());
     position clip(0, scroll / scale(), width / scale(), height / scale());
     container->visible = clip;
     document->draw(0, 0, 0, &clip);
+    container->finishText();
     drawFocus(vg);
     nvgRestore(vg);
     drawWhiteboard(vg, x, y);

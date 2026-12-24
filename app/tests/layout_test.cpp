@@ -141,7 +141,7 @@ static void nightMode()
     }
     std::string html = page("a { color: #00ff00; } button { background-color: #0000ff; }");
     check(colorOf(html, "a") == "00ff00" && colorOf(html, "button", true) == "0000ff", "so do its links and buttons");
-    check(colorOf(page(""), "a") == "8ab4f8" && colorOf(page(""), "button", true) == "4a4a4a", "which are light otherwise");
+    check(colorOf(page(""), "a") == "bfdbfe" && colorOf(page(""), "button", true) == "404040", "which are light otherwise");
     html = card_document::build(body, day, "card card1", false);
     check(colorOf(html, "p") == "000000" && colorOf(html, "body", true) == "ffffff", "nothing of it by day");
 }
@@ -162,22 +162,26 @@ static std::string pixel(const std::string& svg)
 static void textColours()
 {
     const std::string shape = "<rect width=\"9\" height=\"9\" fill=\"currentcolor\"/></svg>";
-    std::string html = inlineSvgToImages("<p style=\"color: #c80000\">a <svg width=\"9\" height=\"9\" class=\"i\">" + shape + "</p>");
-    check(html.find("<img src=\"data:image/svg+xml,%3Csvg") != std::string::npos && html.find("data-ankinx-ink") != std::string::npos,
-          "an inline SVG becomes a picture in the text's colour");
-    check(inlineSvgToImages("<svg><path fill=\"red\"/></svg>").find("ankinx-ink") == std::string::npos, "one with its own colours keeps them");
-    Container container;
-    auto doc = document::createFromString(html, &container);
-    doc->root()->select_one("img")->css_w().set_color(web_color(32, 32, 32)); // (as CardView does on light boxes)
-    doc->render(800);
-    position clip(0, 0, 800, 600);
-    doc->draw(1, 0, 0, &clip);
-    auto ends = [](const std::string& text, const std::string& end) {
-        return text.size() > end.size() && text.compare(text.size() - end.size(), end.size(), end) == 0;
+    auto loaded = [](const std::string& html) {
+        Container container;
+        auto doc = document::createFromString(html, &container);
+        doc->render(800);
+        std::string all;
+        for (const std::string& src : container.loaded)
+            all += src + " ";
+        return all;
     };
-    check(container.loaded.size() == 2 && ends(container.loaded[0], "#200") && ends(container.loaded[1], "#32") &&
-              ends(container.drawn, "#32"),
-          "it follows the colour when that changes before the layout");
+    const std::string page = "<p style=\"color: #c80000\">a <svg width=\"9\" height=\"9\" class=\"i\">" + shape + "</p>";
+    check(loaded(page).find("svg+xml;ink,") != std::string::npos, "an inline SVG is a picture in the text's colour");
+    check(loaded("<svg><path fill=\"red\"/></svg>").find(";ink") == std::string::npos, "one with its own colours keeps them");
+    check(loaded("<style>.i rect { fill: #123456; }</style>" + page).find("fill:rgba(18,52,86") != std::string::npos, "the page's styles reach its shapes");
+    check(largeSvgToPictures(page) == page, "a small one is laid out shape by shape");
+    std::string map = "<svg viewBox=\"0 0 9 9\">";
+    for (int i = 0; i < 700; i++)
+        map += "<path fill=\"currentcolor\"/>";
+    const std::string large = largeSvgToPictures("<div>" + map + "</svg></div>");
+    check(large.find(" src=\"data:image/svg+xml;ink,%3Csvg") != std::string::npos && large.find("<path") == std::string::npos,
+          "one of very many shapes comes ready made");
 
     const std::string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"9\" height=\"9\"";
     check(pixel(svgInColor(svg + ">" + shape, "rgba(200,10,20,1.000)")) == "c80a14ff", "currentColor is the colour given");
@@ -195,8 +199,8 @@ static std::string markers(const std::string& list)
     doc->draw(1, 0, 0, &clip);
     std::map<float, std::string> found;
     for (const auto& [text, baseline] : container.textBaseline)
-        if (text.back() == '.')
-            found[baseline] = text;
+        if (text.size() > 2 && text.substr(text.size() - 2) == ". ")
+            found[baseline] = text.substr(0, text.size() - 1);
     std::string all;
     for (const auto& [_, text] : found)
         all += text;
