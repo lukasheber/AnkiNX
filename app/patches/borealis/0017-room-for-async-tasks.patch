@@ -1,0 +1,24 @@
+async(): room for the tasks
+
+The task loop's thread had the Switch's default stack of 128 KB, where a PC
+gives 8 MB. AnkiNX draws formulas in such a task: any formula took about 113 KB
+(measured on a PC), and fractions 8 deep all of it, which would close the app on the
+console. The thread now has 2 MB.
+
+--- a/library/lib/core/thread.cpp
++++ b/library/lib/core/thread.cpp
+@@ -233,7 +233,13 @@
+ #ifdef BOREALIS_USE_STD_THREAD
+     task_loop_thread = new std::thread(std_task_loop);
+ #else
+-    pthread_create(&task_loop_thread, NULL, task_loop, NULL);
++    // The Switch gives a thread 128 KB of stack unless told otherwise. Tasks
++    // run whole libraries: a formula takes nearly that much, a nested one more.
++    pthread_attr_t attr;
++    pthread_attr_init(&attr);
++    pthread_attr_setstacksize(&attr, 2 << 20);
++    pthread_create(&task_loop_thread, &attr, task_loop, NULL);
++    pthread_attr_destroy(&attr);
+ #endif
+ }
+ 

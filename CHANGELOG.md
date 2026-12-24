@@ -17,6 +17,8 @@ interrupted saves and syncing between two devices.
 
 - **No more crash on some malformed formulas.** A formula such as `x^\over`
   closed the app each time its card came up. It is now shown as text.
+- **Room for nested formulas.** A formula with many fractions or roots inside
+  each other could need more memory than its thread had, and close the app.
 - **Photos the right way up.** Pictures taken with a phone could appear
   sideways. They are now turned as in Anki.
 - **Large photos.** They take much less graphics memory, and a card with very
