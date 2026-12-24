@@ -53,8 +53,9 @@ if (ANKINX_AUDIO)
     # SDL2_mixer for MP3/OGG/Opus/WAV, FFmpeg for the rest (M4A/AAC, FLAC, ...).
     pkg_check_modules(AUDIO REQUIRED SDL2_mixer libavformat libavcodec libswresample libavutil)
 endif ()
-# Card images: WebP (PNG/JPEG/GIF/BMP use NanoVG's stb_image).
+# Card images: WebP (PNG/JPEG/GIF/BMP use NanoVG's stb_image, large PNGs zlib).
 pkg_check_modules(WEBP REQUIRED libwebp)
+pkg_check_modules(ZLIB REQUIRED zlib)
 
 # SVG card images (lunasvg + plutovg)
 set(LUNASVG_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -101,10 +102,10 @@ set_target_properties(${PROJECT_NAME} PROPERTIES CXX_STANDARD 17)
 target_include_directories(${PROJECT_NAME} PRIVATE include
     ${AUDIO_STATIC_INCLUDE_DIRS} ${WEBP_STATIC_INCLUDE_DIRS})
 target_compile_options(${PROJECT_NAME} PRIVATE -ffunction-sections -fdata-sections -Wall)
-target_link_directories(${PROJECT_NAME} PRIVATE ${AUDIO_STATIC_LIBRARY_DIRS} ${WEBP_STATIC_LIBRARY_DIRS})
+target_link_directories(${PROJECT_NAME} PRIVATE ${AUDIO_STATIC_LIBRARY_DIRS} ${WEBP_STATIC_LIBRARY_DIRS} ${ZLIB_STATIC_LIBRARY_DIRS})
 target_link_libraries(${PROJECT_NAME} PRIVATE
     borealis litehtml gumbo quickjs lunasvg::lunasvg harfbuzz anki_switch_core
-    ${AUDIO_STATIC_LIBRARIES} ${WEBP_STATIC_LIBRARIES} ${CMAKE_THREAD_LIBS_INIT} m)
+    ${AUDIO_STATIC_LIBRARIES} ${WEBP_STATIC_LIBRARIES} ${ZLIB_STATIC_LIBRARIES} ${CMAKE_THREAD_LIBS_INIT} m)
 if (PLATFORM_DESKTOP)
     target_link_libraries(${PROJECT_NAME} PRIVATE dl) # Rust std on Linux
 
@@ -127,9 +128,10 @@ if (PLATFORM_DESKTOP)
     add_executable(number_test tests/number_test.cpp src/util/number_value.cpp src/util/steps_value.cpp)
     set_target_properties(number_test PROPERTIES CXX_STANDARD 17)
     target_include_directories(number_test PRIVATE include)
-    add_executable(image_test tests/image_test.cpp)
+    add_executable(image_test tests/image_test.cpp src/util/png_smaller.cpp)
     set_target_properties(image_test PROPERTIES CXX_STANDARD 17)
     target_include_directories(image_test PRIVATE include)
+    target_link_libraries(image_test PRIVATE ${ZLIB_LIBRARIES})
     # which actions can share a button (util/bindings.hpp)
     add_executable(bindings_test tests/bindings_test.cpp)
     set_target_properties(bindings_test PROPERTIES CXX_STANDARD 17)

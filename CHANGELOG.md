@@ -21,6 +21,9 @@ interrupted saves and syncing between two devices.
   sideways. They are now turned as in Anki.
 - **Large photos.** They take much less graphics memory, and a card with very
   many of them shows the later ones less sharp instead of using all of it.
+- **No more waiting for a template's logo.** Some note types, such as AnKing's,
+  bring a very large picture that was read again on every answer. It is now
+  read much faster, and only once.
 - **Scrolling a card by touch goes the right way.** Dragging a finger moved
   long cards backwards. They now follow the finger. A also answers right after
   a touch: the first press used to be ignored.

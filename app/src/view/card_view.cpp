@@ -34,6 +34,7 @@
 #include "util/night_text.hpp"
 #include "util/orientation.hpp"
 #include "util/picture_filter.hpp"
+#include "util/png_smaller.hpp"
 #include "util/sync_flow.hpp"
 #include "util/text_case.hpp"
 #include "util/tiles.hpp"
@@ -597,6 +598,9 @@ class NvgContainer : public document_container
         float boxWidth = 0, boxHeight = 0; // (that box, once it was drawn)
         int texWidth  = 0;
         int texHeight = 0;
+        // How long it took to read, in ms, and the last layout that had it.
+        int cost      = 0;
+        long lastUsed = 0;
 
         // What its textures take.
         size_t bytes() const { return (size_t)texWidth * texHeight * 4 * (1 + frames.size()); }
@@ -652,10 +656,9 @@ class NvgContainer : public document_container
         return animated;
     }
 
-    // What the card's pictures may still take of the memory set aside for
-    // them: half a gigabyte, or a sixth of what the console gave the app when
-    // that is less (opened from the album).
-    size_t pictureMemoryLeft() const
+    // The memory set aside for pictures: half a gigabyte, or a sixth of what
+    // the console gave the app when that is less (opened from the album).
+    static size_t pictureMemory()
     {
         static const size_t total = [] {
             size_t most = 512u << 20;
@@ -666,22 +669,26 @@ class NvgContainer : public document_container
 #endif
             return most;
         }();
+        return total;
+    }
+
+    // What the card's pictures may still take of it.
+    size_t pictureMemoryLeft() const
+    {
         size_t used = 0;
         for (const auto& [src, img] : images)
             if (usedImages.count(src)) // (the last card's go when the layout ends)
                 used += img.bytes();
-        return total - std::min(total, used);
+        return pictureMemory() - std::min(pictureMemory(), used);
     }
 
-    // A decoded picture (null: it wasn't one) as a texture, laid out at its own
-    // size. Photos have many times the screen's pixels, and a few of them
-    // filled the console's graphics memory.
-    void uploadPicture(Image& img, uint8_t* pixels, int w, int h, int orientation, Fit fit)
+    // How many pixels long the texture of a picture of w x h is to be. Photos
+    // have many times the screen's pixels, and a few of them filled the
+    // console's graphics memory.
+    int pixelsFor(Image& img, int w, int h, int orientation, Fit fit) const
     {
-        if (!pixels)
-            return;
-        img.width    = orientation >= 5 ? h : w;
-        img.height   = orientation >= 5 ? w : h;
+        img.width   = orientation >= 5 ? h : w;
+        img.height  = orientation >= 5 ? w : h;
         int longest = pictureLongest(w, h, pictureMemoryLeft());
         // Twice as many pixels as it is shown with, or all of them if that
         // isn't many more: a texture drawn far smaller than it is looks jagged.
@@ -691,6 +698,16 @@ class NvgContainer : public document_container
             longest    = std::min(longest, std::max(8, (int)std::ceil(std::max(w, h) * share * 2)));
             img.fitted = true;
         }
+        return longest;
+    }
+
+    // A decoded picture (null: it wasn't one) as a texture, laid out at its own
+    // size.
+    void uploadPicture(Image& img, uint8_t* pixels, int w, int h, int orientation, Fit fit)
+    {
+        if (!pixels)
+            return;
+        const int longest = pixelsFor(img, w, h, orientation, fit);
         // (how large a blurred one is on the card is only known once it is drawn)
         img.blurredFor = fit.shown > 0 ? fit.shown : std::min(800, std::max(w, h));
         auto smaller   = img.look.filter.blur > 0 ? img.look.filter.blurred(pixels, w, h, img.blurredFor)
@@ -701,6 +718,28 @@ class NvgContainer : public document_container
         auto upright = uprightRgba(pixels, w, h, orientation);
         img.id       = nvgCreateImageRGBA(vg, w, h, 0, upright.empty() ? pixels : upright.data());
         img.texWidth = w, img.texHeight = h;
+    }
+
+    // A PNG with far more pixels than its texture is to have, read straight
+    // into that (whole, a shared deck's logo took 160 MB and seconds). False
+    // when it is to be read as any other picture.
+    bool smallPng(Image& img, const std::string& data, Fit fit)
+    {
+        int w = 0, h = 0;
+        if (img.look.filter.blur > 0 || !pngSize(data, w, h) || (float)w * h < 1e6f)
+            return false;
+        Image sized       = img;
+        const int longest = pixelsFor(sized, w, h, 1, fit);
+        if (longest >= std::max(w, h))
+            return false;
+        auto pixels = readPngSmaller(data, longest, w, h);
+        if (pixels.empty())
+            return false;
+        img = sized;
+        img.look.filter.recolor(pixels.data(), w, h, w * 4);
+        img.id       = nvgCreateImageRGBA(vg, w, h, 0, pixels.data());
+        img.texWidth = w, img.texHeight = h;
+        return true;
     }
 
     // PNG, JPEG, GIF (animated too), BMP via NanoVG's stb_image; WebP via
@@ -748,7 +787,7 @@ class NvgContainer : public document_container
         else if (isGif(data) && look.filter.blur <= 0 && decodeGif(data, img))
         {
         }
-        else
+        else if (!smallPng(img, data, fit))
         {
             int w = 0, h = 0, comp = 0;
             stbi_uc* pixels = stbi_load_from_memory((const stbi_uc*)data.data(), (int)data.size(), &w, &h, &comp, 4);
@@ -817,23 +856,39 @@ class NvgContainer : public document_container
     std::map<std::string, Image> images;
     std::set<std::string> usedImages; // what the current layout asked for
     std::map<std::string, Fit> wanted; // the sizes its styles give them
+    long layouts = 0;                  // how many there were
+    static constexpr int SLOW_PICTURE = 15; // (ms)
 
   public:
     // Images stay loaded from one layout of a card to the next (scripts,
-    // hints and the answer side lay it out again): only those the new page
-    // no longer uses are dropped, instead of reading them all from the SD
-    // card again.
+    // hints and the answer side lay it out again), instead of reading them all
+    // from the SD card again. Those the new page no longer uses go, except the
+    // last few that took long to read: a template's logo is back on the next
+    // answer.
     void beginLayout()
     {
         usedImages.clear();
         wanted.clear();
+        layouts++;
     }
     void endLayout()
     {
+        std::vector<std::pair<long, std::string>> slow;
+        for (auto& [src, img] : images)
+            if (usedImages.count(src))
+                img.lastUsed = layouts;
+            else if (img.id > 0 && img.cost >= SLOW_PICTURE && img.frames.empty() && !img.svg)
+                slow.emplace_back(-img.lastUsed, src);
+        std::sort(slow.begin(), slow.end());
+        std::set<std::string> kept;
+        size_t bytes = 0;
+        for (const auto& [_, src] : slow)
+            if ((bytes += images[src].bytes()) <= pictureMemory() / 16)
+                kept.insert(src);
         NVGcontext* ctx = brls::Application::getNVGContext();
         for (auto it = images.begin(); it != images.end();)
         {
-            if (usedImages.count(it->first))
+            if (usedImages.count(it->first) || kept.count(it->first))
             {
                 ++it;
                 continue;
@@ -1653,6 +1708,8 @@ class NvgContainer : public document_container
         auto found       = steady::now();
         Image img        = path.empty() ? Image() : decodeImage(path, readFile(path), look, fit);
         auto done        = steady::now();
+        img.cost         = (int)ms(start, done);
+        img.lastUsed     = layouts;
         if (path.empty())
             brls::Logger::warning("card image {}: not found ({} ms looking)", name, ms(start, found));
         else
