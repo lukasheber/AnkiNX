@@ -347,12 +347,12 @@ void ReviewerActivity::onContentAvailable()
     refreshControls();
 
     // Media folder for images and audio, then the first card.
-    brls::async([this, token = alive] {
+    brls::async([this, token = alive, id = deckId] {
         try
         {
             anki::json status = anki::call("status");
             std::string dir   = status["media_dir"].get<std::string>();
-            anki::call("select_deck", { { "deck_id", deckId } });
+            anki::call("select_deck", { { "deck_id", id } });
             onUi(token, [this, dir] {
                 mediaDir = dir;
                 cardView->setMediaDir(dir);
