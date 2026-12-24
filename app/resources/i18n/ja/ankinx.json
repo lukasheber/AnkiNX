@@ -310,6 +310,7 @@
     "search": "検索",
     "search_prompt": "Ankiの検索 例: deck:日本語 is:due tag:動詞",
     "everything": "すべてのカード",
+    "count_one": "{}枚のカード",
     "count": "{}枚のカード",
     "count_some": "{1}枚中の最初の{0}枚",
     "suspended": "保留中",

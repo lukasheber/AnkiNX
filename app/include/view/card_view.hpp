@@ -12,6 +12,13 @@
 
 class NvgContainer;
 
+// What the console's system fonts lack (resources/card_fonts): emoji, symbols
+// and letters of many scripts (DejaVu Sans), Thai and Devanagari. For menus,
+// and for a card's text that isn't shaped by shaping.cpp (a card font's own
+// text, a missing shaping font). Loaded once; main.cpp makes them fallbacks of
+// the system font, a card's own fonts take them as well.
+const std::vector<int>& bundledFallbackFonts(NVGcontext* vg);
+
 // One Image Occlusion mask, as Anki's reviewer draws it
 // (ts/routes/image-occlusion/review.ts). Positions and sizes are fractions of
 // the image; drawn over the <img> whose src ends in "#ankinx-io".

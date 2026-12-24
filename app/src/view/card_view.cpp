@@ -508,6 +508,36 @@ void roundedRect(NVGcontext* vg, const position& p, const border_radiuses& r)
 
 } // namespace
 
+const std::vector<int>& bundledFallbackFonts(NVGcontext* vg)
+{
+    static std::vector<int> ids;
+    static bool loaded = false;
+    if (loaded || !vg)
+        return ids;
+    loaded = true;
+    for (const char* file :
+         { "NotoEmoji-Regular.ttf", "DejaVuSans.ttf", "NotoSansThai-Regular.ttf", "NotoSansDevanagari-Regular.ttf" })
+    {
+        std::string name = std::string("ankinx-") + file;
+        int id           = nvgFindFont(vg, name.c_str());
+        if (id < 0)
+        {
+            std::string data = readFile(std::string(BRLS_ASSET("card_fonts/")) + file);
+            auto* copy       = isFontFile(data) ? (unsigned char*)std::malloc(data.size()) : nullptr;
+            if (!copy)
+            {
+                brls::Logger::error("card fonts: missing fallback font {}", file);
+                continue;
+            }
+            std::memcpy(copy, data.data(), data.size());
+            id = nvgCreateFontMem(vg, name.c_str(), copy, (int)data.size(), 1); // NanoVG frees `copy`
+        }
+        if (id >= 0)
+            ids.push_back(id);
+    }
+    return ids;
+}
+
 // litehtml callbacks implemented with NanoVG. Coordinates are document pixels;
 // CardView sets up the translation/zoom transform before drawing.
 class NvgContainer : public document_container
@@ -1060,7 +1090,7 @@ class NvgContainer : public document_container
                brls::FONT_EMOJI, brls::FONT_SWITCH_ICONS, brls::FONT_MATERIAL_ICONS })
             if (int f = brls::Application::getFont(fallback); f >= 0)
                 nvgAddFallbackFontId(vg, id, f);
-        for (int f : bundledFallbacks())
+        for (int f : bundledFallbackFonts(vg))
             nvgAddFallbackFontId(vg, id, f);
     }
 
@@ -1228,45 +1258,9 @@ class NvgContainer : public document_container
         return -1;
     }
 
-    // Scripts the console's system fonts lack (resources/card_fonts), for text
-    // not shaped by shaping.cpp (a card font's own text, a missing shaping
-    // font): DejaVu Sans (Arabic, Hebrew), Noto Sans Thai and Devanagari.
-    // Loaded once, as fallbacks of the system font and of card fonts.
-    const std::vector<int>& bundledFallbacks()
-    {
-        static std::vector<int> ids;
-        static bool loaded = false;
-        if (loaded || !vg)
-            return ids;
-        loaded = true;
-        for (const char* file : { "DejaVuSans.ttf", "NotoSansThai-Regular.ttf", "NotoSansDevanagari-Regular.ttf" })
-        {
-            std::string name = std::string("ankinx-") + file;
-            int id           = nvgFindFont(vg, name.c_str());
-            if (id < 0)
-            {
-                std::string data = readFile(std::string(BRLS_ASSET("card_fonts/")) + file);
-                auto* copy       = isFontFile(data) ? (unsigned char*)std::malloc(data.size()) : nullptr;
-                if (!copy)
-                {
-                    brls::Logger::error("card fonts: missing fallback font {}", file);
-                    continue;
-                }
-                std::memcpy(copy, data.data(), data.size());
-                id = nvgCreateFontMem(vg, name.c_str(), copy, (int)data.size(), 1); // NanoVG frees `copy`
-                if (id >= 0)
-                    nvgAddFallbackFontId(vg, brls::Application::getFont(brls::FONT_REGULAR), id);
-            }
-            if (id >= 0)
-                ids.push_back(id);
-        }
-        return ids;
-    }
-
   public:
     uint_ptr create_font(const font_description& descr, const document*, font_metrics* fm) override
     {
-        bundledFallbacks(); // the system fallbacks are set up in main.cpp
         auto* f       = new Font();
         f->face       = brls::Application::getFont(brls::FONT_REGULAR);
         f->size       = std::max(1.0f, (float)descr.size);

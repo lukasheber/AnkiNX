@@ -107,6 +107,12 @@ fn study_flow() {
     assert_eq!(options["preset"], "Default");
     assert_eq!(options["fsrs"], false);
     assert_eq!(options["custom_scheduling"], false);
+    // Anki's texts without the line breaks of its translation files: only
+    // paragraphs and list items start on a new line.
+    for (key, label) in options["labels"].as_object().unwrap() {
+        let text = label.as_str().unwrap_or_default().replace("\n\n", "").replace("\n• ", "");
+        assert!(!text.contains('\n'), "{key}: {label}");
+    }
     let values = &options["values"];
     assert_eq!(values["new_per_day"], 20);
     assert_eq!(values["learn_steps"], "1m 10m");
@@ -391,6 +397,7 @@ fn study_flow() {
             assert_eq!(congrats["buried"], false, "{card}");
             let studied = card["studied_today"].as_str().unwrap_or_default();
             assert!(studied.starts_with("Studied ") && studied.contains("today"), "{card}");
+            assert!(!studied.contains('\n'), "{card}");
             break;
         }
         ok("answer", json!({ "ease": 4 }));
@@ -430,7 +437,8 @@ fn study_flow() {
         assert_eq!(due_later, 3, "{stats}");
         assert_eq!(stats["cards"]["new"], 0);
         let studied = stats["studied_today"].as_str().unwrap();
-        assert!(studied.contains('3') && !studied.contains(['\u{2068}', '\u{2069}']), "{stats}");
+        // (on one line: the statistics draw it as it is)
+        assert!(studied.contains('3') && !studied.contains(['\u{2068}', '\u{2069}', '\n']), "{stats}");
         // A heatmap day's cards, as Anki's calendar searches them.
         let today = format!("{} \"prop:rated=0\"", stats["search"].as_str().unwrap());
         assert_eq!(ok("browse", json!({ "search": today }))["total"], 3, "{stats}");

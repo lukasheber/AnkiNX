@@ -17,13 +17,15 @@
 #include "util/update.hpp"
 #include "view/card_view.hpp"
 #include "view/halo_label.hpp"
+#include "view/rtl_text.hpp"
 
 using namespace brls::literals;
 
 // Card text uses the Standard shared font (Latin + Japanese) first, so kanji in
-// Japanese decks get Japanese glyph forms; borealis' own chain starts with
-// Chinese. Fall back to the other system fonts for Chinese, Korean and symbols.
-static void setupCardFontFallbacks()
+// Japanese decks get Japanese glyph forms; borealis' own chain, for menus in
+// Chinese, starts with Chinese. Fall back to the other system fonts for Chinese,
+// Korean and symbols, then to the bundled ones (deck names have emoji, Thai...).
+static void setupFontFallbacks()
 {
     NVGcontext* vg = brls::Application::getNVGContext();
     int regular    = brls::Application::getFont(brls::FONT_REGULAR);
@@ -36,6 +38,13 @@ static void setupCardFontFallbacks()
         int font = brls::Application::getFont(name);
         if (font != brls::FONT_INVALID && font != regular)
             nvgAddFallbackFontId(vg, regular, font);
+    }
+    int menus = brls::Application::getDefaultFont();
+    for (int font : bundledFallbackFonts(vg))
+    {
+        nvgAddFallbackFontId(vg, regular, font);
+        if (menus != regular && menus != brls::FONT_INVALID)
+            nvgAddFallbackFontId(vg, menus, font);
     }
 }
 
@@ -102,7 +111,10 @@ int main(int argc, char* argv[])
     // by each activity instead of borealis' global quit.
     brls::Application::registerXMLView("CardView", CardView::create);
     brls::Application::registerXMLView("HaloLabel", HaloLabel::create);
-    setupCardFontFallbacks();
+    setupFontFallbacks();
+    // Arabic and Hebrew in menus (deck names, notes): a label draws a text's
+    // characters one by one, left to right.
+    brls::Label::textFilter = rtl::drawingOrder;
 
     CardScript::log = [](int level, const std::string& msg) {
         if (level >= 2)

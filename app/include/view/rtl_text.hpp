@@ -31,4 +31,10 @@ struct Piece
 // reversed, digits and Latin kept left to right, brackets mirrored.
 std::vector<Piece> pieces(const std::string& utf8);
 
+// A line for a menu, where nothing is shaped: characters in drawing order, left
+// to right, and Arabic letters in the forms they join with. Vowel marks are
+// left out (they can't be placed). In Hindi, the short i goes before its
+// letters. Other text comes back as it is.
+std::string drawingOrder(const std::string& text);
+
 } // namespace rtl

@@ -310,6 +310,7 @@
     "search": "Pesquisar",
     "search_prompt": "Pesquisa do Anki, ex.: deck:Japonês is:due tag:verbos",
     "everything": "Todos os cartões",
+    "count_one": "{} cartão",
     "count": "{} cartões",
     "count_some": "Primeiros {} de {} cartões",
     "suspended": "Suspenso",

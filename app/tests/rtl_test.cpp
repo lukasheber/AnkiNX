@@ -89,6 +89,28 @@ int main()
           "right-to-left words: letters or Arabic-Indic digits");
     check(rtl::hasRtl(utf8({ 'a', 0x0628 })) && !rtl::hasRtl("abc ü") && !rtl::hasRtl(utf8({ 0x06F1 })), "hasRtl");
 
+    // Menus: characters in drawing order, joined.
+    auto order = [](const std::string& input, const std::string& want, const char* what) {
+        std::string got = rtl::drawingOrder(input);
+        check(got == want, what, "want " + want + "\n     got  " + got);
+    };
+    order("Deck: caf\u00e9 (1)", "Deck: caf\u00e9 (1)", "menus: other text is left alone");
+    // سلام: seen at the start, lam-alef after it, meem alone; last letter first.
+    const std::string salamDrawn = utf8({ 0xFEE1, 0xFEFC, 0xFEB3 });
+    order(salam, salamDrawn, "menus: Arabic letters join");
+    order(utf8({ 0x0628, 0x064E, 0x064A, 0x0652, 0x062A }), utf8({ 0xFE96, 0xFEF4, 0xFE91 }), "menus: without vowel marks");
+    order(mikhaham, utf8({ 0xFEE2, 0xFEEB, 0xFE8D, 0xFEEE, 0xFEA7, 0xFBFD, 0xFEE3 }), "menus: ZWNJ keeps letters apart");
+    order(shalom, utf8({ 0x05DD, 0x05D5, 0x05DC, 0x05E9 }), "menus: Hebrew, last letter first");
+    order("Arabic " + salam + " 2 " + salam + " (new)", "Arabic " + salamDrawn + " 2 " + salamDrawn + " (new)",
+          "menus: an Arabic name in a line of Latin text");
+    order(salam + " Unit 2 (" + salam + ")", "(" + salamDrawn + ") Unit 2 " + salamDrawn,
+          "menus: a line that starts in Arabic goes right to left");
+    // हिन्दी
+    order(utf8({ 0x0939, 0x093F, 0x0928, 0x094D, 0x0926, 0x0940 }), utf8({ 0x093F, 0x0939, 0x0928, 0x094D, 0x0926, 0x0940 }),
+          "menus: Hindi's short i goes before its letter");
+    order(utf8({ 0x0915, 0x094D, 0x0937, 0x093F }), utf8({ 0x093F, 0x0915, 0x094D, 0x0937 }), "menus: and before joined ones");
+    order(salam + "\nabc", salamDrawn + "\nabc", "menus: each line has its own direction");
+
     std::printf("%s\n", failures ? "RTL TESTS FAILED" : "all rtl tests passed");
     return failures ? 1 : 0;
 }
