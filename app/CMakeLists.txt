@@ -31,10 +31,11 @@ endif ()
 
 # thread_local on the Switch: its thread register (tpidr_el0) is zero in homebrew,
 # and libnx keeps the address elsewhere (__aarch64_read_tp). devkitPro's own
-# flags say so, but borealis' toolchain.cmake replaces them. app/build.sh checks
-# the result.
+# flags are these two, but borealis' toolchain.cmake replaces them. Both are
+# needed: with -mtp=soft alone GCC loses the variable's offset. app/build.sh
+# checks the result.
 if (PLATFORM_SWITCH)
-    add_compile_options(-mtp=soft)
+    add_compile_options(-mtp=soft -ftls-model=local-exec)
 endif ()
 
 # borealis
