@@ -8,7 +8,7 @@ features are still arriving). The version lives in `VERSION`: the `.nro`
 How to release: update `VERSION` and the crate version, add a section here,
 build, then commit and tag (`git tag v0.2.0`).
 
-## Unreleased
+## 0.12.13 (2026-12-24)
 
 A round of fixes for problems found by testing AnkiNX harder: broken cards,
 interrupted saves and syncing between two devices.
