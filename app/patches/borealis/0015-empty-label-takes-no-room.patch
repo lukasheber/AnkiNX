@@ -1,0 +1,30 @@
+A label without text takes no room
+
+Asked how large it wants to be at most, an empty label answered with all it was
+offered. In a DetailCell without a value that was the value's 300 points, so
+the title was cut in the middle of a row with nothing beside it.
+
+--- a/library/lib/views/label.cpp
++++ b/library/lib/views/label.cpp
+@@ -83,18 +83,11 @@
+     };
+ 
+     if (fullText.empty()) {
+-        if (widthMode == YGMeasureModeExactly && heightMode == YGMeasureModeExactly)
+-        {
+-            return size;
+-        }
+-        else if (heightMode == YGMeasureModeExactly)
+-        {
++        // No text, no room: only what is imposed stays
++        if (widthMode != YGMeasureModeExactly)
+             size.width = 0;
+-        }
+-        else if (widthMode == YGMeasureModeExactly)
+-        {
++        if (heightMode != YGMeasureModeExactly)
+             size.height = 0;
+-        }
+         return size;
+     }
+ 
