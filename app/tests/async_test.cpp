@@ -1,8 +1,10 @@
 // Host test for borealis' background task queue (brls::async), as patched by
-// app/patches/borealis/0003-async-wake-on-task.patch:
+// app/patches/borealis/0003-async-wake-on-task.patch and
+// 0017-room-for-async-tasks.patch:
 //  - a queued task starts at once, not after the loop's old 500 ms nap;
 //  - tasks run in the order they were queued, one at a time;
-//  - a task that throws doesn't stop the loop (or end the app).
+//  - a task that throws doesn't stop the loop (or end the app);
+//  - tasks have room for a formula, whatever the system gives a thread.
 // The reviewer answers a card with one task and loads the next with another,
 // so each task's wait was added to every card.
 #include <atomic>
@@ -10,6 +12,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <mutex>
+#include <pthread.h>
 #include <stdexcept>
 #include <vector>
 
@@ -42,6 +45,13 @@ double msSince(Clock::time_point t) { return std::chrono::duration<double, std::
 
 int main()
 {
+    // Threads get 128 KB of stack unless told otherwise, as on the Switch.
+    pthread_attr_t standard;
+    pthread_attr_init(&standard);
+    pthread_attr_setstacksize(&standard, 128 << 10);
+    check(pthread_setattr_default_np(&standard) == 0, "threads start with the Switch's stack");
+    pthread_attr_destroy(&standard);
+
     brls::Threading::start();
     std::mutex m;
     std::condition_variable cv;
@@ -123,7 +133,25 @@ int main()
         check(waitFor(m, cv, after, std::chrono::seconds(2)), "tasks after one that throws still run");
     }
 
-    // 5. stop() wakes the idle loop and returns promptly.
+    // 5. Room: a formula takes over 100 KB of stack, one nested 16 deep 200 KB.
+    {
+        bool done   = false;
+        size_t room = 0;
+        brls::async([&] {
+            pthread_attr_t mine;
+            pthread_getattr_np(pthread_self(), &mine);
+            pthread_attr_getstacksize(&mine, &room);
+            pthread_attr_destroy(&mine);
+            std::lock_guard<std::mutex> l(m);
+            done = true;
+            cv.notify_all();
+        });
+        waitFor(m, cv, done, std::chrono::seconds(2));
+        std::printf("     a task has %zu KB of stack\n", room >> 10);
+        check(room >= 1 << 20, "tasks have a megabyte of stack or more");
+    }
+
+    // 6. stop() wakes the idle loop and returns promptly.
     {
         auto t0 = Clock::now();
         brls::Threading::stop();
