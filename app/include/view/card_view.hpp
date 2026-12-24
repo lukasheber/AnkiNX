@@ -78,7 +78,7 @@ class CardView : public brls::View
     void setOnElementTap(std::function<bool(int serial, float x, float y)> callback);
     // Lay out a document as draw() would, without showing it: boxes and
     // computed styles of its elements tagged data-ankinx-node.
-    CardScript::Layout measure(const std::string& html);
+    CardScript::Layout measure(const std::string& html, bool variables = false);
     // The page as card scripts see it, in CSS pixels.
     float cssWidth();
     float cssHeight();

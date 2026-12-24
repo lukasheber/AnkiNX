@@ -36,8 +36,9 @@ render inside the app's own view, and the litehtml renderer stays.
               └─ reviewer.js: Anki's ts/reviewer/index.ts flow
 ```
 
-* **Engine**: QuickJS-ng as today (ES2023, 500 ms / 64 MB budget per run,
-  interrupt handler, off switch in Settings > Study).
+* **Engine**: QuickJS-ng as today (ES2023; at most 256 MB, 20 s to show a
+  card and 3 s for anything after; interrupt handler, off switch in
+  Settings > Study).
 * **DOM**: linkedom, pinned with npm (`app/js/package-lock.json`), bundled
   by esbuild into `app/resources/script/runtime.js`. The bundle is committed,
   so building the app needs no Node; `app/js/build.sh` regenerates it.

@@ -3826,8 +3826,15 @@ fn play_links(html: &str, side: &str) -> String {
         let index = &after[..end];
         if index.chars().all(|c| c.is_ascii_digit()) {
             out.push_str(&rest[..start]);
+            // (the drawing is Anki's: templates have styles for its parts)
             out.push_str(&format!(
-                r#"<a class="replay-button soundLink" href="playsound:{side}:{index}">&#9654;</a>"#
+                concat!(
+                    r#"<a class="replay-button soundLink" href="playsound:{side}:{index}">"#,
+                    r#"<svg class="playImage" viewBox="0 0 64 64" version="1.1"><circle cx="32" cy="32" r="29"/>"#,
+                    r#"<path d="M56.502,32.301l-37.502,20.101l0.329,-40.804l37.173,20.703Z"/></svg></a>"#
+                ),
+                side = side,
+                index = index
             ));
         } else {
             out.push_str(&rest[..start + marker.len() + end + 1]);

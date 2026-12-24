@@ -21,6 +21,9 @@ interrupted saves and syncing between two devices.
   sideways. They are now turned as in Anki.
 - **Large photos.** They take much less graphics memory, and a card with very
   many of them shows the later ones less sharp instead of using all of it.
+- **No more waiting for a template's logo.** Some note types, such as AnKing's,
+  bring a very large picture that was read again on every answer. It is now
+  read much faster, and only once.
 - **Scrolling a card by touch goes the right way.** Dragging a finger moved
   long cards backwards. They now follow the finger. A also answers right after
   a touch: the first press used to be ignored.
@@ -38,7 +41,8 @@ interrupted saves and syncing between two devices.
   take the colour of the words around them, and older `[latex]` pictures can
   be read in night mode.
 - **A template's own night mode counts.** Colours a note type sets for night
-  mode were overruled by AnkiNX's.
+  mode were overruled by AnkiNX's, and white text on a coloured label could
+  turn dark.
 - **Template scripts are left alone.** AnkiNX looked for formulas in a
   template's own code too, which broke many that work with brackets, such as
   those that add furigana. Only the text of a card is searched now, as in Anki.
@@ -61,6 +65,50 @@ interrupted saves and syncing between two devices.
   starts again when you are back on the card.
 - **A mistyped due date no longer ends the session.** AnkiNX says what is
   wrong and the card stays, to try again.
+
+### How cards look
+
+AnkiNX was compared with a browser on the templates of popular shared decks
+(AnKing, Lapis, Senren, JP Mining Note, Kaishi, Prettify and others). Most of
+them now look the same in both.
+
+- **Modern templates.** Nested rules, layers, variables, `:has()`, container
+  queries, sizes such as `min()` and `fit-content`, newer ways to write a
+  colour, and text or numbers that a style adds (`::before`, counters) all
+  work now.
+- **Things are where they belong.** Centred boxes, columns, grids, floats,
+  margins and hidden parts are placed as in Anki. Buttons and boxes centred in
+  the height of the card no longer stick to the top.
+- **Lines end where they should.** Long words and web addresses no longer run
+  off the card. Japanese and Chinese lines don't begin with a full stop, and a
+  comma stays with its word.
+- **Tables as in Anki.** Columns, cells that span several others, captions,
+  cell padding and borders have the sizes and colours they have in Anki.
+- **Bullets and numbers follow the text.** In a centred list they stand beside
+  the words, and a template can change their colour or use its own signs.
+- **Foldable sections** (`<details>`) start closed, with the small triangle,
+  and a tap opens them.
+- **Sharper boxes.** Thin borders are one crisp line, and boxes of one colour
+  no longer show a hairline between them.
+- **Rounded corners cut what is inside**, text can have shadows, and dotted,
+  dashed, wavy and double underlines look the part.
+- **Image occlusion note types that draw their own masks**, such as AnKing's
+  "one by one", show them.
+
+- **Complex layouts open at once.** Boxes inside boxes several levels deep
+  could take seconds, or minutes, and text could go missing in some of them.
+- **No more crash on badly broken HTML,** such as thousands of unclosed tags.
+
+### Scripts in cards
+
+- **Large templates open much faster,** and they get the time and memory they
+  need: note types that bring a whole Markdown editor used to stop halfway.
+- **The page behaves as in Anki.** HTML with mistakes is repaired the same
+  way, and more than two hundred small behaviours that templates rely on were
+  checked against Chrome and corrected, from lists that update themselves to
+  text ranges, tables and forms.
+- **Dates, numbers and sorting by language** (`toLocaleDateString`, `Intl`,
+  `localeCompare`) work.
 
 ### Syncing and your data
 

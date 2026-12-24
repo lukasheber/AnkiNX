@@ -135,7 +135,7 @@ class ReviewerActivity : public brls::Activity
     std::unique_ptr<CardScript> spareScript;
     int scriptGeneration = 0;
     // The page's body class and the CSS its scripts added, for documentFor().
-    std::string scriptBodyClass, scriptCss;
+    std::string scriptPage, scriptCss;
     // Bumped when the page's next timer is scheduled anew.
     int scriptTimerGeneration = 0;
     // Custom scheduling: the page its code runs on (kept for the session, as

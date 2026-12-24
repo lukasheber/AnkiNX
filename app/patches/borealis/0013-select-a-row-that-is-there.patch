@@ -1,0 +1,29 @@
+RecyclerFrame: never select a row that isn't there
+
+reloadData selects the default row, also while the list is still empty (the
+deck list before the collection is open) or has become shorter: selectRowAt
+read past the end of the cached heights and scrolled by whatever was there.
+
+--- a/library/lib/views/recycler.cpp
++++ b/library/lib/views/recycler.cpp
+@@ -14,6 +14,7 @@
+     limitations under the License.
+ */
+ 
++#include <algorithm>
+ #include <borealis/core/application.hpp>
+ #include <borealis/core/touch/tap_gesture.hpp>
+ #include <borealis/views/recycler.hpp>
+@@ -335,6 +336,12 @@
+     size_t count    = 0;
+     float offset = 0;
+ 
++    // A row that isn't there (yet): the last one that is.
++    int rows = indexPath.section < cacheIndexPathData.size() ? dataSource->numberOfRows(this, indexPath.section) : 0;
++    if (rows == 0)
++        return;
++    indexPath.row = std::min(indexPath.row, rows - 1);
++
+     for (size_t j = 0; j < indexPath.section; j++)
+         for (int i = -1; i < (dataSource->numberOfRows(this, j)); i++)
+         {

@@ -22,11 +22,13 @@ class CardScript
 {
   public:
     // A laid-out element, in CSS pixels and page coordinates: the border box,
-    // the client (padding) box, and computed values by CSS property name.
+    // the client (padding) box, the size of all that is in it, shown or not
+    // (0: no more than the box), and computed values by CSS property name.
     struct Box
     {
         float x = 0, y = 0, width = 0, height = 0;
         float clientLeft = 0, clientTop = 0, clientWidth = 0, clientHeight = 0;
+        float scrollWidth = 0, scrollHeight = 0;
         std::vector<std::pair<std::string, std::string>> style;
     };
     using Layout = std::unordered_map<int, Box>; // by data-ankinx-node serial
@@ -41,7 +43,8 @@ class CardScript
     struct Host
     {
         // Lay out the page: its body HTML, body class and CSS added to <head>.
-        std::function<Layout(const std::string& body, const std::string& bodyClass, const std::string& css)> layout;
+        // `variables`: the elements' styles are to have their CSS variables too.
+        std::function<Layout(const std::string& body, const std::string& tags, const std::string& css, bool variables)> layout;
         std::function<Viewport()> viewport;
         std::function<void(float y)> scrollTo;
         // Custom scheduling (anki.mutateNextCardStates): the shown card's
@@ -79,6 +82,8 @@ class CardScript
     bool dirty();
     // The body's class (scripts may change it) and CSS scripts added to <head>.
     std::string bodyClass();
+    // "<html ...><body ...>": what the page's scripts made of those two.
+    std::string pageTags();
     std::string extraCss();
 
     // A tap at (x, y), CSS pixels in page coordinates, on the element with

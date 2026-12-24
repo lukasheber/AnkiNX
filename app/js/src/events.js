@@ -254,13 +254,15 @@ export function clearListeners(target, type) {
 }
 
 // Has listeners or handlers for any of `types` (the reviewer offers such
-// elements to the controller).
-export function hasListener(target, types) {
-    for (const type of types) {
-        const list = listFor(target, type, false);
-        if (list && list.length) return true;
-        if (target.nodeType === 1 && target.hasAttribute("on" + type)) return true;
-    }
+// elements to the controller). `attributes`: the element's, where at hand.
+export function hasListener(target, types, attributes = target.attributes) {
+    if (listeners.has(target))
+        for (const type of types) {
+            const list = listFor(target, type, false);
+            if (list && list.length) return true;
+        }
+    for (const { name } of attributes || [])
+        if (name[0] === "o" && name[1] === "n" && types.includes(name.slice(2))) return true;
     return false;
 }
 

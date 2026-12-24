@@ -4,6 +4,7 @@
 // declaration writes the attribute's value behind the DOM's back, which
 // mutation observers (and so the renderer) never see.
 import * as linkedom from "linkedom";
+import { join, partsOf, plainName, readPart, shorthandsOf, valueOf } from "./css_values.js";
 
 export function kebab(name) {
     name = String(name);
@@ -51,14 +52,27 @@ function serialize(declarations) {
     return declarations.map(([name, value, important]) => `${name}: ${value}${important ? " !important" : ""};`).join(" ");
 }
 
+// What the declarations say of a property: its own, its shorthand's, or (a
+// shorthand) what its parts say. The last one counts.
+function find(declarations, name) {
+    const shorthands = shorthandsOf(name), all = partsOf(name);
+    for (let i = declarations.length - 1; i >= 0; i--) {
+        const [own, value, important] = declarations[i];
+        if (own === name) return [value, important];
+        if (shorthands.includes(own)) return [readPart(own, value, name), important];
+        if (all.includes(own)) break;
+    }
+    const parts = all.filter(part => !partsOf(part).length).map(part => find(declarations, part));
+    if (!parts.length || parts.some(part => !part)) return null;
+    const value = join(name, parts.map(([v]) => v));
+    return value ? [value, parts.every(([, important]) => important)] : null;
+}
+
 const ELEMENT = Symbol("element");
 
 const declarationsOf = style => parseDeclarations(style[ELEMENT].getAttribute("style"));
 function store(style, declarations) {
-    const text = serialize(declarations);
-    const element = style[ELEMENT];
-    if (text) element.setAttribute("style", text);
-    else if (element.hasAttribute("style")) element.setAttribute("style", "");
+    style[ELEMENT].setAttribute("style", serialize(declarations));
 }
 
 // (Methods run with `this` as the proxy below, so state is symbol-keyed,
@@ -68,7 +82,18 @@ export class CSSStyleDeclaration {
         this[ELEMENT] = element;
     }
     get cssText() { return serialize(declarationsOf(this)); }
-    set cssText(value) { store(this, parseDeclarations(value)); }
+    set cssText(value) {
+        const kept = [];
+        for (const [written, text, important] of parseDeclarations(value)) {
+            const name = plainName(written);
+            const v = valueOf(name, text);
+            if (v === null) continue;
+            const at = kept.findIndex(([n]) => n === name);
+            if (at >= 0) kept.splice(at, 1);
+            kept.push([name, v, important]);
+        }
+        store(this, kept);
+    }
     get length() { return declarationsOf(this).length; }
     get parentRule() { return null; }
     get cssFloat() { return this.getPropertyValue("float"); }
@@ -77,31 +102,46 @@ export class CSSStyleDeclaration {
         const d = declarationsOf(this)[index];
         return d ? d[0] : "";
     }
-    getPropertyValue(name) {
-        const d = declarationsOf(this).find(([n]) => n === kebab(name));
-        return d ? d[1] : "";
-    }
-    getPropertyPriority(name) {
-        const d = declarationsOf(this).find(([n]) => n === kebab(name));
-        return d && d[2] ? "important" : "";
-    }
+    getPropertyValue(name) { return find(declarationsOf(this), plainName(kebab(name)))?.[0] ?? ""; }
+    getPropertyPriority(name) { return find(declarationsOf(this), plainName(kebab(name)))?.[1] ? "important" : ""; }
     setProperty(name, value, priority = "") {
-        name = kebab(name);
+        name = plainName(kebab(name));
         value = value == null ? "" : String(value).trim();
-        const old = declarationsOf(this);
-        const declarations = old.filter(([n]) => n !== name);
-        if (value !== "") {
-            const at = old.findIndex(([n]) => n === name);
-            const entry = [name, value, String(priority).toLowerCase() === "important"];
-            if (at >= 0) declarations.splice(at, 0, entry);
-            else declarations.push(entry);
+        if (value === "") {
+            this.removeProperty(name);
+            return;
         }
-        store(this, declarations);
+        value = valueOf(name, value);
+        if (value === null) return;
+        const parts = partsOf(name), shorthands = shorthandsOf(name);
+        const old = declarationsOf(this);
+        const entry = [name, value, String(priority ?? "").toLowerCase() === "important"];
+        const at = old.findIndex(([n]) => n === name);
+        // (in its place, unless its shorthand after it would win)
+        if (at >= 0 && !old.slice(at).some(([n]) => shorthands.includes(n) || parts.includes(n))) old[at] = entry;
+        else {
+            old.push(entry);
+            if (at >= 0) old.splice(at, 1);
+        }
+        store(this, old.filter(([n]) => !parts.includes(n)));
     }
     removeProperty(name) {
-        const old = this.getPropertyValue(name);
-        this.setProperty(name, "");
-        return old;
+        name = plainName(kebab(name));
+        const old = declarationsOf(this);
+        const value = find(old, name)?.[0] ?? "";
+        const parts = partsOf(name), shorthands = shorthandsOf(name);
+        const left = [];
+        for (const declaration of old) {
+            const [own, text, important] = declaration;
+            if (own === name || parts.includes(own)) continue;
+            // A part taken out of a shorthand leaves the others.
+            if (shorthands.includes(own)) {
+                for (const part of partsOf(own))
+                    if (part !== name && !parts.includes(part) && !partsOf(part).length) left.push([part, readPart(own, text, part), important]);
+            } else left.push(declaration);
+        }
+        if (left.length !== old.length || value) store(this, left);
+        return value;
     }
     *[Symbol.iterator]() {
         for (const [name] of declarationsOf(this)) yield name;

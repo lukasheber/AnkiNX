@@ -6,9 +6,10 @@
 import * as linkedom from "linkedom";
 import { native } from "./native.js";
 import { document } from "./dom.js";
-import { activation, dispatchEvent, Event, FocusEvent, MouseEvent, SubmitEvent, ToggleEvent } from "./events.js";
+import { activation, dispatchEvent, Event, FocusEvent, PointerEvent, SubmitEvent, ToggleEvent } from "./events.js";
 import { reportError } from "./errors.js";
 import { queueTask } from "./timers.js";
+import { descendants, whenNamed } from "./tree.js";
 // css-select (linkedom's selector engine) matches :checked and :selected on
 // attributes; they follow control state here, as in browsers. (A relative
 // path: the package doesn't export these tables, and the same module is
@@ -47,6 +48,20 @@ const {
     HTMLElement, HTMLInputElement, HTMLTextAreaElement, HTMLSelectElement, HTMLOptionElement, HTMLButtonElement,
     HTMLFormElement, HTMLLabelElement, HTMLDetailsElement, HTMLAnchorElement, HTMLFieldSetElement, HTMLOutputElement,
 } = linkedom;
+
+// A copy of a control has what was typed and ticked in it.
+const { cloneNode } = linkedom.Element.prototype;
+linkedom.Element.prototype.cloneNode = function (deep = false) {
+    const copy = cloneNode.call(this, deep);
+    if (!version) return copy; // (nothing has changed on this page)
+    const same = (from, to) => { if (from.localName !== "option" && states.has(from)) states.set(to, { ...states.get(from) }); };
+    same(this, copy);
+    if (deep) {
+        const copies = [...descendants(copy)];
+        [...descendants(this)].forEach((from, i) => same(from, copies[i]));
+    }
+    return copy;
+};
 
 // ------------------------------------------------------------- form owner --
 
@@ -137,8 +152,7 @@ export function inputValue(input) {
     const s = st(input);
     switch (valueMode(inputType(input))) {
         case "value": {
-            const v = s.dirtyValue ? s.value : input.getAttribute("value") || "";
-            return ["text", "search", "tel", "url", "email", "password"].includes(inputType(input)) ? v.replace(/[\r\n]/g, "") : v;
+            return sanitize(input, s.dirtyValue ? s.value : input.getAttribute("value") || "");
         }
         case "default/on": return input.getAttribute("value") ?? "on";
         case "filename": return "";
@@ -152,6 +166,27 @@ prop(IP, "type", function () { return inputType(this); }, function (v) { this.se
 prop(IP, "checked", function () { return checkedness(this); }, function (v) { setCheckedness(this, v); });
 reflectBoolean(IP, "defaultChecked", "checked");
 prop(IP, "indeterminate", function () { return !!st(this).indeterminate; }, function (v) { st(this).indeterminate = !!v; });
+// What a control of this type keeps of a value.
+function sanitize(input, value) {
+    const type = inputType(input);
+    const ok = {
+        number: /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i, date: /^\d{4,}-\d\d-\d\d$/, month: /^\d{4,}-\d\d$/, week: /^\d{4,}-W\d\d$/,
+        time: /^\d\d:\d\d(:\d\d(\.\d{1,3})?)?$/, "datetime-local": /^\d{4,}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d{1,3})?)?$/,
+    }[type];
+    if (ok) return ok.test(value) ? value : "";
+    if (type === "color") return /^#[\da-f]{6}$/i.test(value) ? value.toLowerCase() : "#000000";
+    if (type === "range") {
+        const limit = (name, other) => (input.getAttribute(name)?.trim() && Number.isFinite(Number(input.getAttribute(name))) ? Number(input.getAttribute(name)) : other);
+        const min = limit("min", 0), max = Math.max(min, limit("max", 100)), step = limit("step", 1);
+        const n = value.trim() && Number.isFinite(Number(value)) ? Number(value) : min + (max - min) / 2;
+        const inside = Math.min(max, Math.max(min, n));
+        if (!(step > 0) || input.getAttribute("step") === "any") return String(inside);
+        let steps = Math.round((inside - min) / step + 1e-9);
+        if (min + steps * step > max + 1e-9) steps--;
+        return String(Number((min + steps * step).toFixed(10)));
+    }
+    return type === "email" || type === "url" ? value.replace(/[\r\n]/g, "").trim() : value.replace(/[\r\n]/g, "");
+}
 prop(IP, "value", function () { return inputValue(this); }, function (v) {
     const mode = valueMode(inputType(this));
     if (mode === "value") {
@@ -174,13 +209,19 @@ for (const name of ["readOnly", "required", "multiple", "autofocus"]) reflectBoo
 reflectNumber(IP, "size", "size", 20);
 reflectNumber(IP, "maxLength", "maxlength", -1);
 reflectNumber(IP, "minLength", "minlength", -1);
-prop(IP, "selectionStart", function () { return this.value.length; });
-prop(IP, "selectionEnd", function () { return this.value.length; });
-IP.select = function () {};
-IP.setSelectionRange = function () {};
-IP.setRangeText = function () {};
+prop(IP, "files", function () { return inputType(this) === "file" ? Object.assign([], { item: () => null }) : null; }, () => {});
+prop(IP, "list", function () {
+    const id = this.getAttribute("list");
+    const el = id && document.getElementById(id);
+    return el && el.localName === "datalist" ? el : null;
+});
 IP.showPicker = function () {};
-IP.stepUp = function (n = 1) { const step = Number(this.step) || 1; this.value = String((Number(this.value) || 0) + step * n); };
+IP.stepUp = function (n = 1) {
+    const step = Number(this.step) || 1;
+    const value = Number(((Number(this.value) || 0) + step * n).toFixed(10));
+    if ((n > 0 && this.max !== "" && value > Number(this.max)) || (n < 0 && this.min !== "" && value < Number(this.min))) return;
+    this.value = String(value);
+};
 IP.stepDown = function (n = 1) { this.stepUp(-n); };
 
 // -------------------------------------------------------------- textareas --
@@ -188,7 +229,7 @@ IP.stepDown = function (n = 1) { this.stepUp(-n); };
 const TP = HTMLTextAreaElement.prototype;
 export function textareaValue(textarea) {
     const s = st(textarea);
-    return s.dirtyValue ? s.value : textarea.textContent;
+    return (s.dirtyValue ? s.value : textarea.textContent).replace(/\r\n?/g, "\n");
 }
 export function textareaDirty(textarea) { return !!st(textarea).dirtyValue; }
 prop(TP, "value", function () { return textareaValue(this); }, function (v) {
@@ -205,8 +246,30 @@ for (const name of ["readOnly", "required", "autofocus"]) reflectBoolean(TP, nam
 reflectNumber(TP, "rows", "rows", 2);
 reflectNumber(TP, "cols", "cols", 20);
 reflectNumber(TP, "maxLength", "maxlength", -1);
-TP.select = function () {};
-TP.setSelectionRange = function () {};
+reflectNumber(TP, "minLength", "minlength", -1);
+
+// Where the caret is: at the end, unless a script puts it elsewhere.
+for (const proto of [IP, TP]) {
+    const range = el => {
+        const length = el.value.length;
+        const [start, end, direction] = st(el).caret ?? [length, length, "none"];
+        return [Math.min(start, length), Math.min(end, length), direction];
+    };
+    proto.setSelectionRange = function (start, end, direction = "none") {
+        end = Math.max(0, Math.trunc(Number(end)) || 0);
+        st(this).caret = [Math.min(Math.max(0, Math.trunc(Number(start)) || 0), end), end, direction];
+    };
+    prop(proto, "selectionStart", function () { return range(this)[0]; }, function (v) { this.setSelectionRange(v, Math.max(v, range(this)[1])); });
+    prop(proto, "selectionEnd", function () { return range(this)[1]; }, function (v) { this.setSelectionRange(Math.min(v, range(this)[0]), v); });
+    prop(proto, "selectionDirection", function () { return range(this)[2]; }, function (v) { this.setSelectionRange(...range(this).slice(0, 2), v); });
+    proto.select = function () { this.setSelectionRange(0, this.value.length); };
+    proto.setRangeText = function (text, start = range(this)[0], end = range(this)[1]) {
+        text = String(text);
+        const at = Math.min(range(this)[0], start);
+        this.value = this.value.slice(0, start) + text + this.value.slice(end);
+        this.setSelectionRange(at, at + text.length);
+    };
+}
 
 // --------------------------------------------------------- selects, options --
 
@@ -227,6 +290,7 @@ function setSelectedness(option, value) {
     s.selected = !!value;
     version++;
     const select = selectOf(option);
+    if (select) st(select).none = false;
     if (value && select && !select.multiple)
         for (const other of optionsOf(select))
             if (other !== option) {
@@ -236,6 +300,7 @@ function setSelectedness(option, value) {
 }
 function selectedIndex(select) {
     const options = optionsOf(select);
+    if (st(select).none) return -1; // (set to something it doesn't have)
     let index = -1;
     options.forEach((o, i) => {
         if (selectedness(o) && (index < 0 || !select.multiple)) index = i;
@@ -251,15 +316,24 @@ prop(SP, "options", function () {
     const list = optionsOf(this);
     list.item = i => list[i] || null;
     list.namedItem = name => list.find(o => o.id === name || o.getAttribute("name") === name) || null;
+    list.add = (option, before) => this.add(option, before);
+    list.remove = index => this.remove(index);
+    Object.defineProperty(list, "selectedIndex", { get: () => this.selectedIndex, set: i => { this.selectedIndex = i; } });
     return list;
 });
-prop(SP, "length", function () { return optionsOf(this).length; });
+prop(SP, "length", function () { return optionsOf(this).length; }, function (n) {
+    const options = optionsOf(this);
+    options.slice(n).forEach(o => o.remove());
+    for (let i = options.length; i < n; i++) this.append(document.createElement("option"));
+});
 prop(SP, "type", function () { return this.multiple ? "select-multiple" : "select-one"; });
 reflectBoolean(SP, "multiple");
 reflectBoolean(SP, "required");
 reflectNumber(SP, "size", "size", 0);
 prop(SP, "selectedIndex", function () { return selectedIndex(this); }, function (i) {
-    optionsOf(this).forEach((o, n) => setSelectedness(o, n === Number(i)));
+    const options = optionsOf(this);
+    options.forEach((o, n) => setSelectedness(o, n === Number(i)));
+    st(this).none = !options[Number(i)];
 });
 prop(SP, "selectedOptions", function () {
     const options = optionsOf(this);
@@ -273,6 +347,7 @@ prop(SP, "value", function () {
     const options = optionsOf(this);
     const match = options.find(o => o.value === String(v));
     options.forEach(o => { st(o).dirtySelected = true; st(o).selected = o === match; });
+    st(this).none = !match;
     version++;
 });
 SP.item = function (i) { return optionsOf(this)[i] || null; };
@@ -320,6 +395,11 @@ pseudos.checked = element =>
     (element.localName === "input" && ["checkbox", "radio"].includes(inputType(element)) && checkedness(element)) ||
     (element.localName === "option" && optionShownSelected(element));
 pseudos.selected = element => element.localName === "option" && optionShownSelected(element);
+pseudos.focus = pseudos["focus-visible"] = element => document.activeElement === element && element !== document.body;
+pseudos["focus-within"] = element => element.contains(document.activeElement) && document.activeElement !== document.body;
+pseudos["placeholder-shown"] = element => element.hasAttribute("placeholder") && element.value === "";
+pseudos.defined = () => true;
+pseudos.target = pseudos.fullscreen = () => false;
 pseudos.indeterminate = element => element.localName === "input" && !!st(element).indeterminate;
 
 // ---------------------------------------------------------------- buttons --
@@ -340,17 +420,37 @@ function listedElements(form) {
     return [...document.querySelectorAll(LISTED.join(","))].concat([...form.querySelectorAll(LISTED.join(","))])
         .filter((el, i, all) => all.indexOf(el) === i && formOwner(el) === form && !(el.localName === "input" && inputType(el) === "image"));
 }
+// One control of that name, or several: radio buttons, whose value is the
+// checked one's.
+function namedControl(controls, name) {
+    const found = controls.filter(el => el.id === name || el.getAttribute("name") === name);
+    if (found.length < 2) return found[0] ?? null;
+    found.item = i => found[i] ?? null;
+    Object.defineProperty(found, "value", {
+        get: () => found.find(el => inputType(el) === "radio" && checkedness(el))?.value ?? "",
+        set: value => { const radio = found.find(el => inputType(el) === "radio" && el.value === String(value)); if (radio) radio.checked = true; },
+    });
+    return found;
+}
 prop(FP, "elements", function () {
     const list = listedElements(this);
     list.item = i => list[i] || null;
-    list.namedItem = name => list.find(el => el.id === name || el.getAttribute("name") === name) || null;
-    for (const el of list) {
+    list.namedItem = name => namedControl(list, name);
+    for (const el of [...list]) {
         for (const key of [el.id, el.getAttribute("name")])
-            if (key && !(key in list)) list[key] = el;
+            if (key && !(key in list)) list[key] = namedControl(list, key);
     }
     return list;
 });
 prop(FP, "length", function () { return listedElements(this).length; });
+// form.answer: its control of that id or name.
+whenNamed((element, attribute, name) => {
+    if (!LISTED.includes(element.localName) && element.localName !== "img") return;
+    if (name in FP || /^\d+$/.test(name)) return;
+    prop(FP, name, function () {
+        return namedControl(listedElements(this), name) ?? undefined;
+    }, function (value) { Object.defineProperty(this, name, { value, writable: true, configurable: true }); });
+});
 for (const name of ["action", "method", "target", "enctype", "acceptCharset", "autocomplete"]) reflectString(FP, name);
 reflectBoolean(FP, "noValidate");
 FP.checkValidity = () => true;
@@ -368,6 +468,7 @@ FP.reset = function () {
         const s = st(el);
         s.dirtyValue = s.dirtyChecked = false;
         s.indeterminate = false;
+        s.none = false;
         if (el.localName === "select") for (const o of optionsOf(el)) st(o).dirtySelected = false;
     }
     version++;
@@ -520,7 +621,7 @@ HTMLElement.prototype.click = function () {
     if (isDisabled(this) || clicking.has(this)) return;
     clicking.add(this);
     try {
-        dispatchEvent(this, new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis, detail: 1 }));
+        dispatchEvent(this, new PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis }));
     } finally {
         clicking.delete(this);
     }

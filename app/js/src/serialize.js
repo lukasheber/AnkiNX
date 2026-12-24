@@ -9,6 +9,8 @@ import { mediaPath } from "./media.js";
 import { hasListener } from "./events.js";
 import { checkedness, inputType, inputValue, inputValueDirty, selectedness, textareaDirty, textareaValue } from "./forms.js";
 import { canvasImage } from "./canvas.js";
+import { attributesOf as attributeNodes, childrenOf } from "./tree.js";
+import { escapeAttribute, escapeText } from "./markup.js";
 
 const serials = new WeakMap();
 let nextSerial = 1;
@@ -32,20 +34,15 @@ const SVG_TAGS = Object.fromEntries(("altGlyph altGlyphDef altGlyphItem animateC
     "feImage feMerge feMergeNode feMorphology feOffset fePointLight feSpecularLighting feSpotLight feTile " +
     "feTurbulence foreignObject glyphRef linearGradient radialGradient textPath").split(" ").map(n => [n.toLowerCase(), n]));
 
-const TEXT_ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", " ": "&nbsp;" };
-const ATTR_ESCAPES = { "&": "&amp;", "\"": "&quot;", " ": "&nbsp;" };
-const escapeText = s => s.replace(/[&<> ]/g, c => TEXT_ESCAPES[c]);
-const escapeAttribute = s => s.replace(/[&" ]/g, c => ATTR_ESCAPES[c]);
-
 function attributesOf(el) {
     const attrs = [];
-    for (const a of el.attributes) attrs.push([a.name, a.value]);
+    for (const { name, value } of attributeNodes(el)) attrs.push({ name, value });
     const set = (name, value) => {
-        const i = attrs.findIndex(([n]) => n === name);
+        const i = attrs.findIndex(a => a.name === name);
         if (value === null) {
             if (i >= 0) attrs.splice(i, 1);
-        } else if (i >= 0) attrs[i][1] = value;
-        else attrs.push([name, value]);
+        } else if (i >= 0) attrs[i].value = value;
+        else attrs.push({ name, value });
     };
     if (el.localName === "input") {
         const type = inputType(el);
@@ -55,7 +52,22 @@ function attributesOf(el) {
     return attrs;
 }
 
-function write(out, node, svg) {
+// A node and all that is in it. Not recursive: pages may be hundreds of
+// elements deep, and the console's stack is small.
+function write(out, root, svg) {
+    const todo = [root], inSvgs = [svg]; // the last one is next; end tags are strings
+    const add = (node, isSvg) => {
+        const children = childrenOf(node);
+        for (let i = children.length - 1; i >= 0; i--) todo.push(children[i]), inSvgs.push(isSvg);
+    };
+    while (todo.length) {
+        const node = todo.pop(), isSvg = inSvgs.pop();
+        if (typeof node === "string") out.push(node);
+        else writeOne(out, node, isSvg, add, end => { todo.push(end); inSvgs.push(false); });
+    }
+}
+
+function writeOne(out, node, svg, add, after) {
     switch (node.nodeType) {
         case 3:
             out.push(node.parentNode && node.parentNode.nodeType === 1 && RAW.has(node.parentNode.localName) ? node.data : escapeText(node.data));
@@ -64,10 +76,9 @@ function write(out, node, svg) {
             out.push(`<![CDATA[${node.data}]]>`);
             return;
         case 8:
-            out.push(`<!--${node.data}-->`);
             return;
         case 11:
-            for (const child of node.childNodes) write(out, child, svg);
+            add(node, svg);
             return;
         case 1:
             break;
@@ -84,7 +95,7 @@ function write(out, node, svg) {
         // An image of what its context drew (canvas.js), the canvas's size.
         const image = canvasImage(node);
         out.push("<img");
-        for (const [name, value] of attributesOf(node))
+        for (const { name, value } of attributesOf(node))
             if (name !== "width" && name !== "height" && name !== "src") out.push(" ", name, "=\"", escapeAttribute(value), "\"");
         out.push(" width=\"", String(image.width), "\" height=\"", String(image.height), "\" src=\"", escapeAttribute(image.src), "\"");
         out.push(" data-ankinx-node=\"", String(serial), "\"");
@@ -93,21 +104,36 @@ function write(out, node, svg) {
         return;
     }
     out.push("<", tag);
-    for (const [name, value] of attributesOf(node)) out.push(" ", name, "=\"", escapeAttribute(value), "\"");
+    const attributes = attributesOf(node);
+    for (const { name, value } of attributes) out.push(" ", name, "=\"", escapeAttribute(value), "\"");
     out.push(" data-ankinx-node=\"", String(serial), "\"");
-    if (tag !== "body" && tag !== "html" && hasListener(node, CLICK)) out.push(" data-ankinx-click=\"\"");
+    if (tag !== "body" && tag !== "html" && hasListener(node, CLICK, attributes)) out.push(" data-ankinx-click=\"\"");
     out.push(">");
     if (VOID.has(tag)) return;
-    if (tag === "textarea" && textareaDirty(node)) out.push(escapeText(textareaValue(node)));
-    else for (const child of node.childNodes) write(out, child, inSvg && tag !== "foreignObject");
-    out.push("</", tag, ">");
+    after(`</${tag}>`);
+    if (tag === "script") {} // megabytes of it on some cards, and never shown
+    else if (tag === "textarea" && textareaDirty(node)) out.push(escapeText(textareaValue(node)));
+    else add(node, inSvg && tag !== "foreignObject");
+}
+
+// The start tags of the page and its body, as they are now: scripts put
+// classes, data-theme and styles there for their CSS to go by.
+export function pageTags() {
+    const out = [];
+    for (const el of [document.documentElement, document.body]) {
+        bySerial.set(serialOf(el), el);
+        out.push("<", el.localName);
+        for (const { name, value } of attributesOf(el)) out.push(" ", name, "=\"", escapeAttribute(value), "\"");
+        out.push(" data-ankinx-node=\"", String(serialOf(el)), "\">");
+    }
+    return out.join("");
 }
 
 // The body's content, as the card view lays it out.
 export function serializeBody() {
     bySerial = new Map();
     const out = [];
-    for (const child of document.body.childNodes) write(out, child, false);
+    for (const child of childrenOf(document.body)) write(out, child, false);
     return out.join("");
 }
 

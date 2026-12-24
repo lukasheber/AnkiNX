@@ -14,6 +14,7 @@ PKGS=(
     libgl-dev libglx-dev libegl-dev libopengl-dev libgles-dev
     libdbus-1-dev # borealis' Linux platform (power/network status)
     libwebp-dev libsharpyuv-dev # WebP card images
+    zlib1g-dev                  # large PNG card images
     x11-apps libxkbfile1 # xwd, for screenshots
     xdotool libxdo3      # simulated key presses / clicks for UI walkthroughs
 )

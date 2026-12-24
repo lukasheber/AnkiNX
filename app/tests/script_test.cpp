@@ -134,6 +134,79 @@ std::string out(CardScript& s, const std::string& expression)
     return innerOf(s.html(), "id=\"out\"");
 }
 
+// Two hundred small questions, with Chrome's answers (browser_behaviour.py).
+void behaviour()
+{
+    const std::string questions = readFile("tests/browser_behaviour.js"), answers = readFile("tests/browser_behaviour.json");
+    check(!questions.empty() && !answers.empty(), "the questions for browsers can be read (run this from app/)");
+    CardScript s(runtime, media);
+    logged.clear();
+    show(s, "<script>" + questions + "</script><script>browserBehaviour(" + answers + ");</script>");
+    // (some of the questions fail on purpose, which is logged too)
+    const std::string last = "224 asked\n";
+    check(logged.size() >= last.size() && logged.compare(logged.size() - last.size(), last.size(), last) == 0 &&
+              logged.find("  browser: ") == std::string::npos,
+          "the page answers small questions as Chrome does", logged);
+}
+
+void texts()
+{
+    CardScript s(runtime, media);
+    show(s, "<div id=\"out\"></div>");
+    check(out(s, "[new TextDecoder('utf-16le').decode(Uint8Array.of(0xe5, 0x65, 0x2c, 0x67)), new TextDecoder('windows-1252').decode("
+                 "Uint8Array.of(0x80, 0xe9)), new TextDecoder().decode(Uint8Array.of(0xef, 0xbb, 0xbf, 0x61, 0xff))].join()") ==
+              "\u65e5\u672c,\u20ac\u00e9,a\ufffd",
+          "TextDecoder reads other encodings", s.html());
+    check(out(s, "(() => { const d = new TextDecoder(); return d.decode(Uint8Array.of(0xe6, 0x97), { stream: true }) + "
+                 "d.decode(Uint8Array.of(0xa5)); })()") == "\u65e5",
+          "and letters that come in parts", s.html());
+    // The usual way from base64 to bytes has a shortcut; it gives the same.
+    check(out(s, "(() => { let t = ''; for (let i = 0; i < 2000; i++) t += String.fromCharCode(i % 256);"
+                 "const same = (s, f) => String(Uint8Array.from(s, f)) === String([...s].map(l => l.charCodeAt(0) & 255));"
+                 "return [same(t, c => c.charCodeAt(0)), same(t, (x) => x.charCodeAt()), same(t, function (c) { return c.charCodeAt(0); }),"
+                 "same(t + '\\u65e5\\u{1f600}', c => c.charCodeAt(0)), Uint8Array.from(t, c => c.charCodeAt(0) + 1)[1],"
+                 "Uint8Array.from('1'.repeat(1001), c => c)[1000]].join(); })()") == "true,true,true,true,2,1",
+          "Uint8Array.from a text", s.html());
+}
+
+// Long pages: big scripts and pictures are not read again and again.
+// Tags that are never closed: neither the stack nor the elements run out.
+void deepPages()
+{
+    CardScript s(runtime, media);
+    std::string deep;
+    for (int i = 0; i < 5000; i++)
+        deep += "<div>";
+    show(s, deep + "<b id=\"last\">x</b><p id=\"out\"></p>");
+    check(out(s, "document.getElementById('last').textContent + document.getElementById('qa').getElementsByTagName('div').length") == "x5000",
+          "five thousand elements in one another", s.html().substr(0, 200));
+    s.eval("var qa = document.getElementById('qa'), out = document.getElementById('out'); out.remove(); var written = "
+           "[qa.innerHTML.length, qa.innerHTML.slice(-6), qa.innerText.trim(), new XMLSerializer().serializeToString(qa).length > 55000]; "
+           "qa.append(out);");
+    check(out(s, "written") == "55018,&lt;/div&gt;,x,true", "and are written out again", out(s, "written"));
+}
+
+void longPages()
+{
+    CardScript s(runtime, media);
+    std::string html = show(s, "<div id=\"out\"></div><div id=\"t\">a &amp; b &lt;c&gt; &copy; & d<b title=\"x &quot;y&quot; & 'z'\" "
+                               "data-a='1 \"2\" &amp;'>t</b><i class=un&amp;q>e</i><!-- no --> tail &am</div>");
+    check(out(s, "[...document.querySelectorAll('#t, #t b, #t i')].map(e => e.textContent + '|' + (e.title || '') + '|' + "
+                 "(e.dataset.a || '') + '|' + e.className).join('#').replace(/&/g, '+').replace(/</g, '(').replace(/>/g, ')')") ==
+              "a + b (c) \u00a9 + dte tail +am|||#t|x \"y\" + 'z'|1 \"2\" +|#e|||un+q",
+          "entities and quotes are read as they should be", s.html());
+
+    const std::string library = "/*" + std::string(3 << 20, 'x') + "<b> & </i>*/";
+    const std::string picture = "<img src=\"data:image/png;base64," + std::string(3 << 20, 'A') + "\">";
+    const auto start          = std::chrono::steady_clock::now();
+    html = show(s, "<p>before</p><script>" + library + " window.lib = 42;</script>" + picture + "<div id=\"out\"></div>");
+    const auto time = std::chrono::steady_clock::now() - start;
+    check(out(s, "window.lib + document.querySelectorAll('#qa > *').length") == "46", "a page with megabytes of script and picture works");
+    check(time < std::chrono::milliseconds(900), "quickly");
+    html = s.html();
+    check(html.find("xxxx") == std::string::npos && html.find("AAAA") != std::string::npos, "the card view gets the picture, not the script");
+}
+
 void basics()
 {
     {
@@ -188,10 +261,21 @@ void basics()
         auto start       = Clock::now();
         std::string html = show(s, "<script>while (true) {}</script><div id=\"z\">still here</div>");
         auto ms          = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
-        check(ms < 2000 && has(html, "still here") && !s.lastError().empty(), "an endless loop is stopped and the card still shows",
+        check(ms < 23000 && has(html, "still here") && !s.lastError().empty(), "an endless loop is stopped and the card still shows",
               std::to_string(ms) + " ms; " + s.lastError());
         html = show(s, "<div id=\"y\"></div><script>document.getElementById('y').textContent = 'answer ok';</script>", true);
         check(has(html, "answer ok"), "the answer side still works after a stopped script", html);
+        start = Clock::now();
+        show(s, "<script>while (true) {}</script>");
+        ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
+        check(ms < 5000, "the next endless one is stopped sooner", std::to_string(ms) + " ms");
+        show(s, "<script>setInterval(() => { while (true) {} }, 100);</script>");
+        for (int i = 0; i < 3; i++)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(std::max(0, s.nextTimer()) + 5));
+            s.runTimers();
+        }
+        check(s.nextTimer() == -1, "timers that never end are given up");
     }
     {
         CardScript s(runtime, media);
@@ -272,7 +356,7 @@ void basics()
           "scripts detected only where present");
     check(CardScript::wanted("<b\nonclick=\"x()\">a</b>") && CardScript::wanted("<b\tonclick='x()'>a</b>") &&
               CardScript::wanted("<b class=\"c\"onclick=\"x()\">a</b>") && CardScript::wanted("<b OnClick = \"x()\">a</b>") &&
-              CardScript::wanted("<SCRIPT>1</SCRIPT>") && !CardScript::wanted("<p>\nonly one = 1, on = 2</p>"),
+              CardScript::wanted("<SCRIPT>1</SCRIPT>") && CardScript::wanted("<details><summary>a</summary>b</details>") && !CardScript::wanted("<p>\nonly one = 1, on = 2</p>"),
           "scripts detected however they are written");
     {
         CardScript s(runtime, media);
@@ -407,6 +491,9 @@ void scripts()
     html = show(u, "<div id=\"out\"></div><script type=\"module\">import { m } from './_mod.js';"
                    "document.getElementById('out').textContent = m;</script>");
     check(innerOf(html, "id=\"out\"") == "module", "module scripts import from the media folder", html);
+    u.eval("Promise.all(['/_mod.js', './_mod.js', 'http://127.0.0.1/_mod.js?v=2'].map(name => import(name)))"
+           ".then(all => document.getElementById('out').textContent = all.map(x => x.m));");
+    check(innerOf(u.html(), "id=\"out\"") == "module,module,module", "also by its address on the page's server", u.html());
     u.eval("fetch('_data.json').then(r => r.json()).then(d => document.getElementById('out').textContent = d.x);");
     check(innerOf(u.html(), "id=\"out\"") == "from media", "fetch() reads media files", u.html());
     u.eval("fetch('https://example.com/').catch(e => document.getElementById('out').textContent = e.name);");
@@ -494,7 +581,7 @@ void forms()
 CardScript::Host fakeHost(int& layouts, float& scrolled)
 {
     CardScript::Host host;
-    host.layout = [&layouts](const std::string& body, const std::string&, const std::string&) {
+    host.layout = [&layouts](const std::string& body, const std::string&, const std::string&, bool) {
         layouts++;
         CardScript::Layout boxes;
         int row = 0;
@@ -990,6 +1077,10 @@ int main(int argc, char** argv)
                                                  2 + 2 + 0x22 + 2 + 11 + 2));
 
     basics();
+    behaviour();
+    texts();
+    longPages();
+    deepPages();
     dom();
     jquery();
     scripts();

@@ -1,0 +1,250 @@
+NanoVG: clips with round corners
+
+nvgIntersectRoundedScissor: what is inside a rounded box (overflow: hidden with
+border-radius on a card) is cut at its corners. The radii travel in the unused
+fourth row of the scissor's matrix, so the uniforms stay as large as they were.
+OpenGL and deko3d; the other backends draw square corners. An empty clip now
+shows nothing: the soft edges of its two sides left a line.
+
+--- a/library/include/borealis/extern/nanovg/nanovg.h
++++ b/library/include/borealis/extern/nanovg/nanovg.h
+@@ -447,6 +447,12 @@
+ // transform space. The resulting shape is always rectangle.
+ void nvgIntersectScissor(NVGcontext* ctx, float x, float y, float w, float h);
+ 
++// Same as nvgIntersectScissor, with round corners. A rectangle later cut out of
++// it keeps the corners it shares with it. (OpenGL and deko3d only: the others
++// draw square corners.)
++void nvgIntersectRoundedScissor(NVGcontext* ctx, float x, float y, float w, float h,
++								float radTopLeft, float radTopRight, float radBottomRight, float radBottomLeft);
++
+ // Reset and disables scissoring.
+ void nvgResetScissor(NVGcontext* ctx);
+ 
+@@ -660,9 +666,17 @@
+ 	float xform[6];
+ 	float extent[2];
+ 	int stencilFlag;
++	float radius[4]; // top left, top right, bottom right, bottom left
+ };
+ typedef struct NVGscissor NVGscissor;
+ 
++// Two radii of a scissor in one number, in quarters of a pixel (for shaders).
++static inline float nvg__packRadii(float a, float b)
++{
++	int first = (int)(a * 4.0f + 0.5f), second = (int)(b * 4.0f + 0.5f);
++	return (float)((first < 4095 ? first : 4095) * 4096 + (second < 4095 ? second : 4095));
++}
++
+ struct NVGvertex {
+ 	float x,y,u,v;
+ };
+--- a/library/include/borealis/extern/nanovg/nanovg_dk.h
++++ b/library/include/borealis/extern/nanovg/nanovg_dk.h
+@@ -92,6 +92,9 @@
+         frag->scissorExt[1] = scissor->extent[1];
+         frag->scissorScale[0] = sqrtf(scissor->xform[0]*scissor->xform[0] + scissor->xform[2]*scissor->xform[2]) / fringe;
+         frag->scissorScale[1] = sqrtf(scissor->xform[1]*scissor->xform[1] + scissor->xform[3]*scissor->xform[3]) / fringe;
++        // round corners go in the matrix's unused fourth row
++        frag->scissorMat[3] = nvg__packRadii(scissor->radius[0], scissor->radius[1]);
++        frag->scissorMat[7] = nvg__packRadii(scissor->radius[2], scissor->radius[3]);
+     }
+ 
+     memcpy(frag->extent, paint->extent, sizeof(frag->extent));
+--- a/library/include/borealis/extern/nanovg/nanovg_gl.h
++++ b/library/include/borealis/extern/nanovg/nanovg_gl.h
+@@ -574,7 +574,7 @@
+ 		"#ifdef NANOVG_GL3\n"
+ 		"#ifdef USE_UNIFORMBUFFER\n"
+ 		"	layout(std140) uniform frag {\n"
+-		"		mat3 scissorMat;\n"
++		"		mat3x4 scissorMat;\n"
+ 		"		mat3 paintMat;\n"
+ 		"		vec4 innerCol;\n"
+ 		"		vec4 outerCol;\n"
+@@ -602,7 +602,7 @@
+ 		"	varying vec2 fpos;\n"
+ 		"#endif\n"
+ 		"#ifndef USE_UNIFORMBUFFER\n"
+-		"	#define scissorMat mat3(frag[0].xyz, frag[1].xyz, frag[2].xyz)\n"
++		"	#define scissorMat frag\n"
+ 		"	#define paintMat mat3(frag[3].xyz, frag[4].xyz, frag[5].xyz)\n"
+ 		"	#define innerCol frag[6]\n"
+ 		"	#define outerCol frag[7]\n"
+@@ -625,7 +625,15 @@
+ 		"\n"
+ 		"// Scissoring\n"
+ 		"float scissorMask(vec2 p) {\n"
+-		"	vec2 sc = (abs((scissorMat * vec3(p,1.0)).xy) - scissorExt);\n"
++		"	vec2 at = (mat3(scissorMat[0].xyz, scissorMat[1].xyz, scissorMat[2].xyz) * vec3(p,1.0)).xy;\n"
++		"	if (scissorMat[0].w + scissorMat[1].w > 0.0) {\n"
++		"		// top left and right, or bottom right and left: two in a number\n"
++		"		float two = at.y < 0.0 ? scissorMat[0].w : scissorMat[1].w;\n"
++		"		float high = floor(two / 4096.0);\n"
++		"		float rad = ((at.x < 0.0) == (at.y < 0.0) ? high : two - high * 4096.0) * 0.25;\n"
++		"		return clamp(0.5 - sdroundrect(at, scissorExt, rad) * scissorScale.x, 0.0, 1.0);\n"
++		"	}\n"
++		"	vec2 sc = abs(at) - scissorExt;\n"
+ 		"	sc = vec2(0.5,0.5) - sc * scissorScale;\n"
+ 		"	return clamp(sc.x,0.0,1.0) * clamp(sc.y,0.0,1.0);\n"
+ 		"}\n"
+@@ -944,6 +952,9 @@
+ 		frag->scissorExt[1] = scissor->extent[1];
+ 		frag->scissorScale[0] = sqrtf(scissor->xform[0]*scissor->xform[0] + scissor->xform[2]*scissor->xform[2]) / fringe;
+ 		frag->scissorScale[1] = sqrtf(scissor->xform[1]*scissor->xform[1] + scissor->xform[3]*scissor->xform[3]) / fringe;
++		// round corners go in the matrix's unused fourth row
++		frag->scissorMat[3] = nvg__packRadii(scissor->radius[0], scissor->radius[1]);
++		frag->scissorMat[7] = nvg__packRadii(scissor->radius[2], scissor->radius[3]);
+ 	}
+ 
+ 	memcpy(frag->extent, paint->extent, sizeof(frag->extent));
+--- a/library/lib/extern/nanovg/deko3d/shaders/fill_aa_fsh.glsl
++++ b/library/lib/extern/nanovg/deko3d/shaders/fill_aa_fsh.glsl
+@@ -3,7 +3,7 @@
+ layout(binding = 0) uniform sampler2D tex;
+ 
+ layout(std140, binding = 0) uniform frag {
+-    mat3 scissorMat;
++    mat3x4 scissorMat;
+     mat3 paintMat;
+     vec4 innerCol;
+     vec4 outerCol;
+@@ -30,7 +30,15 @@
+ 
+ // Scissoring
+ float scissorMask(vec2 p) {
+-    vec2 sc = (abs((scissorMat * vec3(p,1.0)).xy) - scissorExt);
++    vec2 at = (mat3(scissorMat) * vec3(p,1.0)).xy;
++    if (scissorMat[0].w + scissorMat[1].w > 0.0) {
++        // top left and right, or bottom right and left: two in a number
++        float two = at.y < 0.0 ? scissorMat[0].w : scissorMat[1].w;
++        float high = floor(two / 4096.0);
++        float rad = ((at.x < 0.0) == (at.y < 0.0) ? high : two - high * 4096.0) * 0.25;
++        return clamp(0.5 - sdroundrect(at, scissorExt, rad) * scissorScale.x, 0.0, 1.0);
++    }
++    vec2 sc = abs(at) - scissorExt;
+     sc = vec2(0.5,0.5) - sc * scissorScale;
+     return clamp(sc.x,0.0,1.0) * clamp(sc.y,0.0,1.0);
+ }
+--- a/library/lib/extern/nanovg/deko3d/shaders/fill_fsh.glsl
++++ b/library/lib/extern/nanovg/deko3d/shaders/fill_fsh.glsl
+@@ -3,7 +3,7 @@
+ layout(binding = 0) uniform sampler2D tex;
+ 
+ layout(std140, binding = 0) uniform frag {
+-    mat3 scissorMat;
++    mat3x4 scissorMat;
+     mat3 paintMat;
+     vec4 innerCol;
+     vec4 outerCol;
+@@ -30,7 +30,15 @@
+ 
+ // Scissoring
+ float scissorMask(vec2 p) {
+-    vec2 sc = (abs((scissorMat * vec3(p,1.0)).xy) - scissorExt);
++    vec2 at = (mat3(scissorMat) * vec3(p,1.0)).xy;
++    if (scissorMat[0].w + scissorMat[1].w > 0.0) {
++        // top left and right, or bottom right and left: two in a number
++        float two = at.y < 0.0 ? scissorMat[0].w : scissorMat[1].w;
++        float high = floor(two / 4096.0);
++        float rad = ((at.x < 0.0) == (at.y < 0.0) ? high : two - high * 4096.0) * 0.25;
++        return clamp(0.5 - sdroundrect(at, scissorExt, rad) * scissorScale.x, 0.0, 1.0);
++    }
++    vec2 sc = abs(at) - scissorExt;
+     sc = vec2(0.5,0.5) - sc * scissorScale;
+     return clamp(sc.x,0.0,1.0) * clamp(sc.y,0.0,1.0);
+ }
+--- a/library/lib/extern/nanovg/nanovg.c
++++ b/library/lib/extern/nanovg/nanovg.c
+@@ -996,6 +996,13 @@
+ 
+ 	w = nvg__maxf(0.0f, w);
+ 	h = nvg__maxf(0.0f, h);
++	memset(state->scissor.radius, 0, sizeof(state->scissor.radius));
++	// An empty clip shows nothing: where it stands, the soft edges of its two
++	// sides would leave a line. (Cut out of anything, it stays empty.)
++	if (w <= 0.0f || h <= 0.0f) {
++		x = y = -1e6f;
++		w = h = 0.0f;
++	}
+ 
+ 	nvgTransformIdentity(state->scissor.xform);
+ 	state->scissor.xform[4] = x+w*0.5f;
+@@ -1020,16 +1027,37 @@
+ 	dst[3] = nvg__maxf(0.0f, maxy - miny);
+ }
+ 
++// The radius left at a corner `dx`, `dy` inside of one with radius `r`.
++static float nvg__innerRadius(float r, float dx, float dy)
++{
++	return nvg__maxf(0.0f, r - nvg__maxf(0.0f, nvg__maxf(dx, dy)));
++}
++
+ void nvgIntersectScissor(NVGcontext* ctx, float x, float y, float w, float h)
+ {
++	nvgIntersectRoundedScissor(ctx, x, y, w, h, 0, 0, 0, 0);
++}
++
++void nvgIntersectRoundedScissor(NVGcontext* ctx, float x, float y, float w, float h,
++								float radTopLeft, float radTopRight, float radBottomRight, float radBottomLeft)
++{
+ 	NVGstate* state = nvg__getState(ctx);
+ 	float pxform[6], invxorm[6];
+-	float rect[4];
+-	float ex, ey, tex, tey;
++	float rect[4], outer[4], prev[4], r[4];
++	float ex, ey, tex, tey, scale, most;
++	int i, right, bottom;
++
++	// (no more than half of each side)
++	most = nvg__maxf(0.0f, nvg__minf(w, h) * 0.5f);
++	r[0] = nvg__clampf(radTopLeft, 0.0f, most);
++	r[1] = nvg__clampf(radTopRight, 0.0f, most);
++	r[2] = nvg__clampf(radBottomRight, 0.0f, most);
++	r[3] = nvg__clampf(radBottomLeft, 0.0f, most);
+ 
+ 	// If no previous scissor has been set, set the scissor as current scissor.
+ 	if (state->scissor.extent[0] < 0) {
+ 		nvgScissor(ctx, x, y, w, h);
++		memcpy(state->scissor.radius, r, sizeof(r));
+ 		return;
+ 	}
+ 
+@@ -1044,9 +1072,28 @@
+ 	tey = ex*nvg__absf(pxform[1]) + ey*nvg__absf(pxform[3]);
+ 
+ 	// Intersect rects.
+-	nvg__isectRects(rect, pxform[4]-tex,pxform[5]-tey,tex*2,tey*2, x,y,w,h);
++	outer[0] = pxform[4]-tex;
++	outer[1] = pxform[5]-tey;
++	outer[2] = tex*2;
++	outer[3] = tey*2;
++	nvg__isectRects(rect, outer[0],outer[1],outer[2],outer[3], x,y,w,h);
++
++	// Its corners are round where they are near a round one of either.
++	memcpy(prev, state->scissor.radius, sizeof(prev));
++	scale = nvg__sqrtf(pxform[0]*pxform[0] + pxform[1]*pxform[1]);
++	for (i = 0; i < 4; i++) {
++		right = i == 1 || i == 2;
++		bottom = i >= 2;
++		r[i] = nvg__maxf(
++			nvg__innerRadius(r[i], right ? x+w - (rect[0]+rect[2]) : rect[0]-x,
++							 bottom ? y+h - (rect[1]+rect[3]) : rect[1]-y),
++			nvg__innerRadius(prev[i]*scale, right ? outer[0]+outer[2] - (rect[0]+rect[2]) : rect[0]-outer[0],
++							 bottom ? outer[1]+outer[3] - (rect[1]+rect[3]) : rect[1]-outer[1]));
++		r[i] = nvg__minf(r[i], nvg__minf(rect[2], rect[3]) * 0.5f);
++	}
+ 
+ 	nvgScissor(ctx, rect[0], rect[1], rect[2], rect[3]);
++	memcpy(state->scissor.radius, r, sizeof(r));
+ }
+ 
+ void nvgResetScissor(NVGcontext* ctx)
+@@ -1055,6 +1102,7 @@
+ 	memset(state->scissor.xform, 0, sizeof(state->scissor.xform));
+ 	state->scissor.extent[0] = -1.0f;
+ 	state->scissor.extent[1] = -1.0f;
++	memset(state->scissor.radius, 0, sizeof(state->scissor.radius));
+ }
+ 
+ // Global composite operation.
