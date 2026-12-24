@@ -141,6 +141,8 @@ them now look the same in both.
   card with them (such as Markdown ones) are no longer blank there. Hint fields
   open, and image occlusion cards show their masks.
 - With one Joy-Con, changing a button could leave two answers on the same one.
+- Settings without a value beside them cut long names in the middle of the row
+  (seen in Spanish, Portuguese and Japanese).
 - Card templates with their own play button: a second press plays the sound
   again once it has ended (it took two), and what a template does at the end
   of a sound now happens.
